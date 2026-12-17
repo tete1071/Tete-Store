@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -61,6 +63,7 @@ import com.example.ui.screens.LiveTvScreen
 import com.example.ui.screens.TripDetailScreen
 import com.example.ui.screens.TripsScreen
 import com.example.ui.screens.WeatherScreen
+import com.example.ui.screens.WorldRadioScreen
 import com.example.ui.theme.YolDostuTheme
 
 class MainActivity : ComponentActivity() {
@@ -96,6 +99,7 @@ private data class NavTab(
 private const val ROUTE_DRIVE = "drive"
 private const val ROUTE_ROUTES = "routes"
 private const val ROUTE_WEATHER = "weather"
+private const val ROUTE_RADIO = "radio"
 private const val ROUTE_TV = "tv"
 private const val ROUTE_TRIP_DETAIL = "trip_detail/{tripId}"
 
@@ -112,6 +116,11 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val citySearchError by viewModel.citySearchError.collectAsStateWithLifecycle()
     val tvChannels by viewModel.tvChannels.collectAsStateWithLifecycle()
     val selectedChannelId by viewModel.selectedChannelId.collectAsStateWithLifecycle()
+    val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
+    val selectedRadioId by viewModel.selectedRadioId.collectAsStateWithLifecycle()
+    val isRadioPlaying by viewModel.isRadioPlaying.collectAsStateWithLifecycle()
+    val isRadioBuffering by viewModel.isRadioBuffering.collectAsStateWithLifecycle()
+    val radioError by viewModel.radioError.collectAsStateWithLifecycle()
     val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
 
     var hasLocationPermission by remember {
@@ -157,6 +166,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
             NavTab(ROUTE_DRIVE, R.string.nav_drive, Icons.Rounded.Speed, Icons.Outlined.Speed),
             NavTab(ROUTE_ROUTES, R.string.nav_routes, Icons.Rounded.Route, Icons.Outlined.Route),
             NavTab(ROUTE_WEATHER, R.string.nav_weather, Icons.Rounded.Cloud, Icons.Outlined.Cloud),
+            NavTab(ROUTE_RADIO, R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio),
             NavTab(ROUTE_TV, R.string.nav_tv, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv)
         )
     }
@@ -273,6 +283,25 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onSearchCity = { viewModel.searchCity(it) },
                             onClearSearchError = { viewModel.clearCitySearchError() },
                             onRefreshGpsWeather = { viewModel.refreshWeather(useGpsIfAvailable = true) }
+                        )
+                    }
+
+                    composable(ROUTE_RADIO) {
+                        WorldRadioScreen(
+                            stations = radioStations,
+                            selectedStationId = selectedRadioId,
+                            isPlaying = isRadioPlaying,
+                            isBuffering = isRadioBuffering,
+                            playbackError = radioError,
+                            onConnectController = { viewModel.connectRadioControllerIfNeeded() },
+                            onSelectStation = { viewModel.playRadioStation(it) },
+                            onTogglePlayPause = { viewModel.toggleRadioPlayPause() },
+                            onNextStation = { list -> viewModel.playAdjacentRadio(list, step = 1) },
+                            onPrevStation = { list -> viewModel.playAdjacentRadio(list, step = -1) },
+                            onAddCustomStation = { name, cat, country, url ->
+                                viewModel.addCustomRadio(name, cat, country, url)
+                            },
+                            onRemoveCustomStation = { viewModel.removeCustomRadio(it) }
                         )
                     }
 

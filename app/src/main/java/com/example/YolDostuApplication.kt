@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import com.example.data.local.TripRepository
 import com.example.data.local.YolDostuDatabase
+import com.example.data.radio.RadioRepository
 import com.example.data.tv.TvChannelRepository
 import com.example.data.weather.WeatherRepository
 import com.example.location.TelemetryStateHolder
@@ -20,6 +21,8 @@ class YolDostuApplication : Application() {
         private set
     lateinit var tvChannelRepository: TvChannelRepository
         private set
+    lateinit var radioRepository: RadioRepository
+        private set
     lateinit var telemetryHolder: TelemetryStateHolder
         private set
 
@@ -31,6 +34,7 @@ class YolDostuApplication : Application() {
         tripRepository = TripRepository(database.tripDao())
         weatherRepository = WeatherRepository(this)
         tvChannelRepository = TvChannelRepository(this)
+        radioRepository = RadioRepository(this)
         telemetryHolder = TelemetryStateHolder(this, tripRepository)
     }
 

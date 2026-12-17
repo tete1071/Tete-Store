@@ -3,7 +3,16 @@
     <string name="nav_drive">Sürüş</string>
     <string name="nav_routes">Rotalar</string>
     <string name="nav_weather">Hava</string>
+    <string name="nav_radio">Radyo</string>
     <string name="nav_tv">Canlı TV</string>
+
+    <string name="radio_title">Dünya Radyoları</string>
+    <string name="radio_search_hint">İstasyon, ülke veya tür ara...</string>
+    <string name="radio_add_station">Radyo Ekle</string>
+    <string name="radio_station_name_hint">Radyo Adı (ör. Metro FM)</string>
+    <string name="radio_station_country_hint">Ülke (ör. Türkiye)</string>
+    <string name="radio_station_url_hint">Yayın Adresi (.mp3 / .aac / .m3u8)</string>
+    <string name="radio_all_categories">Tümü</string>
 
     <string name="auto_connected">Android Auto Bağlı</string>
     <string name="auto_standby">Android Auto Hazır</string>

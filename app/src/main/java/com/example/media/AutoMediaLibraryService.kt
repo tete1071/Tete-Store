@@ -13,6 +13,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.example.YolDostuApplication
+import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -36,10 +37,10 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 .setMediaId(ROOT_ID)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle("YolDostu Canlı TV (Ses)")
+                        .setTitle("YolDostu Medya")
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
                         .build()
                 )
                 .build()
@@ -54,11 +55,44 @@ class AutoMediaLibraryService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            if (parentId != ROOT_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+            val items: List<MediaItem> = when {
+                parentId == ROOT_ID -> listOf(
+                    buildFolderItem(
+                        id = FOLDER_RADIO_ROOT,
+                        title = "Dünya Radyoları",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS
+                    ),
+                    buildFolderItem(
+                        id = FOLDER_TV_ROOT,
+                        title = "Canlı TV (Ses)",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
+                    )
+                )
+
+                parentId == FOLDER_RADIO_ROOT -> {
+                    val stations = loadStationsSync()
+                    stations.map { it.category }.distinct().map { category ->
+                        buildFolderItem(
+                            id = "$RADIO_CATEGORY_PREFIX$category",
+                            title = category,
+                            mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS
+                        )
+                    }
+                }
+
+                parentId.startsWith(RADIO_CATEGORY_PREFIX) -> {
+                    val category = parentId.removePrefix(RADIO_CATEGORY_PREFIX)
+                    loadStationsSync()
+                        .filter { it.category == category }
+                        .map { it.toMediaItem() }
+                }
+
+                parentId == FOLDER_TV_ROOT -> {
+                    loadChannelsSync().map { it.toMediaItem() }
+                }
+
+                else -> emptyList()
             }
-            val channels = loadChannelsSync()
-            val items = channels.map { it.toMediaItem() }
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
         }
 
@@ -68,20 +102,24 @@ class AutoMediaLibraryService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
             val channels = loadChannelsSync()
+            val stations = loadStationsSync()
             val resolved = mediaItems.map { item ->
-                val match = channels.firstOrNull { it.id == item.mediaId }
-                if (match != null) {
-                    match.toMediaItem()
-                } else {
-                    val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
-                    if (uri != null) {
-                        val builder = item.buildUpon().setUri(uri)
-                        if (uri.toString().contains("m3u8", ignoreCase = true)) {
-                            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                val tvMatch = channels.firstOrNull { it.id == item.mediaId }
+                val radioMatch = stations.firstOrNull { it.id == item.mediaId }
+                when {
+                    radioMatch != null -> radioMatch.toMediaItem()
+                    tvMatch != null -> tvMatch.toMediaItem()
+                    else -> {
+                        val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
+                        if (uri != null) {
+                            val builder = item.buildUpon().setUri(uri)
+                            if (uri.toString().contains("m3u8", ignoreCase = true)) {
+                                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                            }
+                            builder.build()
+                        } else {
+                            item
                         }
-                        builder.build()
-                    } else {
-                        item
                     }
                 }
             }.toMutableList()
@@ -89,11 +127,25 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
     }
 
+    private fun buildFolderItem(id: String, title: String, mediaType: Int): MediaItem {
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(mediaType)
+                    .build()
+            )
+            .build()
+    }
+
     override fun onCreate() {
         super.onCreate()
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
         val exoPlayer = ExoPlayer.Builder(this)
@@ -132,8 +184,16 @@ class AutoMediaLibraryService : MediaLibraryService() {
         return runBlocking { app.tvChannelRepository.channels.first() }
     }
 
+    private fun loadStationsSync(): List<RadioStation> {
+        val app = application as YolDostuApplication
+        return runBlocking { app.radioRepository.stations.first() }
+    }
+
     companion object {
-        const val ROOT_ID = "yoldostu_tv_root"
+        const val ROOT_ID = "yoldostu_media_root"
+        const val FOLDER_RADIO_ROOT = "yoldostu_radio_root"
+        const val FOLDER_TV_ROOT = "yoldostu_tv_root"
+        const val RADIO_CATEGORY_PREFIX = "radio_cat_"
 
         fun TvChannel.toMediaItem(): MediaItem {
             val builder = MediaItem.Builder()
@@ -143,6 +203,26 @@ class AutoMediaLibraryService : MediaLibraryService() {
                     MediaMetadata.Builder()
                         .setTitle(name)
                         .setArtist("$category • Canlı Ses Yayını")
+                        .setIsBrowsable(false)
+                        .setIsPlayable(true)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
+                        .build()
+                )
+            if (streamUrl.contains("m3u8", ignoreCase = true)) {
+                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            }
+            return builder.build()
+        }
+
+        fun RadioStation.toMediaItem(): MediaItem {
+            val builder = MediaItem.Builder()
+                .setMediaId(id)
+                .setUri(streamUrl)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(name)
+                        .setArtist("$country • $genre")
+                        .setAlbumTitle(category)
                         .setIsBrowsable(false)
                         .setIsPlayable(true)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)

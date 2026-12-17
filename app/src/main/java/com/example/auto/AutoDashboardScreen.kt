@@ -27,6 +27,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
@@ -35,7 +36,6 @@ import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -49,7 +49,8 @@ class AutoDashboardScreen(
     private var telemetry: TelemetryState = app.telemetryHolder.state.value
     private var weatherState: WeatherUiState = app.weatherRepository.weatherState.value
     private var channels: List<TvChannel> = app.tvChannelRepository.builtInChannels
-    private var activeChannelName: String? = null
+    private var radioStations: List<RadioStation> = app.radioRepository.builtInStations
+    private var activeMediaName: String? = null
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -70,7 +71,7 @@ class AutoDashboardScreen(
         future.addListener({
             runCatching {
                 mediaController = future.get()
-                activeChannelName = mediaController?.currentMediaItem?.mediaMetadata?.title?.toString()
+                activeMediaName = mediaController?.currentMediaItem?.mediaMetadata?.title?.toString()
                 invalidateSafe()
             }
         }, MoreExecutors.directExecutor())
@@ -92,6 +93,12 @@ class AutoDashboardScreen(
             launch {
                 app.tvChannelRepository.channels.collect { list ->
                     channels = list
+                    invalidateSafe()
+                }
+            }
+            launch {
+                app.radioRepository.stations.collect { list ->
+                    radioStations = list
                     invalidateSafe()
                 }
             }
@@ -140,12 +147,16 @@ class AutoDashboardScreen(
         val weatherIcon = CarIcon.Builder(
             IconCompat.createWithResource(carContext, R.drawable.ic_car_weather)
         ).build()
+        val radioIcon = CarIcon.Builder(
+            IconCompat.createWithResource(carContext, R.drawable.ic_car_radio)
+        ).build()
         val tvIcon = CarIcon.Builder(
             IconCompat.createWithResource(carContext, R.drawable.ic_car_tv)
         ).build()
 
         val embeddedTemplate = when (activeTabId) {
             TAB_WEATHER -> buildWeatherListTemplate(includeHeader = false)
+            TAB_RADIO -> buildRadioCategoryListTemplate(includeHeader = false)
             TAB_TV -> buildTvListTemplate(includeHeader = false)
             else -> buildSpeedPaneTemplate(includeHeader = false)
         }
@@ -169,6 +180,13 @@ class AutoDashboardScreen(
                     .setTitle("Hava")
                     .setContentId(TAB_WEATHER)
                     .setIcon(weatherIcon)
+                    .build()
+            )
+            .addTab(
+                Tab.Builder()
+                    .setTitle("Radyo")
+                    .setContentId(TAB_RADIO)
+                    .setIcon(radioIcon)
                     .build()
             )
             .addTab(
@@ -200,6 +218,15 @@ class AutoDashboardScreen(
                     .addText(weatherSummaryLine())
                     .setOnClickListener {
                         screenManager.push(AutoDetailScreen(carContext, app, TAB_WEATHER))
+                    }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle("Dünya Radyoları")
+                    .addText("Kategorilere ayrılmış dünya radyolarını dinle")
+                    .setOnClickListener {
+                        screenManager.push(AutoDetailScreen(carContext, app, TAB_RADIO))
                     }
                     .build()
             )
@@ -348,20 +375,69 @@ class AutoDashboardScreen(
         return builder.build()
     }
 
+    internal fun buildRadioCategoryListTemplate(includeHeader: Boolean): ListTemplate {
+        val grouped = radioStations.groupBy { it.category }
+        val listBuilder = ItemList.Builder()
+        val maxCategories = if (mediaController?.isPlaying == true) 5 else 6
+
+        if (mediaController?.isPlaying == true) {
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("Durdur: ${activeMediaName.orEmpty()}")
+                    .addText("Çalan radyo veya ses yayınını duraklat")
+                    .setOnClickListener {
+                        mediaController?.pause()
+                        activeMediaName = null
+                        invalidateSafe()
+                    }
+                    .build()
+            )
+        }
+
+        grouped.entries.take(maxCategories).forEach { (category, stationsInCat) ->
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle(category)
+                    .addText("${stationsInCat.size} radyo istasyonu")
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(
+                            AutoRadioCategoryScreen(
+                                carContext = carContext,
+                                category = category,
+                                stations = stationsInCat,
+                                activeMediaName = activeMediaName,
+                                onSelectStation = { station ->
+                                    playRadioStation(station)
+                                }
+                            )
+                        )
+                    }
+                    .build()
+            )
+        }
+
+        val builder = ListTemplate.Builder().setSingleList(listBuilder.build())
+        if (includeHeader) {
+            builder.setTitle("Dünya Radyoları").setHeaderAction(Action.BACK)
+        }
+        return builder.build()
+    }
+
     internal fun buildTvListTemplate(includeHeader: Boolean): ListTemplate {
         val listBuilder = ItemList.Builder()
         listBuilder.addItem(
             Row.Builder()
                 .setTitle("Güvenli Araç Ses Modu")
                 .addText(
-                    activeChannelName?.let { "Şu an çalıyor: $it" }
+                    activeMediaName?.let { "Şu an çalıyor: $it" }
                         ?: "Sürüş sırasında video yerine canlı ses yayını oynatılır."
                 )
                 .build()
         )
 
-        channels.take(5).forEach { channel ->
-            val isPlayingThis = activeChannelName == channel.name && mediaController?.isPlaying == true
+        channels.take(4).forEach { channel ->
+            val isPlayingThis = activeMediaName == channel.name && mediaController?.isPlaying == true
             listBuilder.addItem(
                 Row.Builder()
                     .setTitle(if (isPlayingThis) "▶ ${channel.name}" else channel.name)
@@ -377,10 +453,10 @@ class AutoDashboardScreen(
             listBuilder.addItem(
                 Row.Builder()
                     .setTitle("Yayını Durdur")
-                    .addText("Canlı TV ses yayınını kapat")
+                    .addText("Canlı ses yayınını kapat")
                     .setOnClickListener {
                         mediaController?.pause()
-                        activeChannelName = null
+                        activeMediaName = null
                         invalidateSafe()
                     }
                     .build()
@@ -403,8 +479,22 @@ class AutoDashboardScreen(
         controller.setMediaItem(channel.toMediaItem())
         controller.prepare()
         controller.play()
-        activeChannelName = channel.name
+        activeMediaName = channel.name
         CarToast.makeText(carContext, "${channel.name} ses yayını başlatıldı", CarToast.LENGTH_SHORT).show()
+        invalidateSafe()
+    }
+
+    private fun playRadioStation(station: RadioStation) {
+        val controller = mediaController
+        if (controller == null) {
+            CarToast.makeText(carContext, "Radyo oynatıcı hazırlanıyor...", CarToast.LENGTH_SHORT).show()
+            return
+        }
+        controller.setMediaItem(station.toMediaItem())
+        controller.prepare()
+        controller.play()
+        activeMediaName = station.name
+        CarToast.makeText(carContext, "${station.name} çalınıyor", CarToast.LENGTH_SHORT).show()
         invalidateSafe()
     }
 
@@ -417,6 +507,7 @@ class AutoDashboardScreen(
     companion object {
         const val TAB_SPEED = "tab_speed"
         const val TAB_WEATHER = "tab_weather"
+        const val TAB_RADIO = "tab_radio"
         const val TAB_TV = "tab_tv"
 
         fun formatDistance(meters: Double): String {
@@ -440,6 +531,38 @@ class AutoDashboardScreen(
     }
 }
 
+class AutoRadioCategoryScreen(
+    carContext: CarContext,
+    private val category: String,
+    private val stations: List<RadioStation>,
+    private var activeMediaName: String?,
+    private val onSelectStation: (RadioStation) -> Unit
+) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val listBuilder = ItemList.Builder()
+        stations.take(6).forEach { station ->
+            val isSelected = activeMediaName == station.name
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle(if (isSelected) "▶ ${station.name}" else station.name)
+                    .addText("${station.country} • ${station.genre}")
+                    .setOnClickListener {
+                        activeMediaName = station.name
+                        onSelectStation(station)
+                        invalidate()
+                    }
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle(category)
+            .setHeaderAction(Action.BACK)
+            .setSingleList(listBuilder.build())
+            .build()
+    }
+}
+
 class AutoDetailScreen(
     carContext: CarContext,
     private val app: YolDostuApplication,
@@ -450,6 +573,7 @@ class AutoDetailScreen(
     override fun onGetTemplate(): Template {
         return when (mode) {
             AutoDashboardScreen.TAB_WEATHER -> helper.buildWeatherListTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_RADIO -> helper.buildRadioCategoryListTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_TV -> helper.buildTvListTemplate(includeHeader = true)
             else -> helper.buildSpeedPaneTemplate(includeHeader = true)
         }

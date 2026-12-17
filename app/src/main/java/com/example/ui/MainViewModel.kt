@@ -3,23 +3,33 @@ package com.example.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import com.example.YolDostuApplication
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
+import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
+import com.example.media.AutoMediaLibraryService
+import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,9 +54,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SharingStarted.WhileSubscribed(5000),
             app.tvChannelRepository.builtInChannels
         )
+    val radioStations: StateFlow<List<RadioStation>> = app.radioRepository.stations
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            app.radioRepository.builtInStations
+        )
 
     private val _selectedChannelId = MutableStateFlow(app.tvChannelRepository.builtInChannels.first().id)
     val selectedChannelId: StateFlow<String> = _selectedChannelId.asStateFlow()
+
+    private val _selectedRadioId = MutableStateFlow(app.radioRepository.builtInStations.first().id)
+    val selectedRadioId: StateFlow<String> = _selectedRadioId.asStateFlow()
+
+    private val _isRadioPlaying = MutableStateFlow(false)
+    val isRadioPlaying: StateFlow<Boolean> = _isRadioPlaying.asStateFlow()
+
+    private val _isRadioBuffering = MutableStateFlow(false)
+    val isRadioBuffering: StateFlow<Boolean> = _isRadioBuffering.asStateFlow()
+
+    private val _radioError = MutableStateFlow<String?>(null)
+    val radioError: StateFlow<String?> = _radioError.asStateFlow()
 
     private val _passengerConfirmed = MutableStateFlow(false)
     val passengerConfirmed: StateFlow<Boolean> = _passengerConfirmed.asStateFlow()
@@ -56,6 +84,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var passiveCallback: LocationCallback? = null
     private var initialWeatherFetchedForGps = false
+
+    private var radioControllerFuture: ListenableFuture<MediaController>? = null
+    private var radioController: MediaController? = null
+    private val pendingControllerActions = mutableListOf<(MediaController) -> Unit>()
+
+    private val radioPlayerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _isRadioPlaying.value = isPlaying
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _isRadioBuffering.value = playbackState == Player.STATE_BUFFERING
+            if (playbackState == Player.STATE_READY) {
+                _radioError.value = null
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _isRadioBuffering.value = false
+            _isRadioPlaying.value = false
+            _radioError.value = "Radyo yayını açılamadı (${error.errorCodeName}). İnterneti kontrol edin veya başka bir istasyon seçin."
+        }
+    }
 
     init {
         refreshWeather()
@@ -114,6 +165,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeCustomChannel(id: String) {
         viewModelScope.launch {
             app.tvChannelRepository.removeCustomChannel(id)
+        }
+    }
+
+    fun connectRadioControllerIfNeeded() {
+        ensureRadioController()
+    }
+
+    fun playRadioStation(station: RadioStation) {
+        _selectedRadioId.value = station.id
+        _radioError.value = null
+        _isRadioBuffering.value = true
+        ensureRadioController { controller ->
+            controller.setMediaItem(station.toMediaItem())
+            controller.prepare()
+            controller.play()
+        }
+    }
+
+    fun toggleRadioPlayPause() {
+        val currentStation = radioStations.value.firstOrNull { it.id == _selectedRadioId.value }
+            ?: radioStations.value.firstOrNull()
+            ?: return
+
+        ensureRadioController { controller ->
+            val currentMediaId = controller.currentMediaItem?.mediaId
+            if (controller.isPlaying) {
+                controller.pause()
+            } else if (currentMediaId == currentStation.id && controller.playbackState != Player.STATE_IDLE) {
+                controller.play()
+            } else {
+                _radioError.value = null
+                _isRadioBuffering.value = true
+                controller.setMediaItem(currentStation.toMediaItem())
+                controller.prepare()
+                controller.play()
+            }
+        }
+    }
+
+    fun playAdjacentRadio(stationsInView: List<RadioStation>, step: Int) {
+        val pool = stationsInView.ifEmpty { radioStations.value }
+        if (pool.isEmpty()) return
+        val currentIndex = pool.indexOfFirst { it.id == _selectedRadioId.value }
+        val nextIndex = if (currentIndex == -1) {
+            0
+        } else {
+            Math.floorMod(currentIndex + step, pool.size)
+        }
+        playRadioStation(pool[nextIndex])
+    }
+
+    fun addCustomRadio(name: String, category: String, country: String, url: String) {
+        viewModelScope.launch {
+            app.radioRepository.addCustomStation(name, category, country, url)
+        }
+    }
+
+    fun removeCustomRadio(id: String) {
+        viewModelScope.launch {
+            app.radioRepository.removeCustomStation(id)
+        }
+    }
+
+    private fun ensureRadioController(onReady: ((MediaController) -> Unit)? = null) {
+        val existing = radioController
+        if (existing != null) {
+            onReady?.invoke(existing)
+            return
+        }
+        if (onReady != null) {
+            pendingControllerActions.add(onReady)
+        }
+        if (radioControllerFuture != null) return
+
+        runCatching {
+            val sessionToken = SessionToken(
+                app,
+                ComponentName(app, AutoMediaLibraryService::class.java)
+            )
+            val future = MediaController.Builder(app, sessionToken).buildAsync()
+            radioControllerFuture = future
+            future.addListener({
+                runCatching {
+                    val controller = future.get()
+                    radioController = controller
+                    controller.addListener(radioPlayerListener)
+                    _isRadioPlaying.value = controller.isPlaying
+                    _isRadioBuffering.value = controller.playbackState == Player.STATE_BUFFERING
+                    controller.currentMediaItem?.mediaId?.let { id ->
+                        if (radioStations.value.any { it.id == id }) {
+                            _selectedRadioId.value = id
+                        }
+                    }
+                    val queued = pendingControllerActions.toList()
+                    pendingControllerActions.clear()
+                    queued.forEach { action -> action(controller) }
+                }.onFailure {
+                    pendingControllerActions.clear()
+                    _isRadioBuffering.value = false
+                }
+            }, MoreExecutors.directExecutor())
+        }.onFailure {
+            pendingControllerActions.clear()
+            _isRadioBuffering.value = false
         }
     }
 
@@ -182,6 +337,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         stopForegroundLocationUpdates()
+        radioController?.removeListener(radioPlayerListener)
+        radioControllerFuture?.let { MediaController.releaseFuture(it) }
+        radioController = null
+        radioControllerFuture = null
         super.onCleared()
     }
 }
