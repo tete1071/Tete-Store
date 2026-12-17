@@ -148,6 +148,9 @@ class TelemetryStateHolder(
         val hardwareSpeed = _state.value.carHardwareSpeedKmh
         val effectiveSpeed = hardwareSpeed ?: gpsSpeedKmh
 
+        val bearing = if (location.hasBearing()) location.bearing else _state.value.bearingDegrees
+        val accuracy = if (location.hasAccuracy()) location.accuracy else _state.value.accuracyMeters
+
         val current = _state.value
         if (!current.isTracking) {
             _state.update {
@@ -155,7 +158,9 @@ class TelemetryStateHolder(
                     currentSpeedKmh = effectiveSpeed,
                     lastLatitude = location.latitude,
                     lastLongitude = location.longitude,
-                    lastAltitudeMeters = location.altitude
+                    lastAltitudeMeters = location.altitude,
+                    bearingDegrees = bearing,
+                    accuracyMeters = accuracy
                 )
             }
             lastRecordedLocation = location
@@ -222,7 +227,9 @@ class TelemetryStateHolder(
                     livePoints = (it.livePoints + point).takeLast(500),
                     lastLatitude = location.latitude,
                     lastLongitude = location.longitude,
-                    lastAltitudeMeters = location.altitude
+                    lastAltitudeMeters = location.altitude,
+                    bearingDegrees = bearing,
+                    accuracyMeters = accuracy
                 )
             }
         } else {
@@ -235,7 +242,9 @@ class TelemetryStateHolder(
                     elapsedSeconds = elapsed,
                     lastLatitude = location.latitude,
                     lastLongitude = location.longitude,
-                    lastAltitudeMeters = location.altitude
+                    lastAltitudeMeters = location.altitude,
+                    bearingDegrees = bearing,
+                    accuracyMeters = accuracy
                 )
             }
         }
@@ -258,6 +267,33 @@ class TelemetryStateHolder(
             it.copy(
                 isAutoConnected = connected,
                 carHardwareSpeedKmh = if (!connected) null else it.carHardwareSpeedKmh
+            )
+        }
+    }
+
+    fun setSpeedLimit(limitKmh: Int) {
+        _state.update { it.copy(speedLimitKmh = limitKmh) }
+    }
+
+    fun cycleSpeedLimit() {
+        val presets = listOf(50, 80, 90, 110, 130, 0)
+        _state.update { current ->
+            val idx = presets.indexOf(current.speedLimitKmh)
+            val next = presets[(idx + 1) % presets.size]
+            current.copy(speedLimitKmh = next)
+        }
+    }
+
+    fun resetSessionMetrics() {
+        if (_state.value.isTracking) return
+        _state.update {
+            it.copy(
+                avgSpeedKmh = 0f,
+                maxSpeedKmh = 0f,
+                distanceMeters = 0.0,
+                elapsedSeconds = 0L,
+                pointCount = 0,
+                livePoints = emptyList()
             )
         }
     }

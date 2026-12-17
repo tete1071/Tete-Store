@@ -72,7 +72,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.tv.TvChannel
@@ -103,14 +105,20 @@ fun LiveTvScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
 
-    val drivingBlocked = (telemetry.isAutoConnected || telemetry.currentSpeedKmh > 15f) && !passengerConfirmed
+    val drivingBlocked = false
 
     val exoPlayer = remember {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) YolDostu/1.0")
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
         ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setAudioAttributes(audioAttributes, true)
             .build()
     }
@@ -175,6 +183,7 @@ fun LiveTvScreen(
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = true
+                        keepScreenOn = true
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     }
                 },
@@ -294,7 +303,7 @@ fun LiveTvScreen(
                             )
                             if (drivingBlocked) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                OutlinedButton(
+                                Button(
                                     onClick = onConfirmPassenger,
                                     modifier = Modifier.testTag("tv_passenger_confirm_button")
                                 ) {
@@ -308,6 +317,7 @@ fun LiveTvScreen(
                                 PlayerView(ctx).apply {
                                     player = exoPlayer
                                     useController = true
+                                    keepScreenOn = true
                                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                                 }
                             },

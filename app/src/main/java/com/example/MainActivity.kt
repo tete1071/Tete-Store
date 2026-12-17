@@ -241,13 +241,22 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                     modifier = Modifier.weight(1f)
                 ) {
                     composable(ROUTE_DRIVE) {
+                        val activeRadio = radioStations.firstOrNull { it.id == selectedRadioId }
+                            ?: radioStations.firstOrNull()
                         DriveDashboardScreen(
                             telemetry = telemetry,
                             weatherState = weatherState,
                             hasLocationPermission = hasLocationPermission,
+                            activeRadioStation = activeRadio,
+                            isRadioPlaying = isRadioPlaying,
                             onRequestLocationPermission = { requestPermissions() },
                             onToggleTrip = { viewModel.toggleTripRecording() },
-                            onOpenWeather = { navigateTab(ROUTE_WEATHER) }
+                            onResetMetrics = { viewModel.resetTripMetrics() },
+                            onSelectSpeedLimit = { limit -> viewModel.setSpeedLimit(limit) },
+                            onOpenWeather = { navigateTab(ROUTE_WEATHER) },
+                            onToggleRadioPlayPause = { viewModel.toggleRadioPlayPause() },
+                            onNextRadio = { viewModel.playAdjacentRadio(radioStations, step = 1) },
+                            onOpenRadio = { navigateTab(ROUTE_RADIO) }
                         )
                     }
 

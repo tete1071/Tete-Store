@@ -15,6 +15,9 @@ data class TelemetryState(
     val lastLatitude: Double? = null,
     val lastLongitude: Double? = null,
     val lastAltitudeMeters: Double? = null,
+    val bearingDegrees: Float? = null,
+    val accuracyMeters: Float? = null,
+    val speedLimitKmh: Int = 90,
     val isAutoConnected: Boolean = false,
     val carHardwareSpeedKmh: Float? = null
 )

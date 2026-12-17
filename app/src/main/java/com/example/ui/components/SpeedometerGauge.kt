@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
@@ -46,6 +45,7 @@ fun SpeedometerGauge(
     speedKmh: Float,
     isTracking: Boolean,
     isAutoSpeed: Boolean,
+    speedLimitKmh: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
@@ -55,6 +55,7 @@ fun SpeedometerGauge(
 
     val maxGaugeSpeed = 220f
     val clampedSpeed = speedKmh.coerceIn(0f, maxGaugeSpeed)
+    val isOverLimit = speedLimitKmh > 0 && speedKmh > speedLimitKmh
     val animatedSpeed by animateFloatAsState(
         targetValue = clampedSpeed,
         animationSpec = spring(
@@ -95,13 +96,22 @@ fun SpeedometerGauge(
             // Active speed gradient arc
             val progressSweep = (animatedSpeed / maxGaugeSpeed) * totalSweep
             if (progressSweep > 0.5f) {
-                drawArc(
-                    brush = Brush.sweepGradient(
+                val activeBrush = if (isOverLimit) {
+                    Brush.sweepGradient(
+                        0.0f to accents.amber,
+                        0.5f to accents.coral,
+                        1.0f to accents.coral
+                    )
+                } else {
+                    Brush.sweepGradient(
                         0.0f to accents.emerald,
                         0.45f to accents.cyan,
                         0.75f to accents.amber,
                         1.0f to accents.coral
-                    ),
+                    )
+                }
+                drawArc(
+                    brush = activeBrush,
                     startAngle = startAngle,
                     sweepAngle = progressSweep,
                     useCenter = false,
@@ -130,10 +140,35 @@ fun SpeedometerGauge(
                 )
                 val tickPassed = (i.toFloat() / tickCount) * maxGaugeSpeed <= animatedSpeed
                 drawLine(
-                    color = if (tickPassed) accents.cyan else onSurfaceMuted.copy(alpha = 0.35f),
+                    color = when {
+                        tickPassed && isOverLimit -> accents.coral
+                        tickPassed -> accents.cyan
+                        else -> onSurfaceMuted.copy(alpha = 0.35f)
+                    },
                     start = startPt,
                     end = endPt,
                     strokeWidth = if (isMajor) 2.5.dp.toPx() else 1.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Speed limit marker tick if enabled
+            if (speedLimitKmh in 1..220) {
+                val limitDeg = startAngle + (speedLimitKmh.toFloat() / maxGaugeSpeed) * totalSweep
+                val limitRad = limitDeg * (PI / 180.0)
+                val innerLim = outerTickRadius - 18.dp.toPx()
+                val outerLim = outerTickRadius + 4.dp.toPx()
+                drawLine(
+                    color = accents.coral,
+                    start = Offset(
+                        center.x + (innerLim * cos(limitRad)).toFloat(),
+                        center.y + (innerLim * sin(limitRad)).toFloat()
+                    ),
+                    end = Offset(
+                        center.x + (outerLim * cos(limitRad)).toFloat(),
+                        center.y + (outerLim * sin(limitRad)).toFloat()
+                    ),
+                    strokeWidth = 3.5.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
@@ -146,7 +181,7 @@ fun SpeedometerGauge(
                 center.y + (needleLen * sin(needleAngleRad)).toFloat()
             )
             drawLine(
-                color = if (animatedSpeed > 120f) accents.coral else accents.cyan,
+                color = if (isOverLimit || animatedSpeed > 120f) accents.coral else accents.cyan,
                 start = center,
                 end = needleTip,
                 strokeWidth = 3.dp.toPx(),
@@ -165,7 +200,11 @@ fun SpeedometerGauge(
             modifier = Modifier.padding(top = 24.dp)
         ) {
             Surface(
-                color = if (isTracking) accents.emerald.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                color = when {
+                    isOverLimit -> accents.coral.copy(alpha = 0.24f)
+                    isTracking -> accents.emerald.copy(alpha = 0.16f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
                 shape = CircleShape
             ) {
                 Row(
@@ -173,17 +212,27 @@ fun SpeedometerGauge(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Canvas(modifier = Modifier.size(8.dp)) {
-                        drawCircle(color = if (isTracking) accents.emerald else onSurfaceMuted)
+                        drawCircle(
+                            color = when {
+                                isOverLimit -> accents.coral
+                                isTracking -> accents.emerald
+                                else -> onSurfaceMuted
+                            }
+                        )
                     }
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
-                        text = if (isTracking) {
-                            stringResource(R.string.recording_active)
-                        } else {
-                            stringResource(R.string.recording_idle)
+                        text = when {
+                            isOverLimit -> "LİMİT AŞILDI ($speedLimitKmh)"
+                            isTracking -> stringResource(R.string.recording_active)
+                            else -> stringResource(R.string.recording_idle)
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isTracking) accents.emerald else onSurfaceMuted
+                        color = when {
+                            isOverLimit -> accents.coral
+                            isTracking -> accents.emerald
+                            else -> onSurfaceMuted
+                        }
                     )
                 }
             }
@@ -195,13 +244,18 @@ fun SpeedometerGauge(
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 62.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (isOverLimit) accents.coral else MaterialTheme.colorScheme.onSurface
             )
 
             Text(
-                text = if (isAutoSpeed) "km/s • ARAÇ VERİSİ" else stringResource(R.string.speed_unit_kmh),
+                text = when {
+                    speedLimitKmh > 0 && isAutoSpeed -> "km/s • ARAÇ • LİMİT $speedLimitKmh"
+                    speedLimitKmh > 0 -> "km/s • LİMİT $speedLimitKmh"
+                    isAutoSpeed -> "km/s • ARAÇ VERİSİ"
+                    else -> stringResource(R.string.speed_unit_kmh)
+                },
                 style = MaterialTheme.typography.labelLarge,
-                color = accents.cyan
+                color = if (isOverLimit) accents.coral else accents.cyan
             )
         }
     }

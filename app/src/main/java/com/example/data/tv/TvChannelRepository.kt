@@ -20,37 +20,37 @@ class TvChannelRepository(private val context: Context) {
             id = "trt_haber",
             name = "TRT Haber",
             category = "Haber",
-            streamUrl = "https://tv-trthaber.medya.trt.com.tr/master_720.m3u8"
+            streamUrl = "https://tv-trthaber.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
             id = "trt_1",
             name = "TRT 1",
             category = "Genel",
-            streamUrl = "https://tv-trt1.medya.trt.com.tr/master_720.m3u8"
+            streamUrl = "https://tv-trt1.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
             id = "trt_spor",
             name = "TRT Spor",
             category = "Spor",
-            streamUrl = "https://tv-trtspor.medya.trt.com.tr/master_720.m3u8"
+            streamUrl = "https://tv-trtspor.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
             id = "trt_belgesel",
             name = "TRT Belgesel",
             category = "Belgesel",
-            streamUrl = "https://tv-trtbelgesel.medya.trt.com.tr/master_720.m3u8"
+            streamUrl = "https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
             id = "trt_muzik",
             name = "TRT Müzik",
             category = "Müzik",
-            streamUrl = "https://tv-trtmuzik.medya.trt.com.tr/master_720.m3u8"
+            streamUrl = "https://tv-trtmuzik.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
             id = "trt_world",
             name = "TRT World",
             category = "Uluslararası",
-            streamUrl = "https://tv-trtworld.medya.trt.com.tr/master_720.m3u8"
+            streamUrl = "https://tv-trtworld.medya.trt.com.tr/master.m3u8"
         )
     )
 

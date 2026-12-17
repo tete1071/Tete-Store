@@ -121,6 +121,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.telemetryHolder.toggleTripRecording()
     }
 
+    fun setSpeedLimit(limitKmh: Int) {
+        app.telemetryHolder.setSpeedLimit(limitKmh)
+    }
+
+    fun resetTripMetrics() {
+        app.telemetryHolder.resetSessionMetrics()
+    }
+
     fun deleteTrip(tripId: Long) {
         viewModelScope.launch {
             app.tripRepository.deleteTrip(tripId)

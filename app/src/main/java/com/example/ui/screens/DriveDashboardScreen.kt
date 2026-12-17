@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,24 +16,42 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,9 +63,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auto.AutoDashboardScreen
+import com.example.auto.formatCompass
+import com.example.data.radio.RadioStation
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.ui.components.RoutePathCanvas
@@ -55,20 +77,30 @@ import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlin.math.roundToInt
 
+private val SpeedLimitPresets = listOf(0, 50, 80, 90, 110, 130)
+
 @Composable
 fun DriveDashboardScreen(
     telemetry: TelemetryState,
     weatherState: WeatherUiState,
     hasLocationPermission: Boolean,
+    activeRadioStation: RadioStation?,
+    isRadioPlaying: Boolean,
     onRequestLocationPermission: () -> Unit,
     onToggleTrip: () -> Unit,
+    onResetMetrics: () -> Unit,
+    onSelectSpeedLimit: (Int) -> Unit,
     onOpenWeather: () -> Unit,
+    onToggleRadioPlayPause: () -> Unit,
+    onNextRadio: () -> Unit,
+    onOpenRadio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
     val scrollState = rememberScrollState()
+    val isOverLimit = telemetry.speedLimitKmh > 0 && telemetry.currentSpeedKmh > telemetry.speedLimitKmh
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
@@ -82,13 +114,15 @@ fun DriveDashboardScreen(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isLandscapeCockpit = maxWidth >= 660.dp
+
         Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = if (isLandscapeCockpit) 1040.dp else 680.dp)
                 .fillMaxSize()
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Top Status Row: Brand + Android Auto Status + Mini Weather Pill
             Row(
@@ -202,131 +236,411 @@ fun DriveDashboardScreen(
                 }
             }
 
-            // Hero Speedometer Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, accents.cardBorder),
-                shape = MaterialTheme.shapes.large
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            if (isLandscapeCockpit) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    SpeedometerGauge(
-                        speedKmh = telemetry.currentSpeedKmh,
-                        isTracking = telemetry.isTracking,
-                        isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
-                        modifier = Modifier.widthIn(max = 320.dp)
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SpeedGaugeSection(
+                            telemetry = telemetry,
+                            isOverLimit = isOverLimit,
+                            hasLocationPermission = hasLocationPermission,
+                            onRequestLocationPermission = onRequestLocationPermission,
+                            onToggleTrip = onToggleTrip,
+                            onResetMetrics = onResetMetrics,
+                            onSelectSpeedLimit = onSelectSpeedLimit
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TelemetryMetricsSection(telemetry = telemetry)
+                        MiniRadioControlCard(
+                            station = activeRadioStation,
+                            isPlaying = isRadioPlaying,
+                            onTogglePlayPause = onToggleRadioPlayPause,
+                            onNext = onNextRadio,
+                            onOpenRadio = onOpenRadio
+                        )
+                        LiveRouteCanvasCard(telemetry = telemetry)
+                    }
+                }
+            } else {
+                SpeedGaugeSection(
+                    telemetry = telemetry,
+                    isOverLimit = isOverLimit,
+                    hasLocationPermission = hasLocationPermission,
+                    onRequestLocationPermission = onRequestLocationPermission,
+                    onToggleTrip = onToggleTrip,
+                    onResetMetrics = onResetMetrics,
+                    onSelectSpeedLimit = onSelectSpeedLimit
+                )
+                TelemetryMetricsSection(telemetry = telemetry)
+                MiniRadioControlCard(
+                    station = activeRadioStation,
+                    isPlaying = isRadioPlaying,
+                    onTogglePlayPause = onToggleRadioPlayPause,
+                    onNext = onNextRadio,
+                    onOpenRadio = onOpenRadio
+                )
+                LiveRouteCanvasCard(telemetry = telemetry)
+            }
+        }
+    }
+}
 
-                    Spacer(modifier = Modifier.height(6.dp))
+@Composable
+private fun SpeedGaugeSection(
+    telemetry: TelemetryState,
+    isOverLimit: Boolean,
+    hasLocationPermission: Boolean,
+    onRequestLocationPermission: () -> Unit,
+    onToggleTrip: () -> Unit,
+    onResetMetrics: () -> Unit,
+    onSelectSpeedLimit: (Int) -> Unit
+) {
+    val accents = LocalCockpitAccents.current
 
-                    Button(
-                        onClick = {
-                            if (!hasLocationPermission) {
-                                onRequestLocationPermission()
-                            } else {
-                                onToggleTrip()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (telemetry.isTracking) accents.coral else accents.emerald,
-                            contentColor = if (telemetry.isTracking) Color.White else Color(0xFF032218)
-                        ),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("toggle_trip_button")
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, if (isOverLimit) accents.coral else accents.cardBorder),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SpeedometerGauge(
+                speedKmh = telemetry.currentSpeedKmh,
+                isTracking = telemetry.isTracking,
+                isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
+                speedLimitKmh = telemetry.speedLimitKmh,
+                modifier = Modifier.widthIn(max = 310.dp)
+            )
+
+            // Speed Limit Selector Row
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            imageVector = Icons.Rounded.WarningAmber,
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp)
+                            tint = if (isOverLimit) accents.coral else accents.amber,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (telemetry.isTracking) {
-                                stringResource(R.string.stop_trip)
-                            } else {
-                                stringResource(R.string.start_trip)
+                            text = "Hız Limiti Uyarısı",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (telemetry.speedLimitKmh > 0) "${telemetry.speedLimitKmh} km/s" else "Kapalı",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isOverLimit) accents.coral else accents.cyan
+                    )
+                }
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(SpeedLimitPresets, key = { it }) { preset ->
+                        val selected = telemetry.speedLimitKmh == preset
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectSpeedLimit(preset) },
+                            label = {
+                                Text(if (preset == 0) "Kapalı" else "$preset")
                             },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = if (preset > 0 && isOverLimit) {
+                                    accents.coral.copy(alpha = 0.24f)
+                                } else {
+                                    accents.cyan.copy(alpha = 0.22f)
+                                },
+                                selectedLabelColor = if (preset > 0 && isOverLimit) accents.coral else accents.cyan
+                            ),
+                            modifier = Modifier.testTag("speed_limit_chip_$preset")
                         )
                     }
                 }
             }
 
-            // 3 Telemetry Metric Cards: Avg Speed, Max Speed, Distance & Duration
+            // Start/Stop + Reset Buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TelemetryMetricTile(
-                    icon = Icons.Rounded.Speed,
-                    label = stringResource(R.string.average_speed_label),
-                    value = "${telemetry.avgSpeedKmh.roundToInt()}",
-                    unit = "km/s",
-                    accentColor = accents.cyan,
-                    modifier = Modifier.weight(1f)
-                )
-                TelemetryMetricTile(
-                    icon = Icons.Rounded.TrendingUp,
-                    label = stringResource(R.string.max_speed_label),
-                    value = "${telemetry.maxSpeedKmh.roundToInt()}",
-                    unit = "km/s",
-                    accentColor = accents.coral,
-                    modifier = Modifier.weight(1f)
-                )
-                TelemetryMetricTile(
-                    icon = Icons.Rounded.Timer,
-                    label = stringResource(R.string.distance_label),
-                    value = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
-                    unit = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
-                    accentColor = accents.emerald,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                Button(
+                    onClick = {
+                        if (!hasLocationPermission) {
+                            onRequestLocationPermission()
+                        } else {
+                            onToggleTrip()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (telemetry.isTracking) accents.coral else accents.emerald,
+                        contentColor = if (telemetry.isTracking) Color.White else Color(0xFF032218)
+                    ),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag("toggle_trip_button")
+                ) {
+                    Icon(
+                        imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (telemetry.isTracking) {
+                            stringResource(R.string.stop_trip)
+                        } else {
+                            stringResource(R.string.start_trip)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-            // Live Route Canvas Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, accents.cardBorder),
-                shape = MaterialTheme.shapes.medium
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Canlı Rota İzi",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${telemetry.pointCount} ${stringResource(R.string.points_label)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accents.cyan
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    RoutePathCanvas(
-                        points = telemetry.livePoints,
+                if (!telemetry.isTracking && (telemetry.distanceMeters > 0.0 || telemetry.maxSpeedKmh > 0f)) {
+                    OutlinedButton(
+                        onClick = onResetMetrics,
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
-                                shape = MaterialTheme.shapes.small
-                            )
+                            .height(52.dp)
+                            .testTag("reset_metrics_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Sıfırla",
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Sıfırla")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryMetricsSection(telemetry: TelemetryState) {
+    val accents = LocalCockpitAccents.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Primary Trip Computer Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TelemetryMetricTile(
+                icon = Icons.Rounded.Speed,
+                label = stringResource(R.string.average_speed_label),
+                value = "${telemetry.avgSpeedKmh.roundToInt()}",
+                unit = "km/s",
+                accentColor = accents.cyan,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryMetricTile(
+                icon = Icons.Rounded.TrendingUp,
+                label = stringResource(R.string.max_speed_label),
+                value = "${telemetry.maxSpeedKmh.roundToInt()}",
+                unit = "km/s",
+                accentColor = accents.coral,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryMetricTile(
+                icon = Icons.Rounded.Timer,
+                label = stringResource(R.string.distance_label),
+                value = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                unit = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
+                accentColor = accents.emerald,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Secondary Sensor Telemetry Row: Compass Heading, Altitude, GPS Precision
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TelemetryMetricTile(
+                icon = Icons.Rounded.Explore,
+                label = "Yön",
+                value = formatCompass(telemetry.bearingDegrees).substringBefore(" "),
+                unit = telemetry.bearingDegrees?.let { "${(((it % 360f) + 360f) % 360f).roundToInt()}°" } ?: "Bekleniyor",
+                accentColor = accents.amber,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryMetricTile(
+                icon = Icons.Rounded.Terrain,
+                label = "Rakım",
+                value = telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it" } ?: "--",
+                unit = "metre",
+                accentColor = accents.cyan,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryMetricTile(
+                icon = Icons.Rounded.GpsFixed,
+                label = "GPS Hassasiyet",
+                value = telemetry.accuracyMeters?.roundToInt()?.let { "±$it" } ?: "--",
+                unit = "metre",
+                accentColor = accents.emerald,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniRadioControlCard(
+    station: RadioStation?,
+    isPlaying: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onOpenRadio: () -> Unit
+) {
+    val accents = LocalCockpitAccents.current
+    if (station == null) return
+
+    Card(
+        onClick = onOpenRadio,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, if (isPlaying) accents.emerald else accents.cardBorder),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drive_mini_radio_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = (if (isPlaying) accents.emerald else accents.cyan).copy(alpha = 0.16f),
+                shape = CircleShape,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                        contentDescription = null,
+                        tint = if (isPlaying) accents.emerald else accents.cyan,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = station.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${station.category} • ${if (isPlaying) "Canlı çalıyor" else "Radyoyu açmak için dokun"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            FilledIconButton(
+                onClick = onTogglePlayPause,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = accents.cyan,
+                    contentColor = Color(0xFF042229)
+                ),
+                modifier = Modifier.testTag("drive_mini_radio_play_pause")
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Radyoyu duraklat" else "Radyoyu oynat"
+                )
+            }
+
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.testTag("drive_mini_radio_next")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "Sonraki radyo"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveRouteCanvasCard(telemetry: TelemetryState) {
+    val accents = LocalCockpitAccents.current
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, accents.cardBorder),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Canlı Rota İzi",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${telemetry.pointCount} ${stringResource(R.string.points_label)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accents.cyan
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            RoutePathCanvas(
+                points = telemetry.livePoints,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(170.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
+                        shape = MaterialTheme.shapes.small
+                    )
+            )
         }
     }
 }
@@ -359,9 +673,10 @@ private fun TelemetryMetricTile(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
@@ -369,13 +684,15 @@ private fun TelemetryMetricTile(
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = unit,
                 style = MaterialTheme.typography.labelMedium,
                 color = accentColor,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

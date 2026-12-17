@@ -1,22 +1,38 @@
 package com.example.auto
 
-import android.Manifest
+import android.app.Presentation
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
 import androidx.car.app.Session
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
 import androidx.car.app.connection.CarConnection
 import androidx.car.app.hardware.CarHardwareManager
 import androidx.car.app.hardware.common.CarValue
 import androidx.car.app.hardware.common.OnCarDataAvailableListener
 import androidx.car.app.hardware.info.Speed
 import androidx.car.app.validation.HostValidator
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.YolDostuApplication
+import com.example.ui.theme.YolDostuTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 class AutoDriveCarAppService : CarAppService() {
 
@@ -37,16 +53,83 @@ class AutoDriveCarAppService : CarAppService() {
 
 class AutoDriveSession(
     private val app: YolDostuApplication
-) : Session(), DefaultLifecycleObserver {
+) : Session(), DefaultLifecycleObserver, SavedStateRegistryOwner {
+
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    val surfaceState = MutableStateFlow(AutoSurfaceState())
 
     private var speedListener: OnCarDataAvailableListener<Speed>? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var presentation: Presentation? = null
+
+    private val surfaceCallback = object : SurfaceCallback {
+        override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
+            val surface = surfaceContainer.surface ?: return
+            if (surfaceContainer.width <= 0 || surfaceContainer.height <= 0) return
+
+            releasePresentation()
+
+            val displayManager = carContext.getSystemService(DisplayManager::class.java)
+            val vd = displayManager.createVirtualDisplay(
+                "YolDostuAutoDisplay",
+                surfaceContainer.width,
+                surfaceContainer.height,
+                surfaceContainer.dpi.coerceAtLeast(160),
+                surface,
+                0
+            )
+            virtualDisplay = vd
+
+            surfaceState.update {
+                it.copy(
+                    surfaceWidth = surfaceContainer.width,
+                    surfaceHeight = surfaceContainer.height
+                )
+            }
+
+            val pres = Presentation(carContext, vd.display)
+            val displayContext = carContext.createDisplayContext(vd.display)
+            val composeView = ComposeView(displayContext).apply {
+                setViewTreeLifecycleOwner(this@AutoDriveSession)
+                setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
+                setContent {
+                    val currentSurfaceState = surfaceState.collectAsStateWithLifecycle()
+                    YolDostuTheme(darkTheme = true) {
+                        AutoSurfaceCockpit(
+                            app = app,
+                            surfaceState = currentSurfaceState.value
+                        )
+                    }
+                }
+            }
+            pres.setContentView(composeView)
+            pres.show()
+            presentation = pres
+        }
+
+        override fun onVisibleAreaChanged(visibleArea: Rect) {
+            surfaceState.update { it.copy(visibleArea = visibleArea) }
+        }
+
+        override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
+            releasePresentation()
+        }
+    }
 
     init {
+        savedStateRegistryController.performAttach()
+        savedStateRegistryController.performRestore(null)
         lifecycle.addObserver(this)
     }
 
     override fun onCreateScreen(intent: Intent): Screen {
-        return AutoDashboardScreen(carContext, app)
+        runCatching {
+            carContext.getCarService(AppManager::class.java).setSurfaceCallback(surfaceCallback)
+        }
+        return AutoDashboardScreen(carContext, app, surfaceState)
     }
 
     override fun onStart(owner: LifecycleOwner) {
@@ -92,5 +175,17 @@ class AutoDriveSession(
             speedListener = null
         }
         app.telemetryHolder.updateCarHardwareSpeed(null)
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        releasePresentation()
+        super.onDestroy(owner)
+    }
+
+    private fun releasePresentation() {
+        runCatching { presentation?.dismiss() }
+        presentation = null
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
     }
 }
