@@ -1,0 +1,55 @@
+package com.example
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import com.example.data.local.TripRepository
+import com.example.data.local.YolDostuDatabase
+import com.example.data.tv.TvChannelRepository
+import com.example.data.weather.WeatherRepository
+import com.example.location.TelemetryStateHolder
+
+class YolDostuApplication : Application() {
+
+    lateinit var database: YolDostuDatabase
+        private set
+    lateinit var tripRepository: TripRepository
+        private set
+    lateinit var weatherRepository: WeatherRepository
+        private set
+    lateinit var tvChannelRepository: TvChannelRepository
+        private set
+    lateinit var telemetryHolder: TelemetryStateHolder
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannels()
+
+        database = YolDostuDatabase.getInstance(this)
+        tripRepository = TripRepository(database.tripDao())
+        weatherRepository = WeatherRepository(this)
+        tvChannelRepository = TvChannelRepository(this)
+        telemetryHolder = TelemetryStateHolder(this, tripRepository)
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val tripChannel = NotificationChannel(
+                CHANNEL_TRIP_TRACKING,
+                getString(R.string.notif_channel_trip_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.notif_channel_trip_desc)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(tripChannel)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_TRIP_TRACKING = "trip_tracking_channel"
+    }
+}

@@ -1,0 +1,308 @@
+package com.example
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.car.app.connection.CarConnection
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.ui.MainViewModel
+import com.example.ui.screens.DriveDashboardScreen
+import com.example.ui.screens.LiveTvScreen
+import com.example.ui.screens.TripDetailScreen
+import com.example.ui.screens.TripsScreen
+import com.example.ui.screens.WeatherScreen
+import com.example.ui.theme.YolDostuTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val app = application as YolDostuApplication
+        CarConnection(this).type.observe(this) { connectionType ->
+            app.telemetryHolder.updateAutoConnection(
+                connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
+            )
+        }
+
+        setContent {
+            YolDostuTheme(darkTheme = true) {
+                YolDostuApp(viewModel = viewModel)
+            }
+        }
+    }
+}
+
+private data class NavTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+private const val ROUTE_DRIVE = "drive"
+private const val ROUTE_ROUTES = "routes"
+private const val ROUTE_WEATHER = "weather"
+private const val ROUTE_TV = "tv"
+private const val ROUTE_TRIP_DETAIL = "trip_detail/{tripId}"
+
+@Composable
+private fun YolDostuApp(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    val telemetry by viewModel.telemetryState.collectAsStateWithLifecycle()
+    val trips by viewModel.trips.collectAsStateWithLifecycle()
+    val weatherState by viewModel.weatherState.collectAsStateWithLifecycle()
+    val citySearchError by viewModel.citySearchError.collectAsStateWithLifecycle()
+    val tvChannels by viewModel.tvChannels.collectAsStateWithLifecycle()
+    val selectedChannelId by viewModel.selectedChannelId.collectAsStateWithLifecycle()
+    val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
+
+    var hasLocationPermission by remember {
+        mutableStateOf(checkLocationPermission(context))
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) ||
+            (result[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
+        hasLocationPermission = granted || checkLocationPermission(context)
+        if (hasLocationPermission) {
+            viewModel.startForegroundLocationUpdates()
+        }
+    }
+
+    fun requestPermissions() {
+        val perms = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    LaunchedEffect(hasLocationPermission) {
+        if (hasLocationPermission) {
+            viewModel.startForegroundLocationUpdates()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopForegroundLocationUpdates()
+        }
+    }
+
+    val tabs = remember {
+        listOf(
+            NavTab(ROUTE_DRIVE, R.string.nav_drive, Icons.Rounded.Speed, Icons.Outlined.Speed),
+            NavTab(ROUTE_ROUTES, R.string.nav_routes, Icons.Rounded.Route, Icons.Outlined.Route),
+            NavTab(ROUTE_WEATHER, R.string.nav_weather, Icons.Rounded.Cloud, Icons.Outlined.Cloud),
+            NavTab(ROUTE_TV, R.string.nav_tv, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv)
+        )
+    }
+
+    fun navigateTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                if (!useRail && currentRoute != ROUTE_TRIP_DETAIL) {
+                    NavigationBar {
+                        tabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            val label = stringResource(tab.labelRes)
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("nav_tab_${tab.route}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useRail && currentRoute != ROUTE_TRIP_DETAIL) {
+                    NavigationRail {
+                        tabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            val label = stringResource(tab.labelRes)
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("rail_tab_${tab.route}")
+                            )
+                        }
+                    }
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = ROUTE_DRIVE,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    composable(ROUTE_DRIVE) {
+                        DriveDashboardScreen(
+                            telemetry = telemetry,
+                            weatherState = weatherState,
+                            hasLocationPermission = hasLocationPermission,
+                            onRequestLocationPermission = { requestPermissions() },
+                            onToggleTrip = { viewModel.toggleTripRecording() },
+                            onOpenWeather = { navigateTab(ROUTE_WEATHER) }
+                        )
+                    }
+
+                    composable(ROUTE_ROUTES) {
+                        TripsScreen(
+                            trips = trips,
+                            onOpenTrip = { tripId ->
+                                navController.navigate("trip_detail/$tripId")
+                            },
+                            onDeleteTrip = { tripId -> viewModel.deleteTrip(tripId) }
+                        )
+                    }
+
+                    composable(
+                        route = ROUTE_TRIP_DETAIL,
+                        arguments = listOf(navArgument("tripId") { type = NavType.LongType })
+                    ) { entry ->
+                        val tripId = entry.arguments?.getLong("tripId") ?: 0L
+                        val trip by viewModel.observeTrip(tripId).collectAsStateWithLifecycle(initialValue = null)
+                        val points by viewModel.observeTripPoints(tripId).collectAsStateWithLifecycle(initialValue = emptyList())
+                        TripDetailScreen(
+                            trip = trip,
+                            points = points,
+                            onBack = { navController.popBackStack() },
+                            onDeleteTrip = { id -> viewModel.deleteTrip(id) }
+                        )
+                    }
+
+                    composable(ROUTE_WEATHER) {
+                        WeatherScreen(
+                            weatherState = weatherState,
+                            citySearchError = citySearchError,
+                            onSearchCity = { viewModel.searchCity(it) },
+                            onClearSearchError = { viewModel.clearCitySearchError() },
+                            onRefreshGpsWeather = { viewModel.refreshWeather(useGpsIfAvailable = true) }
+                        )
+                    }
+
+                    composable(ROUTE_TV) {
+                        LiveTvScreen(
+                            channels = tvChannels,
+                            selectedChannelId = selectedChannelId,
+                            telemetry = telemetry,
+                            passengerConfirmed = passengerConfirmed,
+                            onSelectChannel = { viewModel.selectChannel(it) },
+                            onAddCustomChannel = { name, cat, url ->
+                                viewModel.addCustomChannel(name, cat, url)
+                            },
+                            onRemoveCustomChannel = { viewModel.removeCustomChannel(it) },
+                            onConfirmPassenger = { viewModel.confirmPassengerOverride() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun checkLocationPermission(context: android.content.Context): Boolean {
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+}

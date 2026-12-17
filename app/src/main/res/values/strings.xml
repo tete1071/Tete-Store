@@ -1,0 +1,59 @@
+<resources>
+    <string name="app_name">YolDostu</string>
+    <string name="nav_drive">Sürüş</string>
+    <string name="nav_routes">Rotalar</string>
+    <string name="nav_weather">Hava</string>
+    <string name="nav_tv">Canlı TV</string>
+
+    <string name="auto_connected">Android Auto Bağlı</string>
+    <string name="auto_standby">Android Auto Hazır</string>
+
+    <string name="speed_unit_kmh">km/s</string>
+    <string name="current_speed_label">Anlık Hız</string>
+    <string name="average_speed_label">Ortalama Hız</string>
+    <string name="max_speed_label">En Yüksek Hız</string>
+    <string name="distance_label">Mesafe</string>
+    <string name="duration_label">Süre</string>
+    <string name="points_label">Konum Noktası</string>
+
+    <string name="start_trip">Yol Kaydını Başlat</string>
+    <string name="stop_trip">Kaydı Bitir ve Sakla</string>
+    <string name="recording_active">Rota Kaydediliyor</string>
+    <string name="recording_idle">Kayda Hazır</string>
+    <string name="location_permission_title">Konum İzni Gerekli</string>
+    <string name="location_permission_desc">Anlık hız, ortalama hız, en yüksek hız ve rota kaydı için konum izni gereklidir.</string>
+    <string name="grant_permission">İzin Ver</string>
+
+    <string name="trip_history_title">Kaydedilen Rotalar</string>
+    <string name="trip_history_empty">Henüz kaydedilmiş bir yolculuk yok. Sürüş sekmesinden yeni bir yol kaydı başlatabilirsiniz.</string>
+    <string name="trip_detail_title">Yolculuk Detayı</string>
+    <string name="delete_trip">Rotayı Sil</string>
+    <string name="back">Geri</string>
+
+    <string name="weather_title">Hava Durumu</string>
+    <string name="weather_search_hint">Şehir ara (ör. Ankara, İzmir)</string>
+    <string name="weather_refresh">Yenile</string>
+    <string name="weather_use_gps">GPS Konumu</string>
+    <string name="weather_feels_like">Hissedilen</string>
+    <string name="weather_wind">Rüzgar</string>
+    <string name="weather_humidity">Nem</string>
+    <string name="weather_hourly">Saatlik Tahmin</string>
+    <string name="weather_driving_tip">Sürüş Koşulu</string>
+
+    <string name="tv_title">Canlı TV</string>
+    <string name="tv_add_channel">Kanal Ekle</string>
+    <string name="tv_channel_name_hint">Kanal Adı (ör. Haber TV)</string>
+    <string name="tv_channel_url_hint">Yayın Adresi (.m3u8)</string>
+    <string name="tv_save">Kaydet</string>
+    <string name="tv_cancel">İptal</string>
+    <string name="tv_audio_only">Sadece Ses</string>
+    <string name="tv_fullscreen">Tam Ekran</string>
+    <string name="tv_safety_warning">Güvenli sürüş için araç hareket halindeyken veya Android Auto bağlıyken video duraklatılır, ses yayını devam eder.</string>
+    <string name="tv_passenger_confirm">Yolcuyum / Park Halindeyim</string>
+    <string name="tv_retry">Tekrar Dene</string>
+
+    <string name="notif_channel_trip_name">Yol Kaydı Takibi</string>
+    <string name="notif_channel_trip_desc">Aktif sürüş sırasında GPS hız ve rota kaydı bildirimi</string>
+    <string name="notif_trip_title">YolDostu Yol Kaydı Aktif</string>
+    <string name="notif_trip_text">Anlık hız, ortalama hız ve rota kaydediliyor.</string>
+</resources>

@@ -1,0 +1,20 @@
+package com.example.location
+
+import com.example.data.local.TrackPointEntity
+
+data class TelemetryState(
+    val isTracking: Boolean = false,
+    val activeTripId: Long? = null,
+    val currentSpeedKmh: Float = 0f,
+    val avgSpeedKmh: Float = 0f,
+    val maxSpeedKmh: Float = 0f,
+    val distanceMeters: Double = 0.0,
+    val elapsedSeconds: Long = 0L,
+    val pointCount: Int = 0,
+    val livePoints: List<TrackPointEntity> = emptyList(),
+    val lastLatitude: Double? = null,
+    val lastLongitude: Double? = null,
+    val lastAltitudeMeters: Double? = null,
+    val isAutoConnected: Boolean = false,
+    val carHardwareSpeedKmh: Float? = null
+)
