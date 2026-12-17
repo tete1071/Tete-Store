@@ -3,12 +3,19 @@ package com.example.auto
 import android.graphics.Rect
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,18 +25,51 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,11 +83,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
@@ -63,12 +105,15 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
+import com.example.location.TelemetryState
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 data class AutoSurfaceState(
@@ -76,19 +121,51 @@ data class AutoSurfaceState(
     val visibleArea: Rect? = null,
     val surfaceWidth: Int = 0,
     val surfaceHeight: Int = 0,
+    val activeRadioStationId: String? = null,
+    val isRadioPlaying: Boolean = false,
+    val isRadioBuffering: Boolean = false,
     val tvVideoChannel: TvChannel? = null,
-    val isTvVideoActive: Boolean = false
+    val isTvVideoActive: Boolean = false,
+    val showTvChannelGrid: Boolean = false,
+    val isPanMode: Boolean = false
 )
+
+interface AutoSurfaceActions {
+    fun onSelectTab(tabId: String)
+    fun onToggleTrip()
+    fun onResetTrip()
+    fun onCycleSpeedLimit()
+    fun onSelectRadioStation(station: RadioStation)
+    fun onToggleRadioPlayPause()
+    fun onStepRadio(step: Int)
+    fun onSelectTvChannel(channel: TvChannel)
+    fun onStepTvChannel(step: Int)
+    fun onToggleTvChannelGrid()
+    fun onStopTvVideo()
+    fun onRefreshWeather()
+}
 
 @Composable
 fun AutoSurfaceCockpit(
     app: YolDostuApplication,
-    surfaceState: AutoSurfaceState
+    surfaceState: AutoSurfaceState,
+    actions: AutoSurfaceActions?
 ) {
     val telemetry by app.telemetryHolder.state.collectAsStateWithLifecycle()
     val weatherState by app.weatherRepository.weatherState.collectAsStateWithLifecycle()
+    val radioStations by app.radioRepository.stations.collectAsStateWithLifecycle(
+        initialValue = app.radioRepository.builtInStations
+    )
+    val tvChannels by app.tvChannelRepository.channels.collectAsStateWithLifecycle(
+        initialValue = app.tvChannelRepository.builtInChannels
+    )
     val accents = LocalCockpitAccents.current
     val density = LocalDensity.current
+
+    val isFullScreenVideo = surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
+        surfaceState.isTvVideoActive &&
+        !surfaceState.showTvChannelGrid &&
+        surfaceState.tvVideoChannel != null
 
     val rect = surfaceState.visibleArea
     val hasValidRect = rect != null &&
@@ -97,163 +174,136 @@ fun AutoSurfaceCockpit(
         surfaceState.surfaceWidth > 0 &&
         surfaceState.surfaceHeight > 0
 
-    val padStart = if (hasValidRect) with(density) { rect!!.left.coerceAtLeast(0).toDp() } else 16.dp
-    val padTop = if (hasValidRect) with(density) { rect!!.top.coerceAtLeast(0).toDp() } else 16.dp
-    val padEnd = if (hasValidRect) {
-        with(density) { (surfaceState.surfaceWidth - rect!!.right).coerceAtLeast(0).toDp() }
-    } else 16.dp
-    val padBottom = if (hasValidRect) {
-        with(density) { (surfaceState.surfaceHeight - rect!!.bottom).coerceAtLeast(0).toDp() }
-    } else 16.dp
+    // Keep padding minimal and responsive so there's never a forced side block;
+    // when ActionStrip auto-hides, visibleArea expands smoothly to full edge-to-edge.
+    val targetTop = if (isFullScreenVideo) {
+        0.dp
+    } else if (hasValidRect) {
+        with(density) { rect!!.top.coerceIn(0, 120).toDp() }.coerceAtLeast(10.dp)
+    } else {
+        12.dp
+    }
+    val targetBottom = if (isFullScreenVideo) 0.dp else 12.dp
+    val targetHorizontal = if (isFullScreenVideo) 0.dp else 14.dp
+
+    val padTop by animateDpAsState(targetValue = targetTop, label = "autoPadTop")
+    val padBottom by animateDpAsState(targetValue = targetBottom, label = "autoPadBottom")
+    val padHorizontal by animateDpAsState(targetValue = targetHorizontal, label = "autoPadHorizontal")
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF101929),
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
-            .padding(start = padStart, top = padTop, end = padEnd, bottom = padBottom)
-            .padding(10.dp)
-    ) {
-        val activeChannel = surfaceState.tvVideoChannel
-        if (surfaceState.isTvVideoActive && activeChannel != null) {
-            AutoSurfaceTvPlayer(
-                channel = activeChannel,
-                speedKmh = telemetry.currentSpeedKmh,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            val isOverLimit = telemetry.speedLimitKmh > 0 &&
-                telemetry.currentSpeedKmh > telemetry.speedLimitKmh
-
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val isWideArea = maxWidth >= 420.dp
-                if (isWideArea) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Left: Speedometer Gauge + Limit Warning
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(
-                                1.5.dp,
-                                if (isOverLimit) accents.coral else accents.cardBorder
-                            ),
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier
-                                .weight(1.05f)
-                                .fillMaxHeight()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                SpeedometerGauge(
-                                    speedKmh = telemetry.currentSpeedKmh,
-                                    isTracking = telemetry.isTracking,
-                                    isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
-                                    speedLimitKmh = telemetry.speedLimitKmh,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        // Right: Telemetry Grid + Weather + Live Route
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AutoMiniMetricCard(
-                                    label = "Ort / Maks",
-                                    value = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()} km/s",
-                                    accent = accents.cyan,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                AutoMiniMetricCard(
-                                    label = "Mesafe • Süre",
-                                    value = "${AutoDashboardScreen.formatDistance(telemetry.distanceMeters)} • ${AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds)}",
-                                    accent = accents.emerald,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val headingText = formatCompass(telemetry.bearingDegrees)
-                                AutoMiniMetricCard(
-                                    label = "Yön • Rakım",
-                                    value = "$headingText • ${telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--"}",
-                                    accent = accents.amber,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                val weatherLabel = when (val w = weatherState) {
-                                    is WeatherUiState.Success -> "${w.info.temperatureC}°C • ${w.info.conditionText}"
-                                    WeatherUiState.Loading -> "Yükleniyor..."
-                                    is WeatherUiState.Error -> w.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
-                                }
-                                AutoMiniMetricCard(
-                                    label = "Hava Durumu",
-                                    value = weatherLabel,
-                                    accent = accents.cyan,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, accents.cardBorder),
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(8.dp)
-                                ) {
-                                    RoutePathCanvas(
-                                        points = telemetry.livePoints,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Text(
-                                        text = if (telemetry.isTracking) {
-                                            "Canlı Rota (${telemetry.pointCount} nokta)"
-                                        } else {
-                                            "Canlı Rota İzi"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = accents.cyan,
-                                        modifier = Modifier.align(Alignment.TopStart)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                if (isFullScreenVideo) {
+                    Brush.verticalGradient(listOf(Color.Black, Color.Black))
                 } else {
-                    // Compact visible area fallback
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF101929),
+                            MaterialTheme.colorScheme.background
+                        )
+                    )
+                }
+            )
+            .padding(
+                start = padHorizontal,
+                top = padTop,
+                end = padHorizontal,
+                bottom = padBottom
+            )
+    ) {
+        when (surfaceState.activeTabId) {
+            AutoDashboardScreen.TAB_TV -> {
+                val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
+                if (surfaceState.isTvVideoActive && !surfaceState.showTvChannelGrid && activeChannel != null) {
+                    AutoSurfaceTvPlayer(
+                        channel = activeChannel,
+                        channels = tvChannels,
+                        speedKmh = telemetry.currentSpeedKmh,
+                        actions = actions,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AutoSurfaceTvChannelGrid(
+                        channels = tvChannels,
+                        activeChannelId = activeChannel?.id,
+                        isTvVideoActive = surfaceState.isTvVideoActive,
+                        actions = actions,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            AutoDashboardScreen.TAB_RADIO -> {
+                AutoSurfaceRadioPlayer(
+                    stations = radioStations,
+                    activeStationId = surfaceState.activeRadioStationId,
+                    isPlaying = surfaceState.isRadioPlaying,
+                    isBuffering = surfaceState.isRadioBuffering,
+                    actions = actions,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            AutoDashboardScreen.TAB_WEATHER -> {
+                AutoSurfaceWeatherView(
+                    weatherState = weatherState,
+                    actions = actions,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            else -> {
+                val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
+                    ?: radioStations.firstOrNull()
+                AutoSurfaceSpeedCockpit(
+                    telemetry = telemetry,
+                    weatherState = weatherState,
+                    activeStation = activeStation,
+                    isRadioPlaying = surfaceState.isRadioPlaying,
+                    actions = actions,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoSurfaceSpeedCockpit(
+    telemetry: TelemetryState,
+    weatherState: WeatherUiState,
+    activeStation: RadioStation?,
+    isRadioPlaying: Boolean,
+    actions: AutoSurfaceActions?,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val isOverLimit = telemetry.speedLimitKmh > 0 && telemetry.currentSpeedKmh > telemetry.speedLimitKmh
+
+    BoxWithConstraints(modifier = modifier) {
+        val isWide = maxWidth >= 460.dp
+        if (isWide) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left: Speedometer + quick cockpit controls
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.5.dp, if (isOverLimit) accents.coral else accents.cardBorder),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .fillMaxHeight()
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         SpeedometerGauge(
                             speedKmh = telemetry.currentSpeedKmh,
@@ -264,22 +314,831 @@ fun AutoSurfaceCockpit(
                                 .weight(1f)
                                 .fillMaxWidth()
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { actions?.onToggleTrip() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
+                                    contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
+                                ),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (telemetry.isTracking) "Bitir" else "Başlat",
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { actions?.onCycleSpeedLimit() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Text(
+                                    text = if (telemetry.speedLimitKmh > 0) "Limit ${telemetry.speedLimitKmh}" else "Limit Yok",
+                                    maxLines = 1,
+                                    fontFamily = MonoFontFamily
+                                )
+                            }
+
+                            FilledIconButton(
+                                onClick = { actions?.onResetTrip() },
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = "Sıfırla"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Right: Metrics + Route + Mini Radio Bar
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AutoMiniMetricCard(
+                            label = "Ort / Maks",
+                            value = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()} km/s",
+                            accent = accents.cyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AutoMiniMetricCard(
+                            label = "Mesafe • Süre",
+                            value = "${AutoDashboardScreen.formatDistance(telemetry.distanceMeters)} • ${AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds)}",
+                            accent = accents.emerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AutoMiniMetricCard(
+                            label = "Yön • Rakım",
+                            value = "${formatCompass(telemetry.bearingDegrees)} • ${telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--"}",
+                            accent = accents.amber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val weatherLabel = when (val w = weatherState) {
+                            is WeatherUiState.Success -> "${w.info.temperatureC}°C • ${w.info.conditionText}"
+                            WeatherUiState.Loading -> "Yükleniyor..."
+                            is WeatherUiState.Error -> w.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                        }
+                        AutoMiniMetricCard(
+                            label = "Hava Durumu",
+                            value = weatherLabel,
+                            accent = accents.cyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, accents.cardBorder),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(10.dp)
+                        ) {
+                            RoutePathCanvas(
+                                points = telemetry.livePoints,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Text(
+                                text = if (telemetry.isTracking) {
+                                    "Canlı Rota (${telemetry.pointCount} nokta)"
+                                } else {
+                                    "Canlı Rota İzi"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accents.cyan,
+                                modifier = Modifier.align(Alignment.TopStart)
+                            )
+                        }
+                    }
+
+                    activeStation?.let { station ->
+                        Card(
+                            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, if (isRadioPlaying) accents.emerald else accents.cardBorder),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isRadioPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                                    contentDescription = null,
+                                    tint = if (isRadioPlaying) accents.emerald else accents.cyan
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = station.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${station.country} • ${station.category}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { actions?.onToggleRadioPlayPause() }) {
+                                    Icon(
+                                        imageVector = if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isRadioPlaying) "Duraklat" else "Oynat",
+                                        tint = accents.cyan
+                                    )
+                                }
+                                IconButton(onClick = { actions?.onStepRadio(1) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = "Sonraki",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                SpeedometerGauge(
+                    speedKmh = telemetry.currentSpeedKmh,
+                    isTracking = telemetry.isTracking,
+                    isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
+                    speedLimitKmh = telemetry.speedLimitKmh,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AutoMiniMetricCard(
+                        label = "Ort / Maks",
+                        value = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
+                        accent = accents.cyan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AutoMiniMetricCard(
+                        label = "Mesafe",
+                        value = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                        accent = accents.emerald,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoSurfaceRadioPlayer(
+    stations: List<RadioStation>,
+    activeStationId: String?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    actions: AutoSurfaceActions?,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    var selectedCategory by remember { mutableStateOf("Tümü") }
+    val categories = remember(stations) { listOf("Tümü") + stations.map { it.category }.distinct() }
+    val filteredStations = remember(stations, selectedCategory) {
+        if (selectedCategory == "Tümü") stations else stations.filter { it.category == selectedCategory }
+    }
+    val activeStation = stations.firstOrNull { it.id == activeStationId } ?: stations.firstOrNull()
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Left: Dedicated Full-Screen Radio Deck
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.5.dp, if (isPlaying) accents.emerald else accents.cardBorder),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .weight(0.95f)
+                .fillMaxHeight()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                accents.cyan.copy(alpha = 0.16f),
+                                MaterialTheme.colorScheme.surface
+                            )
+                        )
+                    )
+                    .padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = when {
+                                isPlaying -> accents.emerald
+                                isBuffering -> accents.amber
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                                    contentDescription = null,
+                                    tint = if (isPlaying || isBuffering) Color.Black else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        isBuffering -> "BAĞLANIYOR..."
+                                        isPlaying -> "CANLI RADYO"
+                                        else -> "HAZIR"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPlaying || isBuffering) Color.Black else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        Text(
+                            text = activeStation?.country.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Glowing Center Emblem + Station Info
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = (if (isPlaying) accents.emerald else accents.cyan).copy(alpha = 0.18f),
+                            border = BorderStroke(2.dp, if (isPlaying) accents.emerald else accents.cyan),
+                            modifier = Modifier.size(84.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = if (isPlaying) accents.emerald else accents.cyan,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = activeStation?.name ?: "Dünya Radyoları",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = activeStation?.let { "${it.category} • ${it.genre}" } ?: "İstasyon seçin",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Tactile Transport Controls
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledIconButton(
+                            onClick = { actions?.onStepRadio(-1) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(54.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = "Önceki radyo",
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = { actions?.onToggleRadioPlayPause() },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.cyan,
+                                contentColor = Color(0xFF042229)
+                            ),
+                            modifier = Modifier.size(68.dp)
+                        ) {
+                            if (isBuffering) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF042229),
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Duraklat" else "Oynat",
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+
+                        FilledIconButton(
+                            onClick = { actions?.onStepRadio(1) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(54.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Sonraki radyo",
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: Categories + Station Grid
+        Column(
+            modifier = Modifier
+                .weight(1.25f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 2.dp)
+            ) {
+                items(categories, key = { it }) { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accents.cyan.copy(alpha = 0.24f),
+                            selectedLabelColor = accents.cyan
+                        )
+                    )
+                }
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                items(filteredStations, key = { it.id }) { station ->
+                    val isSelected = station.id == activeStation?.id
+                    Card(
+                        onClick = { actions?.onSelectRadioStation(station) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected && isPlaying) accents.emerald else if (isSelected) accents.cyan else accents.cardBorder
+                        ),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected && isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                                contentDescription = null,
+                                tint = if (isSelected && isPlaying) accents.emerald else if (isSelected) accents.cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = station.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${station.country} • ${station.genre}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoSurfaceTvChannelGrid(
+    channels: List<TvChannel>,
+    activeChannelId: String?,
+    isTvVideoActive: Boolean,
+    actions: AutoSurfaceActions?,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LiveTv,
+                    contentDescription = null,
+                    tint = accents.coral,
+                    modifier = Modifier.size(26.dp)
+                )
+                Text(
+                    text = "Canlı TV Kanalları",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (isTvVideoActive) {
+                Button(
+                    onClick = { actions?.onToggleTvChannelGrid() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accents.cyan,
+                        contentColor = Color(0xFF042229)
+                    )
+                ) {
+                    Icon(Icons.Rounded.Fullscreen, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Yayına Dön")
+                }
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            items(channels, key = { it.id }) { channel ->
+                val isSelected = channel.id == activeChannelId
+                Card(
+                    onClick = { actions?.onSelectTvChannel(channel) },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (isSelected) accents.cyan else accents.cardBorder
+                    ),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Rounded.PlayArrow else Icons.Rounded.LiveTv,
+                                contentDescription = null,
+                                tint = if (isSelected) accents.cyan else accents.coral,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = channel.category,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = channel.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Tam Ekran İzle",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accents.cyan
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoSurfaceWeatherView(
+    weatherState: WeatherUiState,
+    actions: AutoSurfaceActions?,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    when (weatherState) {
+        WeatherUiState.Loading -> {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = accents.cyan)
+            }
+        }
+        is WeatherUiState.Error -> {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = weatherState.message,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = accents.coral
+                    )
+                    Button(onClick = { actions?.onRefreshWeather() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Yenile")
+                    }
+                }
+            }
+        }
+        is WeatherUiState.Success -> {
+            val info = weatherState.info
+            Row(
+                modifier = modifier,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, accents.cardBorder),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = info.locationName,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = info.conditionText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = accents.cyan
+                                )
+                            }
+                            Icon(
+                                imageVector = autoWmoIcon(info.weatherCode),
+                                contentDescription = info.conditionText,
+                                tint = accents.amber,
+                                modifier = Modifier.size(48.dp)
+                            )
+                        }
+
+                        Text(
+                            text = "${info.temperatureC}°C",
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 62.sp
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AutoMiniMetricCard(
-                                label = "Ort / Maks",
-                                value = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
+                                label = "Hissedilen",
+                                value = "${info.feelsLikeC}°C",
+                                accent = accents.amber,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AutoMiniMetricCard(
+                                label = "Rüzgar",
+                                value = "${info.windSpeedKmh} km/s",
                                 accent = accents.cyan,
                                 modifier = Modifier.weight(1f)
                             )
                             AutoMiniMetricCard(
-                                label = "Mesafe",
-                                value = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                                label = "Nem",
+                                value = "%${info.humidityPercent}",
                                 accent = accents.emerald,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = accents.emerald.copy(alpha = 0.14f)),
+                        border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.5f)),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = accents.emerald,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Sürüş Tavsiyesi",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = accents.emerald
+                                )
+                                Text(
+                                    text = info.drivingAdvice,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            IconButton(onClick = { actions?.onRefreshWeather() }) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Yenile", tint = accents.cyan)
+                            }
+                        }
+                    }
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        items(info.hourly) { hour ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, accents.cardBorder),
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = hour.timeLabel,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = autoWmoIcon(hour.weatherCode),
+                                            contentDescription = null,
+                                            tint = accents.amber,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = hour.conditionText,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = "%${hour.precipChance}",
+                                            color = accents.cyan,
+                                            fontFamily = MonoFontFamily
+                                        )
+                                        Text(
+                                            text = "${hour.tempC}°C",
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = MonoFontFamily
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -330,13 +1189,16 @@ private fun AutoMiniMetricCard(
 @Composable
 private fun AutoSurfaceTvPlayer(
     channel: TvChannel,
+    channels: List<TvChannel>,
     speedKmh: Float,
+    actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val accents = LocalCockpitAccents.current
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var showOverlay by remember { mutableStateOf(true) }
 
     val exoPlayer = remember {
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -378,6 +1240,7 @@ private fun AutoSurfaceTvPlayer(
     LaunchedEffect(channel.id, channel.streamUrl) {
         playbackError = null
         isBuffering = true
+        showOverlay = true
         val builder = MediaItem.Builder()
             .setMediaId(channel.id)
             .setUri(channel.streamUrl)
@@ -389,99 +1252,213 @@ private fun AutoSurfaceTvPlayer(
         exoPlayer.playWhenReady = true
     }
 
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color.Black),
-        border = BorderStroke(1.5.dp, accents.cyan),
-        shape = MaterialTheme.shapes.medium
+    LaunchedEffect(showOverlay, channel.id) {
+        if (showOverlay) {
+            delay(4500L)
+            showOverlay = false
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .clickable { showOverlay = !showOverlay }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AndroidView(
-                factory = { ctx ->
-                    val view = LayoutInflater.from(ctx)
-                        .inflate(R.layout.view_auto_player_texture, null, false) as PlayerView
-                    view.player = exoPlayer
-                    view
-                },
-                update = { view -> view.player = exoPlayer },
-                modifier = Modifier.fillMaxSize()
+        AndroidView(
+            factory = { ctx ->
+                val view = LayoutInflater.from(ctx)
+                    .inflate(R.layout.view_auto_player_texture, null, false) as PlayerView
+                view.player = exoPlayer
+                view.useController = false
+                view
+            },
+            update = { view -> view.player = exoPlayer },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (isBuffering && playbackError == null) {
+            CircularProgressIndicator(
+                color = accents.cyan,
+                modifier = Modifier.align(Alignment.Center)
             )
+        }
 
-            if (isBuffering && playbackError == null) {
-                CircularProgressIndicator(
-                    color = accents.cyan,
-                    modifier = Modifier.align(Alignment.Center)
+        playbackError?.let { err ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = accents.coral,
+                    modifier = Modifier.size(38.dp)
                 )
-            }
-
-            playbackError?.let { err ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.8f))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = accents.coral,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = err,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-            }
-
-            Surface(
-                color = accents.coral,
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LiveTv,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "CANLI • ${channel.name}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Surface(
-                color = Color.Black.copy(alpha = 0.7f),
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-            ) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "${speedKmh.roundToInt()} km/s",
-                    fontFamily = MonoFontFamily,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accents.cyan,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    text = err,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            playbackError = null
+                            isBuffering = true
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Yeniden Dene")
+                    }
+                    OutlinedButton(onClick = { actions?.onToggleTvChannelGrid() }) {
+                        Text("Kanallar", color = Color.White)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Top HUD pills (safe below ActionStrip)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 16.dp, top = 56.dp, end = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = accents.coral,
+                        shape = CircleShape
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LiveTv,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "CANLI • ${channel.name}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = "${speedKmh.roundToInt()} km/s",
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accents.cyan,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                // Bottom Overlay Control Bar
+                Surface(
+                    color = Color.Black.copy(alpha = 0.78f),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledIconButton(
+                            onClick = { actions?.onStepTvChannel(-1) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki kanal")
+                        }
+
+                        FilledIconButton(
+                            onClick = { actions?.onStepTvChannel(1) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki kanal")
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            channels.forEach { item ->
+                                val selected = item.id == channel.id
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { actions?.onSelectTvChannel(item) },
+                                    label = { Text(item.name, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accents.cyan,
+                                        selectedLabelColor = Color(0xFF042229),
+                                        containerColor = Color.White.copy(alpha = 0.12f),
+                                        labelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { actions?.onToggleTvChannelGrid() },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.GridView, contentDescription = null, tint = Color.White)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Kanallar", color = Color.White)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+private fun autoWmoIcon(code: Int): ImageVector = when (code) {
+    0, 1 -> Icons.Rounded.WbSunny
+    2, 3, 45, 48 -> Icons.Rounded.Cloud
+    71, 73, 75, 77, 85, 86 -> Icons.Rounded.AcUnit
+    95, 96, 99 -> Icons.Rounded.Thunderstorm
+    else -> Icons.Rounded.Grain
 }
 
 fun formatCompass(bearingDegrees: Float?): String {

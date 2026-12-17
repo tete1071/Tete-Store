@@ -5,12 +5,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.car.app.connection.CarConnection
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,10 +45,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -106,9 +112,27 @@ private const val ROUTE_TRIP_DETAIL = "trip_detail/{tripId}"
 @Composable
 private fun YolDostuApp(viewModel: MainViewModel) {
     val context = LocalContext.current
+    val view = LocalView.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    var isAppFullscreen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(isAppFullscreen) {
+        val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isAppFullscreen) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    if (isAppFullscreen) {
+        BackHandler { isAppFullscreen = false }
+    }
 
     val telemetry by viewModel.telemetryState.collectAsStateWithLifecycle()
     val trips by viewModel.trips.collectAsStateWithLifecycle()
@@ -172,6 +196,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     }
 
     fun navigateTab(route: String) {
+        isAppFullscreen = false
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -185,9 +210,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = if (isAppFullscreen) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
             bottomBar = {
-                if (!useRail && currentRoute != ROUTE_TRIP_DETAIL) {
+                if (!isAppFullscreen && !useRail && currentRoute != ROUTE_TRIP_DETAIL) {
                     NavigationBar {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
@@ -214,7 +239,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && currentRoute != ROUTE_TRIP_DETAIL) {
+                if (!isAppFullscreen && useRail && currentRoute != ROUTE_TRIP_DETAIL) {
                     NavigationRail {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
@@ -249,6 +274,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             hasLocationPermission = hasLocationPermission,
                             activeRadioStation = activeRadio,
                             isRadioPlaying = isRadioPlaying,
+                            isFullscreen = isAppFullscreen,
+                            onToggleFullscreen = { isAppFullscreen = !isAppFullscreen },
                             onRequestLocationPermission = { requestPermissions() },
                             onToggleTrip = { viewModel.toggleTripRecording() },
                             onResetMetrics = { viewModel.resetTripMetrics() },
@@ -289,6 +316,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         WeatherScreen(
                             weatherState = weatherState,
                             citySearchError = citySearchError,
+                            isFullscreen = isAppFullscreen,
+                            onToggleFullscreen = { isAppFullscreen = !isAppFullscreen },
                             onSearchCity = { viewModel.searchCity(it) },
                             onClearSearchError = { viewModel.clearCitySearchError() },
                             onRefreshGpsWeather = { viewModel.refreshWeather(useGpsIfAvailable = true) }
@@ -302,6 +331,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             isPlaying = isRadioPlaying,
                             isBuffering = isRadioBuffering,
                             playbackError = radioError,
+                            isFullscreen = isAppFullscreen,
+                            onFullscreenChange = { isAppFullscreen = it },
                             onConnectController = { viewModel.connectRadioControllerIfNeeded() },
                             onSelectStation = { viewModel.playRadioStation(it) },
                             onTogglePlayPause = { viewModel.toggleRadioPlayPause() },
@@ -320,6 +351,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             selectedChannelId = selectedChannelId,
                             telemetry = telemetry,
                             passengerConfirmed = passengerConfirmed,
+                            isFullscreen = isAppFullscreen,
+                            onFullscreenChange = { isAppFullscreen = it },
                             onSelectChannel = { viewModel.selectChannel(it) },
                             onAddCustomChannel = { name, cat, url ->
                                 viewModel.addCustomChannel(name, cat, url)

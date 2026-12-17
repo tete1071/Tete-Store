@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -32,15 +35,20 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -88,6 +96,8 @@ fun LiveTvScreen(
     selectedChannelId: String,
     telemetry: TelemetryState,
     passengerConfirmed: Boolean,
+    isFullscreen: Boolean = false,
+    onFullscreenChange: (Boolean) -> Unit = {},
     onSelectChannel: (TvChannel) -> Unit,
     onAddCustomChannel: (name: String, category: String, url: String) -> Unit,
     onRemoveCustomChannel: (String) -> Unit,
@@ -100,10 +110,10 @@ fun LiveTvScreen(
 
     val activeChannel = channels.firstOrNull { it.id == selectedChannelId } ?: channels.firstOrNull()
     var audioOnlyMode by rememberSaveable { mutableStateOf(false) }
-    var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var showFullscreenHud by remember { mutableStateOf(true) }
 
     val drivingBlocked = false
 
@@ -166,10 +176,13 @@ fun LiveTvScreen(
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+        if (isFullscreen) {
+            showFullscreenHud = true
+        }
     }
 
     if (isFullscreen) {
-        BackHandler { isFullscreen = false }
+        BackHandler { onFullscreenChange(false) }
     }
 
     if (isFullscreen && !drivingBlocked && !audioOnlyMode) {
@@ -177,12 +190,13 @@ fun LiveTvScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .clickable { showFullscreenHud = !showFullscreenHud }
         ) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
-                        useController = true
+                        useController = false
                         keepScreenOn = true
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     }
@@ -190,18 +204,140 @@ fun LiveTvScreen(
                 update = { view -> view.player = exoPlayer },
                 modifier = Modifier.fillMaxSize()
             )
-            IconButton(
-                onClick = { isFullscreen = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-                    .testTag("tv_exit_fullscreen_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FullscreenExit,
-                    contentDescription = stringResource(R.string.tv_fullscreen),
-                    tint = Color.White
+
+            if (isBuffering && playbackError == null) {
+                CircularProgressIndicator(
+                    color = accents.cyan,
+                    modifier = Modifier.align(Alignment.Center)
                 )
+            }
+
+            playbackError?.let { err ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.85f))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(text = err, color = Color.White, textAlign = TextAlign.Center)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            playbackError = null
+                            isBuffering = true
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                    ) {
+                        Text(stringResource(R.string.tv_retry))
+                    }
+                }
+            }
+
+            if (showFullscreenHud) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(color = accents.coral, shape = CircleShape) {
+                        Text(
+                            text = "CANLI • ${activeChannel?.name.orEmpty()}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { onFullscreenChange(false) },
+                        modifier = Modifier.testTag("tv_exit_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FullscreenExit,
+                            contentDescription = stringResource(R.string.tv_fullscreen),
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                Surface(
+                    color = Color.Black.copy(alpha = 0.78f),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledIconButton(
+                            onClick = {
+                                if (channels.isNotEmpty()) {
+                                    val idx = channels.indexOfFirst { it.id == activeChannel?.id }.coerceAtLeast(0)
+                                    val prev = channels[((idx - 1) % channels.size + channels.size) % channels.size]
+                                    onSelectChannel(prev)
+                                }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki kanal")
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                if (channels.isNotEmpty()) {
+                                    val idx = channels.indexOfFirst { it.id == activeChannel?.id }.coerceAtLeast(0)
+                                    val next = channels[(idx + 1) % channels.size]
+                                    onSelectChannel(next)
+                                }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki kanal")
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            channels.forEach { ch ->
+                                FilterChip(
+                                    selected = ch.id == activeChannel?.id,
+                                    onClick = { onSelectChannel(ch) },
+                                    label = { Text(ch.name, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accents.cyan,
+                                        selectedLabelColor = Color(0xFF042229),
+                                        containerColor = Color.White.copy(alpha = 0.12f),
+                                        labelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         return
@@ -228,7 +364,23 @@ fun LiveTvScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            audioOnlyMode = false
+                            onFullscreenChange(true)
+                        },
+                        modifier = Modifier.testTag("tv_header_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(R.string.tv_fullscreen),
+                            tint = accents.cyan
+                        )
+                    }
                     FilterChip(
                         selected = audioOnlyMode,
                         onClick = { audioOnlyMode = !audioOnlyMode },
@@ -381,7 +533,7 @@ fun LiveTvScreen(
                         }
 
                         IconButton(
-                            onClick = { isFullscreen = true },
+                            onClick = { onFullscreenChange(true) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(4.dp)

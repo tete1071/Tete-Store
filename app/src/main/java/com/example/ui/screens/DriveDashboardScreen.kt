@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocationOn
@@ -86,6 +88,8 @@ fun DriveDashboardScreen(
     hasLocationPermission: Boolean,
     activeRadioStation: RadioStation?,
     isRadioPlaying: Boolean,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     onRequestLocationPermission: () -> Unit,
     onToggleTrip: () -> Unit,
     onResetMetrics: () -> Unit,
@@ -118,7 +122,7 @@ fun DriveDashboardScreen(
 
         Column(
             modifier = Modifier
-                .widthIn(max = if (isLandscapeCockpit) 1040.dp else 680.dp)
+                .widthIn(max = if (isFullscreen || isLandscapeCockpit) 1200.dp else 680.dp)
                 .fillMaxSize()
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -159,34 +163,50 @@ fun DriveDashboardScreen(
                     }
                 }
 
-                // Weather quick pill
-                Surface(
-                    onClick = onOpenWeather,
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, accents.cardBorder),
-                    modifier = Modifier.testTag("weather_pill_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    // Weather quick pill
+                    Surface(
+                        onClick = onOpenWeather,
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, accents.cardBorder),
+                        modifier = Modifier.testTag("weather_pill_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WbSunny,
+                                contentDescription = stringResource(R.string.weather_title),
+                                tint = accents.amber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val weatherLabel = when (weatherState) {
+                                WeatherUiState.Loading -> "..."
+                                is WeatherUiState.Error -> weatherState.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                                is WeatherUiState.Success -> "${weatherState.info.temperatureC}°C • ${weatherState.info.locationName}"
+                            }
+                            Text(
+                                text = weatherLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.testTag("drive_fullscreen_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.WbSunny,
-                            contentDescription = stringResource(R.string.weather_title),
-                            tint = accents.amber,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val weatherLabel = when (weatherState) {
-                            WeatherUiState.Loading -> "..."
-                            is WeatherUiState.Error -> weatherState.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
-                            is WeatherUiState.Success -> "${weatherState.info.temperatureC}°C • ${weatherState.info.locationName}"
-                        }
-                        Text(
-                            text = weatherLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(R.string.tv_fullscreen),
+                            tint = accents.cyan
                         )
                     }
                 }

@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -79,6 +83,8 @@ fun WorldRadioScreen(
     isPlaying: Boolean,
     isBuffering: Boolean,
     playbackError: String?,
+    isFullscreen: Boolean = false,
+    onFullscreenChange: (Boolean) -> Unit = {},
     onConnectController: () -> Unit,
     onSelectStation: (RadioStation) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -128,6 +134,27 @@ fun WorldRadioScreen(
 
     val activeStation = stations.firstOrNull { it.id == selectedStationId } ?: stations.firstOrNull()
 
+    if (isFullscreen) {
+        BackHandler { onFullscreenChange(false) }
+        FullScreenRadioPlayer(
+            activeStation = activeStation,
+            categories = categories,
+            selectedCategory = selectedCategory,
+            filteredStations = filteredStations,
+            isPlaying = isPlaying,
+            isBuffering = isBuffering,
+            playbackError = playbackError,
+            onSelectCategory = { selectedCategory = it },
+            onSelectStation = onSelectStation,
+            onTogglePlayPause = onTogglePlayPause,
+            onNextStation = { onNextStation(filteredStations) },
+            onPrevStation = { onPrevStation(filteredStations) },
+            onExitFullscreen = { onFullscreenChange(false) },
+            modifier = modifier
+        )
+        return
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -162,18 +189,34 @@ fun WorldRadioScreen(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = { showAddDialog = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("radio_add_station_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.radio_add_station))
+                    IconButton(
+                        onClick = { onFullscreenChange(true) },
+                        modifier = Modifier.testTag("radio_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(R.string.tv_fullscreen),
+                            tint = accents.cyan
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { showAddDialog = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("radio_add_station_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.radio_add_station))
+                    }
                 }
             }
 
@@ -609,3 +652,367 @@ fun WorldRadioScreen(
         )
     }
 }
+
+@Composable
+private fun FullScreenRadioPlayer(
+    activeStation: RadioStation?,
+    categories: List<String>,
+    selectedCategory: String,
+    filteredStations: List<RadioStation>,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    playbackError: String?,
+    onSelectCategory: (String) -> Unit,
+    onSelectStation: (RadioStation) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNextStation: () -> Unit,
+    onPrevStation: () -> Unit,
+    onExitFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        accents.cyan.copy(alpha = 0.16f),
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+    ) {
+        val isWide = maxWidth >= 660.dp
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Top bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = when {
+                        playbackError != null -> accents.coral
+                        isPlaying -> accents.emerald
+                        isBuffering -> accents.amber
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    shape = CircleShape
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                            contentDescription = null,
+                            tint = if (isPlaying || playbackError != null || isBuffering) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = when {
+                                playbackError != null -> "BAĞLANTI HATASI"
+                                isBuffering -> "BAĞLANIYOR..."
+                                isPlaying -> "CANLI RADYO YAYINI"
+                                else -> "RADYO OYNATICI"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPlaying || playbackError != null || isBuffering) Color.Black else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onExitFullscreen,
+                    modifier = Modifier.testTag("radio_exit_fullscreen_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FullscreenExit,
+                        contentDescription = stringResource(R.string.tv_fullscreen),
+                        tint = Color.White
+                    )
+                }
+            }
+
+            // Main center content: Dial + Controls (+ quick list in landscape)
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        RadioDialDisplay(
+                            station = activeStation,
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            playbackError = playbackError,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onNextStation = onNextStation,
+                            onPrevStation = onPrevStation
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(categories, key = { it }) { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { onSelectCategory(cat) },
+                                    label = { Text(cat) }
+                                )
+                            }
+                        }
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(filteredStations, key = { it.id }) { st ->
+                                val selected = st.id == activeStation?.id
+                                Card(
+                                    onClick = { onSelectStation(st) },
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        }
+                                    ),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) accents.cyan else accents.cardBorder
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected && isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                                            contentDescription = null,
+                                            tint = if (selected && isPlaying) accents.emerald else accents.cyan
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = st.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${st.country} • ${st.genre}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    RadioDialDisplay(
+                        station = activeStation,
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        playbackError = playbackError,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onNextStation = onNextStation,
+                        onPrevStation = onPrevStation
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(categories, key = { it }) { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { onSelectCategory(cat) },
+                                    label = { Text(cat) }
+                                )
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(filteredStations, key = { it.id }) { st ->
+                                val selected = st.id == activeStation?.id
+                                Card(
+                                    onClick = { onSelectStation(st) },
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        }
+                                    ),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) accents.cyan else accents.cardBorder
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = st.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = st.country,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioDialDisplay(
+    station: RadioStation?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    playbackError: String?,
+    onTogglePlayPause: () -> Unit,
+    onNextStation: () -> Unit,
+    onPrevStation: () -> Unit
+) {
+    val accents = LocalCockpitAccents.current
+    Surface(
+        shape = CircleShape,
+        color = (if (isPlaying) accents.emerald else accents.cyan).copy(alpha = 0.16f),
+        border = BorderStroke(2.dp, if (isPlaying) accents.emerald else accents.cyan),
+        modifier = Modifier.size(136.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
+                contentDescription = null,
+                tint = if (isPlaying) accents.emerald else accents.cyan,
+                modifier = Modifier.size(64.dp)
+            )
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = station?.name ?: "Dünya Radyoları",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = station?.let { "${it.country} • ${it.category} • ${it.genre}" }.orEmpty(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        playbackError?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = accents.coral
+            )
+        }
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FilledIconButton(
+            onClick = onPrevStation,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            ),
+            modifier = Modifier.size(58.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipPrevious,
+                contentDescription = "Önceki istasyon",
+                modifier = Modifier.size(30.dp)
+            )
+        }
+
+        FilledIconButton(
+            onClick = onTogglePlayPause,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = accents.cyan,
+                contentColor = Color(0xFF042229)
+            ),
+            modifier = Modifier.size(76.dp)
+        ) {
+            if (isBuffering) {
+                CircularProgressIndicator(
+                    color = Color(0xFF042229),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(30.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Duraklat" else "Oynat",
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
+
+        FilledIconButton(
+            onClick = onNextStation,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            ),
+            modifier = Modifier.size(58.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = "Sonraki istasyon",
+                modifier = Modifier.size(30.dp)
+            )
+        }
+    }
+}
+

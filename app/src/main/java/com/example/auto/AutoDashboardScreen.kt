@@ -18,16 +18,15 @@ import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
-import androidx.car.app.model.Tab
-import androidx.car.app.model.TabContents
-import androidx.car.app.model.TabTemplate
 import androidx.car.app.model.Template
-import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
@@ -51,8 +50,9 @@ import kotlin.math.roundToInt
 class AutoDashboardScreen(
     carContext: CarContext,
     private val app: YolDostuApplication,
-    private val surfaceState: MutableStateFlow<AutoSurfaceState>? = null
-) : Screen(carContext), DefaultLifecycleObserver {
+    private val surfaceState: MutableStateFlow<AutoSurfaceState>? = null,
+    private val actionsState: MutableStateFlow<AutoSurfaceActions?>? = null
+) : Screen(carContext), DefaultLifecycleObserver, AutoSurfaceActions {
 
     private var activeTabId: String = TAB_SPEED
     private var telemetry: TelemetryState = app.telemetryHolder.state.value
@@ -60,17 +60,41 @@ class AutoDashboardScreen(
     private var channels: List<TvChannel> = app.tvChannelRepository.builtInChannels
     private var radioStations: List<RadioStation> = app.radioRepository.builtInStations
     private var activeMediaName: String? = null
+    private var activeRadioStationId: String? = app.radioRepository.builtInStations.firstOrNull()?.id
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var collectJob: Job? = null
     private var lastInvalidationTime: Long = 0L
 
+    private val mediaListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            syncMediaStateToSurface()
+            invalidateSafe()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            syncMediaStateToSurface()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            activeMediaName = mediaItem?.mediaMetadata?.title?.toString()
+            val id = mediaItem?.mediaId
+            if (!id.isNullOrBlank() && radioStations.any { it.id == id }) {
+                activeRadioStationId = id
+            }
+            syncMediaStateToSurface()
+            invalidateSafe()
+        }
+    }
+
     init {
         lifecycle.addObserver(this)
+        actionsState?.value = this
     }
 
     override fun onStart(owner: LifecycleOwner) {
+        actionsState?.value = this
         val sessionToken = SessionToken(
             carContext,
             ComponentName(carContext, AutoMediaLibraryService::class.java)
@@ -79,8 +103,16 @@ class AutoDashboardScreen(
         controllerFuture = future
         future.addListener({
             runCatching {
-                mediaController = future.get()
-                activeMediaName = mediaController?.currentMediaItem?.mediaMetadata?.title?.toString()
+                val controller = future.get()
+                mediaController = controller
+                controller.addListener(mediaListener)
+                activeMediaName = controller.currentMediaItem?.mediaMetadata?.title?.toString()
+                controller.currentMediaItem?.mediaId?.let { id ->
+                    if (radioStations.any { it.id == id }) {
+                        activeRadioStationId = id
+                    }
+                }
+                syncMediaStateToSurface()
                 invalidateSafe()
             }
         }, MoreExecutors.directExecutor())
@@ -108,6 +140,10 @@ class AutoDashboardScreen(
             launch {
                 app.radioRepository.stations.collect { list ->
                     radioStations = list
+                    if (activeRadioStationId == null) {
+                        activeRadioStationId = list.firstOrNull()?.id
+                        syncMediaStateToSurface()
+                    }
                     invalidateSafe()
                 }
             }
@@ -123,14 +159,26 @@ class AutoDashboardScreen(
     override fun onStop(owner: LifecycleOwner) {
         collectJob?.cancel()
         collectJob = null
+        mediaController?.removeListener(mediaListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
     }
 
+    private fun syncMediaStateToSurface() {
+        val controller = mediaController
+        surfaceState?.update { current ->
+            current.copy(
+                activeRadioStationId = activeRadioStationId ?: radioStations.firstOrNull()?.id,
+                isRadioPlaying = controller?.isPlaying == true,
+                isRadioBuffering = controller?.playbackState == Player.STATE_BUFFERING
+            )
+        }
+    }
+
     private fun throttledInvalidate() {
         val now = System.currentTimeMillis()
-        if (now - lastInvalidationTime >= 1000L) {
+        if (now - lastInvalidationTime >= 1500L) {
             lastInvalidationTime = now
             invalidate()
         }
@@ -142,10 +190,10 @@ class AutoDashboardScreen(
     }
 
     override fun onGetTemplate(): Template {
-        return when {
-            carContext.carAppApiLevel >= 7 && surfaceState != null -> buildMapCockpitTemplate()
-            carContext.carAppApiLevel >= 6 -> buildTabTemplate()
-            else -> buildFallbackMenuTemplate()
+        return if (carContext.carAppApiLevel >= 2 && surfaceState != null) {
+            buildFullScreenNavigationTemplate()
+        } else {
+            buildFallbackMenuTemplate()
         }
     }
 
@@ -157,107 +205,269 @@ class AutoDashboardScreen(
         return builder.build()
     }
 
-    private fun selectTab(tabId: String) {
+    override fun onSelectTab(tabId: String) {
         activeTabId = tabId
         surfaceState?.update { current ->
-            current.copy(
-                activeTabId = tabId,
-                isTvVideoActive = if (tabId == TAB_TV) current.isTvVideoActive else false
+            if (tabId == TAB_TV) {
+                mediaController?.pause()
+                val channel = current.tvVideoChannel ?: channels.firstOrNull()
+                current.copy(
+                    activeTabId = TAB_TV,
+                    tvVideoChannel = channel,
+                    isTvVideoActive = channel != null,
+                    showTvChannelGrid = channel == null
+                )
+            } else {
+                current.copy(
+                    activeTabId = tabId,
+                    isTvVideoActive = false,
+                    showTvChannelGrid = false
+                )
+            }
+        }
+        invalidateSafe()
+    }
+
+    override fun onToggleTrip() {
+        val hasLocation = hasLocationPermission()
+        if (!hasLocation) {
+            CarToast.makeText(
+                carContext,
+                "Güvenli bir anda telefon ekranından konum izni verin.",
+                CarToast.LENGTH_LONG
+            ).show()
+            return
+        }
+        app.telemetryHolder.toggleTripRecording()
+        invalidateSafe()
+    }
+
+    override fun onResetTrip() {
+        app.telemetryHolder.resetSessionMetrics()
+        CarToast.makeText(carContext, "Sürüş verileri sıfırlandı", CarToast.LENGTH_SHORT).show()
+        invalidateSafe()
+    }
+
+    override fun onCycleSpeedLimit() {
+        app.telemetryHolder.cycleSpeedLimit()
+        val nextLimit = app.telemetryHolder.state.value.speedLimitKmh
+        val msg = if (nextLimit > 0) "Hız limiti: $nextLimit km/s" else "Hız limiti uyarısı kapalı"
+        CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
+        invalidateSafe()
+    }
+
+    override fun onSelectRadioStation(station: RadioStation) {
+        playRadioStation(station)
+    }
+
+    override fun onToggleRadioPlayPause() {
+        val controller = mediaController
+        if (controller == null) {
+            val target = radioStations.firstOrNull { it.id == activeRadioStationId } ?: radioStations.firstOrNull()
+            if (target != null) playRadioStation(target)
+            return
+        }
+        if (controller.isPlaying) {
+            controller.pause()
+            syncMediaStateToSurface()
+            invalidateSafe()
+        } else if (controller.currentMediaItem != null) {
+            controller.play()
+            syncMediaStateToSurface()
+            invalidateSafe()
+        } else {
+            val target = radioStations.firstOrNull { it.id == activeRadioStationId } ?: radioStations.firstOrNull()
+            if (target != null) playRadioStation(target)
+        }
+    }
+
+    override fun onStepRadio(step: Int) {
+        if (radioStations.isEmpty()) return
+        val currentIdx = radioStations.indexOfFirst { it.id == activeRadioStationId }.coerceAtLeast(0)
+        val nextIdx = ((currentIdx + step) % radioStations.size + radioStations.size) % radioStations.size
+        playRadioStation(radioStations[nextIdx])
+    }
+
+    override fun onSelectTvChannel(channel: TvChannel) {
+        mediaController?.pause()
+        surfaceState?.update {
+            it.copy(
+                activeTabId = TAB_TV,
+                tvVideoChannel = channel,
+                isTvVideoActive = true,
+                showTvChannelGrid = false
+            )
+        }
+        activeMediaName = channel.name
+        CarToast.makeText(carContext, "${channel.name} tam ekran başlatılıyor", CarToast.LENGTH_SHORT).show()
+        invalidateSafe()
+    }
+
+    override fun onStepTvChannel(step: Int) {
+        if (channels.isEmpty()) return
+        val currentId = surfaceState?.value?.tvVideoChannel?.id
+        val currentIdx = channels.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        val nextIdx = ((currentIdx + step) % channels.size + channels.size) % channels.size
+        onSelectTvChannel(channels[nextIdx])
+    }
+
+    override fun onToggleTvChannelGrid() {
+        surfaceState?.update {
+            it.copy(
+                activeTabId = TAB_TV,
+                showTvChannelGrid = !it.showTvChannelGrid
             )
         }
         invalidateSafe()
     }
 
-    private fun buildMapCockpitTemplate(): Template {
-        val contentTemplate: Template = when (activeTabId) {
-            TAB_WEATHER -> buildWeatherListTemplate(includeHeader = true, title = "Hava Durumu", headerAction = Action.APP_ICON)
-            TAB_RADIO -> buildRadioCategoryGridTemplate(includeHeader = true, title = "Dünya Radyoları", headerAction = Action.APP_ICON)
-            TAB_TV -> buildTvGridTemplate(includeHeader = true, title = "Canlı TV", headerAction = Action.APP_ICON)
-            else -> buildSpeedPaneTemplate(includeHeader = true, title = "YolDostu • Km", headerAction = Action.APP_ICON)
+    override fun onStopTvVideo() {
+        surfaceState?.update {
+            it.copy(
+                isTvVideoActive = false,
+                showTvChannelGrid = true
+            )
         }
+        invalidateSafe()
+    }
+
+    override fun onRefreshWeather() {
+        lifecycleScope.launch {
+            app.weatherRepository.refreshForLocation(
+                telemetry.lastLatitude,
+                telemetry.lastLongitude
+            )
+        }
+        CarToast.makeText(carContext, "Hava durumu güncelleniyor", CarToast.LENGTH_SHORT).show()
+    }
+
+    private fun buildFullScreenNavigationTemplate(): Template {
+        // Car App Library allows at most 1 label button on an ActionStrip; keep active tab labeled and others crisp tinted icons so all 4 tabs stay visible.
+        val speedActionBuilder = Action.Builder()
+            .setIcon(tintedIcon(R.drawable.ic_car_speed, if (activeTabId == TAB_SPEED) CarColor.PRIMARY else null))
+            .setOnClickListener { onSelectTab(TAB_SPEED) }
+        if (activeTabId == TAB_SPEED) speedActionBuilder.setTitle("Km")
+
+        val radioActionBuilder = Action.Builder()
+            .setIcon(tintedIcon(R.drawable.ic_car_radio, if (activeTabId == TAB_RADIO) CarColor.GREEN else null))
+            .setOnClickListener { onSelectTab(TAB_RADIO) }
+        if (activeTabId == TAB_RADIO) radioActionBuilder.setTitle("Radyo")
+
+        val tvActionBuilder = Action.Builder()
+            .setIcon(tintedIcon(R.drawable.ic_car_tv, if (activeTabId == TAB_TV) CarColor.RED else null))
+            .setOnClickListener { onSelectTab(TAB_TV) }
+        if (activeTabId == TAB_TV) tvActionBuilder.setTitle("Canlı TV")
+
+        val weatherActionBuilder = Action.Builder()
+            .setIcon(tintedIcon(R.drawable.ic_car_weather, if (activeTabId == TAB_WEATHER) CarColor.YELLOW else null))
+            .setOnClickListener { onSelectTab(TAB_WEATHER) }
+        if (activeTabId == TAB_WEATHER) weatherActionBuilder.setTitle("Hava")
 
         val actionStrip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setTitle("Km")
-                    .setIcon(tintedIcon(R.drawable.ic_car_speed, if (activeTabId == TAB_SPEED) CarColor.PRIMARY else null))
-                    .setOnClickListener { selectTab(TAB_SPEED) }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle("Radyo")
-                    .setIcon(tintedIcon(R.drawable.ic_car_radio, if (activeTabId == TAB_RADIO) CarColor.GREEN else null))
-                    .setOnClickListener { selectTab(TAB_RADIO) }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle("Canlı TV")
-                    .setIcon(tintedIcon(R.drawable.ic_car_tv, if (activeTabId == TAB_TV) CarColor.RED else null))
-                    .setOnClickListener { selectTab(TAB_TV) }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle("Hava")
-                    .setIcon(tintedIcon(R.drawable.ic_car_weather, if (activeTabId == TAB_WEATHER) CarColor.YELLOW else null))
-                    .setOnClickListener { selectTab(TAB_WEATHER) }
-                    .build()
-            )
+            .addAction(speedActionBuilder.build())
+            .addAction(radioActionBuilder.build())
+            .addAction(tvActionBuilder.build())
+            .addAction(weatherActionBuilder.build())
             .build()
 
-        return MapWithContentTemplate.Builder()
-            .setContentTemplate(contentTemplate)
+        val mapActionStripBuilder = ActionStrip.Builder()
+            .addAction(Action.PAN)
+
+        when (activeTabId) {
+            TAB_RADIO -> {
+                val isPlaying = mediaController?.isPlaying == true
+                mapActionStripBuilder
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_car_prev))
+                            .setOnClickListener { onStepRadio(-1) }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(if (isPlaying) R.drawable.ic_car_stop else R.drawable.ic_car_play, CarColor.GREEN))
+                            .setOnClickListener { onToggleRadioPlayPause() }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_car_next))
+                            .setOnClickListener { onStepRadio(1) }
+                            .build()
+                    )
+            }
+
+            TAB_TV -> {
+                mapActionStripBuilder
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_car_prev))
+                            .setOnClickListener { onStepTvChannel(-1) }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_car_tv, CarColor.PRIMARY))
+                            .setOnClickListener { onToggleTvChannelGrid() }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_car_next))
+                            .setOnClickListener { onStepTvChannel(1) }
+                            .build()
+                    )
+            }
+
+            TAB_WEATHER -> {
+                mapActionStripBuilder.addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_car_weather, CarColor.YELLOW))
+                        .setOnClickListener { onRefreshWeather() }
+                        .build()
+                )
+            }
+
+            else -> {
+                mapActionStripBuilder
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(
+                                tintedIcon(
+                                    if (telemetry.isTracking) R.drawable.ic_car_stop else R.drawable.ic_car_play,
+                                    if (telemetry.isTracking) CarColor.RED else CarColor.PRIMARY
+                                )
+                            )
+                            .setOnClickListener { onToggleTrip() }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_car_speed, CarColor.YELLOW))
+                            .setOnClickListener { onCycleSpeedLimit() }
+                            .build()
+                    )
+            }
+        }
+
+        return NavigationTemplate.Builder()
             .setActionStrip(actionStrip)
+            .setMapActionStrip(mapActionStripBuilder.build())
+            .setPanModeListener { inPanMode ->
+                surfaceState?.update { it.copy(isPanMode = inPanMode) }
+            }
             .build()
     }
 
-    private fun buildTabTemplate(): Template {
-        val embeddedTemplate = when (activeTabId) {
-            TAB_WEATHER -> buildWeatherListTemplate(includeHeader = false)
-            TAB_RADIO -> buildRadioCategoryGridTemplate(includeHeader = false)
-            TAB_TV -> buildTvGridTemplate(includeHeader = false)
-            else -> buildSpeedPaneTemplate(includeHeader = false)
-        }
-
-        return TabTemplate.Builder(object : TabTemplate.TabCallback {
-            override fun onTabSelected(tabContentId: String) {
-                selectTab(tabContentId)
-            }
-        })
-            .setHeaderAction(Action.APP_ICON)
-            .addTab(
-                Tab.Builder()
-                    .setTitle("Hız & Yol")
-                    .setContentId(TAB_SPEED)
-                    .setIcon(tintedIcon(R.drawable.ic_car_speed))
-                    .build()
-            )
-            .addTab(
-                Tab.Builder()
-                    .setTitle("Hava")
-                    .setContentId(TAB_WEATHER)
-                    .setIcon(tintedIcon(R.drawable.ic_car_weather))
-                    .build()
-            )
-            .addTab(
-                Tab.Builder()
-                    .setTitle("Radyo")
-                    .setContentId(TAB_RADIO)
-                    .setIcon(tintedIcon(R.drawable.ic_car_radio))
-                    .build()
-            )
-            .addTab(
-                Tab.Builder()
-                    .setTitle("Canlı TV")
-                    .setContentId(TAB_TV)
-                    .setIcon(tintedIcon(R.drawable.ic_car_tv))
-                    .build()
-            )
-            .setActiveTabContentId(activeTabId)
-            .setTabContents(TabContents.Builder(embeddedTemplate).build())
-            .build()
+    private fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            carContext,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                carContext,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun buildFallbackMenuTemplate(): Template {
@@ -319,82 +529,27 @@ class AutoDashboardScreen(
         title: String = "Hız & Yol Kaydı",
         headerAction: Action = Action.BACK
     ): PaneTemplate {
-        val hasLocationPermission = ContextCompat.checkSelfPermission(
-            carContext,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(
-                carContext,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
         val isOverLimit = telemetry.speedLimitKmh > 0 && telemetry.currentSpeedKmh > telemetry.speedLimitKmh
-        val speedColor = when {
-            isOverLimit || telemetry.currentSpeedKmh >= 120f -> CarColor.RED
-            telemetry.currentSpeedKmh >= 80f -> CarColor.YELLOW
-            else -> CarColor.PRIMARY
-        }
-
-        val statusLabel = when {
-            !hasLocationPermission -> "Telefondan konum izni verin"
-            isOverLimit -> "HIZ LİMİTİ (${telemetry.speedLimitKmh} km/s) AŞILDI!"
-            telemetry.isTracking -> "Kayıt Aktif • ${telemetry.pointCount} nokta"
-            else -> "Kayda Hazır • ${formatCompass(telemetry.bearingDegrees)}"
-        }
-
         val paneBuilder = Pane.Builder()
             .addRow(
                 Row.Builder()
-                    .setImage(tintedIcon(R.drawable.ic_car_speed, speedColor), Row.IMAGE_TYPE_ICON)
-                    .setTitle("${telemetry.currentSpeedKmh.roundToInt()} km/s  •  Ort ${telemetry.avgSpeedKmh.roundToInt()}")
-                    .addText(statusLabel)
+                    .setImage(tintedIcon(R.drawable.ic_car_speed, if (isOverLimit) CarColor.RED else CarColor.PRIMARY), Row.IMAGE_TYPE_ICON)
+                    .setTitle("${telemetry.currentSpeedKmh.roundToInt()} km/s • Ort ${telemetry.avgSpeedKmh.roundToInt()}")
+                    .addText(if (telemetry.isTracking) "Kayıt Aktif" else "Kayda Hazır")
                     .build()
             )
-            .addRow(
-                Row.Builder()
-                    .setImage(tintedIcon(R.drawable.ic_car_route, CarColor.GREEN), Row.IMAGE_TYPE_ICON)
-                    .setTitle("Maks ${telemetry.maxSpeedKmh.roundToInt()} km/s • ${formatDistance(telemetry.distanceMeters)}")
-                    .addText("Süre: ${formatDuration(telemetry.elapsedSeconds)} • Rakım: ${telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--"}")
+            .addAction(
+                Action.Builder()
+                    .setTitle(if (telemetry.isTracking) "Kaydı Bitir" else "Kaydı Başlat")
+                    .setOnClickListener { onToggleTrip() }
                     .build()
             )
 
-        val toggleAction = Action.Builder()
-            .setTitle(if (telemetry.isTracking) "Kaydı Bitir" else "Kaydı Başlat")
-            .setIcon(tintedIcon(if (telemetry.isTracking) R.drawable.ic_car_stop else R.drawable.ic_car_play))
-            .setBackgroundColor(if (telemetry.isTracking) CarColor.RED else CarColor.PRIMARY)
-            .setOnClickListener {
-                if (!hasLocationPermission) {
-                    CarToast.makeText(
-                        carContext,
-                        "Güvenli bir anda telefon ekranından konum izni verin.",
-                        CarToast.LENGTH_LONG
-                    ).show()
-                } else {
-                    app.telemetryHolder.toggleTripRecording()
-                    invalidateSafe()
-                }
-            }
-            .build()
-
-        val limitLabel = if (telemetry.speedLimitKmh > 0) "Limit: ${telemetry.speedLimitKmh}" else "Limit: Kapalı"
-        val limitAction = Action.Builder()
-            .setTitle(limitLabel)
-            .setOnClickListener {
-                app.telemetryHolder.cycleSpeedLimit()
-                val nextLimit = app.telemetryHolder.state.value.speedLimitKmh
-                val msg = if (nextLimit > 0) "Hız limiti: $nextLimit km/s" else "Hız limiti uyarısı kapalı"
-                CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
-                invalidateSafe()
-            }
-            .build()
-
-        paneBuilder.addAction(toggleAction).addAction(limitAction)
-
-        val templateBuilder = PaneTemplate.Builder(paneBuilder.build())
+        val builder = PaneTemplate.Builder(paneBuilder.build())
         if (includeHeader) {
-            templateBuilder.setTitle(title).setHeaderAction(headerAction)
+            builder.setTitle(title).setHeaderAction(headerAction)
         }
-        return templateBuilder.build()
+        return builder.build()
     }
 
     internal fun buildWeatherListTemplate(
@@ -407,26 +562,15 @@ class AutoDashboardScreen(
             WeatherUiState.Loading -> {
                 listBuilder.addItem(
                     Row.Builder()
-                        .setImage(tintedIcon(R.drawable.ic_car_weather, CarColor.PRIMARY), Row.IMAGE_TYPE_ICON)
                         .setTitle("Hava durumu yükleniyor...")
-                        .addText("Konuma göre tahmin alınıyor")
                         .build()
                 )
             }
             is WeatherUiState.Error -> {
                 listBuilder.addItem(
                     Row.Builder()
-                        .setImage(tintedIcon(R.drawable.ic_car_weather, CarColor.RED), Row.IMAGE_TYPE_ICON)
-                        .setTitle("Hava bilgisi alınamadı — Yenilemek için dokun")
+                        .setTitle("Hava bilgisi alınamadı")
                         .addText(state.message)
-                        .setOnClickListener {
-                            lifecycleScope.launch {
-                                app.weatherRepository.refreshForLocation(
-                                    telemetry.lastLatitude,
-                                    telemetry.lastLongitude
-                                )
-                            }
-                        }
                         .build()
                 )
             }
@@ -434,30 +578,12 @@ class AutoDashboardScreen(
                 val info = state.info
                 listBuilder.addItem(
                     Row.Builder()
-                        .setImage(tintedIcon(R.drawable.ic_car_weather, CarColor.YELLOW), Row.IMAGE_TYPE_ICON)
                         .setTitle("${info.locationName}: ${info.temperatureC}°C • ${info.conditionText}")
-                        .addText("Hissedilen ${info.feelsLikeC}°C • Rüzgar ${info.windSpeedKmh} km/s • Nem %${info.humidityPercent}")
+                        .addText("Hissedilen ${info.feelsLikeC}°C • Rüzgar ${info.windSpeedKmh} km/s")
                         .build()
                 )
-                listBuilder.addItem(
-                    Row.Builder()
-                        .setImage(tintedIcon(R.drawable.ic_car_route, CarColor.GREEN), Row.IMAGE_TYPE_ICON)
-                        .setTitle("Sürüş Koşulu")
-                        .addText(info.drivingAdvice)
-                        .build()
-                )
-                info.hourly.take(4).forEach { hour ->
-                    listBuilder.addItem(
-                        Row.Builder()
-                            .setImage(tintedIcon(R.drawable.ic_car_weather, CarColor.BLUE), Row.IMAGE_TYPE_ICON)
-                            .setTitle("${hour.timeLabel} — ${hour.tempC}°C")
-                            .addText("${hour.conditionText} • Yağış %${hour.precipChance}")
-                            .build()
-                    )
-                }
             }
         }
-
         val builder = ListTemplate.Builder().setSingleList(listBuilder.build())
         if (includeHeader) {
             builder.setTitle(title).setHeaderAction(headerAction)
@@ -470,27 +596,8 @@ class AutoDashboardScreen(
         title: String = "Dünya Radyoları",
         headerAction: Action = Action.BACK
     ): GridTemplate {
-        val grouped = radioStations.groupBy { it.category }
         val listBuilder = ItemList.Builder()
-        val isPlaying = mediaController?.isPlaying == true
-        val maxCategories = if (isPlaying) 5 else 6
-
-        if (isPlaying) {
-            listBuilder.addItem(
-                GridItem.Builder()
-                    .setImage(tintedIcon(R.drawable.ic_car_stop, CarColor.RED), GridItem.IMAGE_TYPE_ICON)
-                    .setTitle("Yayını Durdur")
-                    .setText(activeMediaName.orEmpty())
-                    .setOnClickListener {
-                        mediaController?.pause()
-                        activeMediaName = null
-                        invalidateSafe()
-                    }
-                    .build()
-            )
-        }
-
-        grouped.entries.take(maxCategories).forEach { (category, stationsInCat) ->
+        radioStations.groupBy { it.category }.entries.take(6).forEach { (category, stationsInCat) ->
             val (iconRes, tint) = radioCategoryVisual(category)
             listBuilder.addItem(
                 GridItem.Builder()
@@ -504,16 +611,13 @@ class AutoDashboardScreen(
                                 category = category,
                                 stations = stationsInCat,
                                 activeMediaName = activeMediaName,
-                                onSelectStation = { station ->
-                                    playRadioStation(station)
-                                }
+                                onSelectStation = { station -> playRadioStation(station) }
                             )
                         )
                     }
                     .build()
             )
         }
-
         val builder = GridTemplate.Builder().setSingleList(listBuilder.build())
         if (includeHeader) {
             builder.setTitle(title).setHeaderAction(headerAction)
@@ -527,72 +631,16 @@ class AutoDashboardScreen(
         headerAction: Action = Action.BACK
     ): GridTemplate {
         val listBuilder = ItemList.Builder()
-        val currentSurface = surfaceState?.value
-        val hasSurfaceVideoSupport = surfaceState != null
-        val isVideoActive = currentSurface?.isTvVideoActive == true
-        val isAudioPlaying = mediaController?.isPlaying == true
-        val isAnyPlaying = isVideoActive || isAudioPlaying
-        val maxChannels = if (isAnyPlaying) 5 else 6
-
-        if (isAnyPlaying) {
+        channels.take(6).forEach { channel ->
             listBuilder.addItem(
                 GridItem.Builder()
-                    .setImage(tintedIcon(R.drawable.ic_car_stop, CarColor.RED), GridItem.IMAGE_TYPE_ICON)
-                    .setTitle(if (isVideoActive) "Videoyu Kapat" else "Sesi Durdur")
-                    .setText(if (isVideoActive) currentSurface?.tvVideoChannel?.name.orEmpty() else activeMediaName.orEmpty())
-                    .setOnClickListener {
-                        surfaceState?.update { it.copy(isTvVideoActive = false) }
-                        mediaController?.pause()
-                        activeMediaName = null
-                        invalidateSafe()
-                    }
-                    .build()
-            )
-        }
-
-        channels.take(maxChannels).forEach { channel ->
-            val isPlayingVideoThis = isVideoActive && currentSurface?.tvVideoChannel?.id == channel.id
-            val isPlayingAudioThis = !isVideoActive && isAudioPlaying && activeMediaName == channel.name
-            val isPlayingThis = isPlayingVideoThis || isPlayingAudioThis
-            listBuilder.addItem(
-                GridItem.Builder()
-                    .setImage(
-                        tintedIcon(
-                            if (isPlayingThis) R.drawable.ic_car_play else R.drawable.ic_car_tv,
-                            if (isPlayingThis) CarColor.GREEN else CarColor.PRIMARY
-                        ),
-                        GridItem.IMAGE_TYPE_ICON
-                    )
+                    .setImage(tintedIcon(R.drawable.ic_car_tv, CarColor.PRIMARY), GridItem.IMAGE_TYPE_ICON)
                     .setTitle(channel.name)
-                    .setText(
-                        when {
-                            isPlayingVideoThis -> "Görüntü Açık"
-                            isPlayingAudioThis -> "Ses Açık"
-                            hasSurfaceVideoSupport -> "${channel.category} • Görüntü"
-                            else -> "${channel.category} • Ses"
-                        }
-                    )
-                    .setOnClickListener {
-                        if (hasSurfaceVideoSupport) {
-                            mediaController?.pause()
-                            surfaceState?.update {
-                                it.copy(
-                                    activeTabId = TAB_TV,
-                                    tvVideoChannel = channel,
-                                    isTvVideoActive = true
-                                )
-                            }
-                            activeMediaName = channel.name
-                            CarToast.makeText(carContext, "${channel.name} görüntü başlatılıyor", CarToast.LENGTH_SHORT).show()
-                            invalidateSafe()
-                        } else {
-                            playAudioChannel(channel)
-                        }
-                    }
+                    .setText(channel.category)
+                    .setOnClickListener { playAudioChannel(channel) }
                     .build()
             )
         }
-
         val builder = GridTemplate.Builder().setSingleList(listBuilder.build())
         if (includeHeader) {
             builder.setTitle(title).setHeaderAction(headerAction)
@@ -611,22 +659,22 @@ class AutoDashboardScreen(
     }
 
     private fun playAudioChannel(channel: TvChannel) {
-        surfaceState?.update { it.copy(isTvVideoActive = false) }
-        val controller = mediaController
-        if (controller == null) {
-            CarToast.makeText(carContext, "Ses oynatıcı hazırlanıyor...", CarToast.LENGTH_SHORT).show()
-            return
-        }
+        val controller = mediaController ?: return
         controller.setMediaItem(channel.toMediaItem())
         controller.prepare()
         controller.play()
         activeMediaName = channel.name
-        CarToast.makeText(carContext, "${channel.name} ses yayını başlatıldı", CarToast.LENGTH_SHORT).show()
         invalidateSafe()
     }
 
     private fun playRadioStation(station: RadioStation) {
-        surfaceState?.update { it.copy(isTvVideoActive = false) }
+        surfaceState?.update {
+            it.copy(
+                activeRadioStationId = station.id,
+                isTvVideoActive = false
+            )
+        }
+        activeRadioStationId = station.id
         val controller = mediaController
         if (controller == null) {
             CarToast.makeText(carContext, "Radyo oynatıcı hazırlanıyor...", CarToast.LENGTH_SHORT).show()
@@ -637,6 +685,7 @@ class AutoDashboardScreen(
         controller.play()
         activeMediaName = station.name
         CarToast.makeText(carContext, "${station.name} çalınıyor", CarToast.LENGTH_SHORT).show()
+        syncMediaStateToSurface()
         invalidateSafe()
     }
 

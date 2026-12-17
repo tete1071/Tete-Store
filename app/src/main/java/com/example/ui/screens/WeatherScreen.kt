@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
@@ -68,6 +70,8 @@ import com.example.ui.theme.MonoFontFamily
 fun WeatherScreen(
     weatherState: WeatherUiState,
     citySearchError: String?,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     onSearchCity: (String) -> Unit,
     onClearSearchError: () -> Unit,
     onRefreshGpsWeather: () -> Unit,
@@ -84,7 +88,7 @@ fun WeatherScreen(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = if (isFullscreen) 1200.dp else 680.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -118,6 +122,16 @@ fun WeatherScreen(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.weather_refresh)
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.testTag("weather_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(R.string.tv_fullscreen),
+                            tint = accents.cyan
                         )
                     }
                 }

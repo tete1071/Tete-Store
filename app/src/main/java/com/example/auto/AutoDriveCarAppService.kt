@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
@@ -60,10 +62,12 @@ class AutoDriveSession(
         get() = savedStateRegistryController.savedStateRegistry
 
     val surfaceState = MutableStateFlow(AutoSurfaceState())
+    val actionsState = MutableStateFlow<AutoSurfaceActions?>(null)
 
     private var speedListener: OnCarDataAvailableListener<Speed>? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: Presentation? = null
+    private var composeViewRef: ComposeView? = null
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
@@ -97,14 +101,17 @@ class AutoDriveSession(
                 setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
                 setContent {
                     val currentSurfaceState = surfaceState.collectAsStateWithLifecycle()
+                    val currentActions = actionsState.collectAsStateWithLifecycle()
                     YolDostuTheme(darkTheme = true) {
                         AutoSurfaceCockpit(
                             app = app,
-                            surfaceState = currentSurfaceState.value
+                            surfaceState = currentSurfaceState.value,
+                            actions = currentActions.value
                         )
                     }
                 }
             }
+            composeViewRef = composeView
             pres.setContentView(composeView)
             pres.show()
             presentation = pres
@@ -112,6 +119,48 @@ class AutoDriveSession(
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
             surfaceState.update { it.copy(visibleArea = visibleArea) }
+        }
+
+        override fun onClick(x: Float, y: Float) {
+            val view = composeViewRef ?: return
+            val downTime = SystemClock.uptimeMillis()
+            val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+            val upEvent = MotionEvent.obtain(downTime, downTime + 35L, MotionEvent.ACTION_UP, x, y, 0)
+            view.dispatchTouchEvent(downEvent)
+            view.dispatchTouchEvent(upEvent)
+            downEvent.recycle()
+            upEvent.recycle()
+        }
+
+        override fun onScroll(distanceX: Float, distanceY: Float) {
+            val view = composeViewRef ?: return
+            val state = surfaceState.value
+            val startX = (state.surfaceWidth / 2f).coerceAtLeast(1f)
+            val startY = (state.surfaceHeight / 2f).coerceAtLeast(1f)
+            val downTime = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY, 0)
+            val move = MotionEvent.obtain(
+                downTime,
+                downTime + 16L,
+                MotionEvent.ACTION_MOVE,
+                startX - distanceX,
+                startY - distanceY,
+                0
+            )
+            val up = MotionEvent.obtain(
+                downTime,
+                downTime + 32L,
+                MotionEvent.ACTION_UP,
+                startX - distanceX,
+                startY - distanceY,
+                0
+            )
+            view.dispatchTouchEvent(down)
+            view.dispatchTouchEvent(move)
+            view.dispatchTouchEvent(up)
+            down.recycle()
+            move.recycle()
+            up.recycle()
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
@@ -129,7 +178,7 @@ class AutoDriveSession(
         runCatching {
             carContext.getCarService(AppManager::class.java).setSurfaceCallback(surfaceCallback)
         }
-        return AutoDashboardScreen(carContext, app, surfaceState)
+        return AutoDashboardScreen(carContext, app, surfaceState, actionsState)
     }
 
     override fun onStart(owner: LifecycleOwner) {
@@ -183,6 +232,7 @@ class AutoDriveSession(
     }
 
     private fun releasePresentation() {
+        composeViewRef = null
         runCatching { presentation?.dismiss() }
         presentation = null
         runCatching { virtualDisplay?.release() }
