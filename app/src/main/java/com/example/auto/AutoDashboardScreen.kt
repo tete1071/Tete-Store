@@ -31,6 +31,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.data.local.RoutePinEntity
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
@@ -41,7 +42,9 @@ import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -66,6 +69,7 @@ class AutoDashboardScreen(
     private var mediaController: MediaController? = null
     private var collectJob: Job? = null
     private var lastInvalidationTime: Long = 0L
+    private var autoResumeAttempted: Boolean = false
 
     private val mediaListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -112,6 +116,21 @@ class AutoDashboardScreen(
                         activeRadioStationId = id
                     }
                 }
+                if (!autoResumeAttempted) {
+                    autoResumeAttempted = true
+                    lifecycleScope.launch {
+                        val prefs = app.userPreferencesRepository.preferences.first()
+                        surfaceState?.update { it.copy(headingUp = prefs.mapFollowHeading) }
+                        if (prefs.autoResumeRadio && !controller.isPlaying) {
+                            val station = radioStations.firstOrNull { it.id == prefs.lastRadioStationId }
+                                ?: radioStations.firstOrNull { it.isFavorite }
+                                ?: radioStations.firstOrNull()
+                            if (station != null) {
+                                playRadioStation(station)
+                            }
+                        }
+                    }
+                }
                 syncMediaStateToSurface()
                 invalidateSafe()
             }
@@ -152,6 +171,20 @@ class AutoDashboardScreen(
                     telemetry.lastLatitude,
                     telemetry.lastLongitude
                 )
+            }
+            launch {
+                val prefs = app.userPreferencesRepository.preferences.first()
+                val weatherText = (app.weatherRepository.weatherState.value as? WeatherUiState.Success)?.info?.let {
+                    "${it.temperatureC}°C ${it.conditionText}"
+                } ?: "Hava hazırlanıyor"
+                surfaceState?.update {
+                    it.copy(
+                        headingUp = prefs.mapFollowHeading,
+                        welcomeBannerText = "Hoş geldiniz • $weatherText"
+                    )
+                }
+                delay(9000L)
+                surfaceState?.update { it.copy(welcomeBannerText = null) }
             }
         }
     }
@@ -339,6 +372,45 @@ class AutoDashboardScreen(
             )
         }
         CarToast.makeText(carContext, "Hava durumu güncelleniyor", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onToggleMapFullscreen() {
+        surfaceState?.update { it.copy(isMapFullscreen = !it.isMapFullscreen) }
+        invalidateSafe()
+    }
+
+    override fun onToggleHeadingUp() {
+        val next = !(surfaceState?.value?.headingUp ?: true)
+        surfaceState?.update { it.copy(headingUp = next) }
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setMapFollowHeading(next)
+        }
+        CarToast.makeText(
+            carContext,
+            if (next) "Harita gidiş yönüne dönüyor" else "Kuzey yukarı harita",
+            CarToast.LENGTH_SHORT
+        ).show()
+    }
+
+    override fun onDropQuickPin(category: String, label: String) {
+        val lat = telemetry.lastLatitude ?: return
+        val lon = telemetry.lastLongitude ?: return
+        lifecycleScope.launch {
+            app.garageRepository.addRoutePin(
+                RoutePinEntity(
+                    tripId = telemetry.activeTripId,
+                    latitude = lat,
+                    longitude = lon,
+                    label = label,
+                    category = category
+                )
+            )
+        }
+        CarToast.makeText(carContext, "$label iğnesi bırakıldı", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onDismissWelcomeBanner() {
+        surfaceState?.update { it.copy(welcomeBannerText = null) }
     }
 
     private fun buildFullScreenNavigationTemplate(): Template {
@@ -684,6 +756,9 @@ class AutoDashboardScreen(
         controller.prepare()
         controller.play()
         activeMediaName = station.name
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setLastRadioStationId(station.id)
+        }
         CarToast.makeText(carContext, "${station.name} çalınıyor", CarToast.LENGTH_SHORT).show()
         syncMediaStateToSurface()
         invalidateSafe()

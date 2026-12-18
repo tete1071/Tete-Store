@@ -56,6 +56,7 @@ class TelemetryStateHolder(
     private var isAutoStartedTrip: Boolean = false
     @Volatile
     private var manualStopWhileAutoConnected: Boolean = false
+    private var stoppedElapsedSec: Long = 0L
 
     init {
         userPreferencesRepository?.let { repo ->
@@ -226,6 +227,9 @@ class TelemetryStateHolder(
                     userPreferencesRepository?.saveParkedCar(eLat, eLon, endAddress)
                     voiceAlertManager?.announceParkedCarSaved()
                 }
+                if (current.distanceMeters > 50.0) {
+                    userPreferencesRepository?.incrementOdometerMeters(current.distanceMeters)
+                }
             }
         }
 
@@ -283,6 +287,15 @@ class TelemetryStateHolder(
             voiceAlertManager?.announceSpeedLimitExceeded(effectiveSpeed.roundToInt(), limit)
         }
 
+        val computedSlope = if (prevLoc != null && location.hasAltitude() && prevLoc.hasAltitude()) {
+            computeSlopePercent(location.altitude - prevLoc.altitude, rawSegmentMeters)
+        } else null
+        val smoothedSlope = when {
+            computedSlope == null -> _state.value.roadSlopePercent
+            _state.value.roadSlopePercent == null -> computedSlope
+            else -> _state.value.roadSlopePercent!! * 0.65f + computedSlope * 0.35f
+        }
+
         val current = _state.value
         if (!current.isTracking) {
             _state.update {
@@ -292,7 +305,8 @@ class TelemetryStateHolder(
                     lastLongitude = location.longitude,
                     lastAltitudeMeters = location.altitude,
                     bearingDegrees = bearing,
-                    accuracyMeters = accuracy
+                    accuracyMeters = accuracy,
+                    roadSlopePercent = smoothedSlope
                 )
             }
             lastRecordedLocation = location
@@ -394,7 +408,8 @@ class TelemetryStateHolder(
                     liveDrivingScore = liveAnalysis.drivingScore,
                     liveMovingSeconds = liveAnalysis.movingSeconds,
                     liveIdleSeconds = liveAnalysis.idleSeconds,
-                    liveEstimatedCost = liveCost
+                    liveEstimatedCost = liveCost,
+                    roadSlopePercent = smoothedSlope
                 )
             }
         } else {
@@ -410,7 +425,8 @@ class TelemetryStateHolder(
                     lastAltitudeMeters = location.altitude,
                     bearingDegrees = bearing,
                     accuracyMeters = accuracy,
-                    liveEstimatedCost = latestPrefs.vehicleProfile.estimateCost(newDistance)
+                    liveEstimatedCost = latestPrefs.vehicleProfile.estimateCost(newDistance),
+                    roadSlopePercent = smoothedSlope
                 )
             }
         }
@@ -503,17 +519,64 @@ class TelemetryStateHolder(
         }
     }
 
+    fun acknowledgeBreakReminder() {
+        stoppedElapsedSec = 0L
+        _state.update {
+            it.copy(
+                continuousDrivingSeconds = 0L,
+                breakReminderTriggered = false
+            )
+        }
+    }
+
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = scope.launch {
             while (isActive && _state.value.isTracking) {
                 val elapsed = max(0L, (System.currentTimeMillis() - tripStartMillis) / 1000L)
+                var shouldAnnounceBreak = false
+                val thresholdMinutes = latestPrefs.breakReminderMinutes.coerceAtLeast(15)
+
                 _state.update { state ->
                     val avg = if (elapsed > 0) ((state.distanceMeters / elapsed) * 3.6).toFloat() else 0f
-                    state.copy(elapsedSeconds = elapsed, avgSpeedKmh = avg)
+                    var contSec = state.continuousDrivingSeconds
+                    var triggered = state.breakReminderTriggered
+
+                    if (state.currentSpeedKmh >= 5f) {
+                        stoppedElapsedSec = 0L
+                        contSec += 1L
+                        if (!triggered && contSec >= thresholdMinutes * 60L) {
+                            triggered = true
+                            shouldAnnounceBreak = true
+                        }
+                    } else {
+                        stoppedElapsedSec += 1L
+                        if (stoppedElapsedSec >= 600L) {
+                            contSec = 0L
+                            triggered = false
+                        }
+                    }
+
+                    state.copy(
+                        elapsedSeconds = elapsed,
+                        avgSpeedKmh = avg,
+                        continuousDrivingSeconds = contSec,
+                        breakReminderTriggered = triggered
+                    )
+                }
+
+                if (shouldAnnounceBreak) {
+                    voiceAlertManager?.announceBreakReminder(thresholdMinutes)
                 }
                 delay(1000L)
             }
+        }
+    }
+
+    companion object {
+        fun computeSlopePercent(altDeltaMeters: Double, segmentDistanceMeters: Double): Float? {
+            if (segmentDistanceMeters < 15.0) return null
+            return ((altDeltaMeters / segmentDistanceMeters) * 100.0).toFloat().coerceIn(-35f, 35f)
         }
     }
 }

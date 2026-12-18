@@ -62,6 +62,16 @@ class VoiceAlertManager(context: Context) {
         speak("Yolculuk tamamlandı, park yeriniz kaydedildi.")
     }
 
+    fun announceBreakReminder(minutesDriven: Int) {
+        if (!isEnabled || !isReady) return
+        speak("Yaklaşık $minutesDriven dakikadır aralıksız araç kullanıyorsunuz. Kısa bir mola vermeniz önerilir.")
+    }
+
+    fun announceWelcomeBack(summary: String) {
+        if (!isEnabled || !isReady || summary.isBlank()) return
+        speak(summary)
+    }
+
     private fun speak(text: String) {
         runCatching {
             tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "yoldostu_${System.currentTimeMillis()}")

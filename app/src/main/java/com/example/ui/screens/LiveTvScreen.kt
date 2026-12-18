@@ -87,10 +87,14 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import androidx.compose.material.icons.rounded.Bedtime
 import com.example.R
+import com.example.data.local.EqualizerPreset
 import com.example.data.tv.TvChannel
 import com.example.location.TelemetryState
+import com.example.media.MediaAudioEnhancer
 import com.example.ui.theme.LocalCockpitAccents
+import java.util.Locale
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -99,8 +103,12 @@ fun LiveTvScreen(
     selectedChannelId: String,
     telemetry: TelemetryState,
     passengerConfirmed: Boolean,
+    equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
+    sleepTimerRemainingSec: Int? = null,
     isFullscreen: Boolean = false,
     onFullscreenChange: (Boolean) -> Unit = {},
+    onSelectEqualizer: (EqualizerPreset) -> Unit = {},
+    onSelectSleepTimer: (Int?) -> Unit = {},
     onSelectChannel: (TvChannel) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
     onAddCustomChannel: (name: String, category: String, url: String) -> Unit,
@@ -147,12 +155,19 @@ fun LiveTvScreen(
             .build()
     }
 
+    val audioEnhancer = remember { MediaAudioEnhancer() }
+
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioEnhancer.apply(audioSessionId, equalizerPreset)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
+                    audioEnhancer.apply(exoPlayer.audioSessionId, equalizerPreset)
                 }
             }
 
@@ -163,9 +178,20 @@ fun LiveTvScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            audioEnhancer.release()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(equalizerPreset) {
+        audioEnhancer.apply(exoPlayer.audioSessionId, equalizerPreset)
+    }
+
+    LaunchedEffect(sleepTimerRemainingSec) {
+        if (sleepTimerRemainingSec == 0) {
+            exoPlayer.pause()
         }
     }
 
@@ -577,6 +603,36 @@ fun LiveTvScreen(
                             selectedLabelColor = accents.cyan
                         ),
                         modifier = Modifier.testTag("tv_category_chip_$cat")
+                    )
+                }
+                item {
+                    val timerLabel = if (sleepTimerRemainingSec != null && sleepTimerRemainingSec > 0) {
+                        val m = sleepTimerRemainingSec / 60
+                        val s = sleepTimerRemainingSec % 60
+                        String.format(Locale.US, "Uyku %02d:%02d", m, s)
+                    } else "Uyku"
+                    FilterChip(
+                        selected = sleepTimerRemainingSec != null && sleepTimerRemainingSec > 0,
+                        onClick = {
+                            val nextMin = when {
+                                sleepTimerRemainingSec == null -> 15
+                                sleepTimerRemainingSec <= 15 * 60 -> 30
+                                sleepTimerRemainingSec <= 30 * 60 -> 60
+                                else -> null
+                            }
+                            onSelectSleepTimer(nextMin)
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Bedtime, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(timerLabel) }
+                    )
+                }
+                items(EqualizerPreset.entries) { preset ->
+                    FilterChip(
+                        selected = equalizerPreset == preset,
+                        onClick = { onSelectEqualizer(preset) },
+                        label = { Text("EQ: ${preset.label}") }
                     )
                 }
             }

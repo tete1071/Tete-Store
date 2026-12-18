@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.local.CockpitThemePreset
 
 data class CockpitAccents(
     val cyan: Color,
@@ -82,18 +83,10 @@ private val AppShapes = Shapes(
 @Composable
 fun YolDostuTheme(
     darkTheme: Boolean = true,
+    themePreset: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) CockpitDarkColorScheme else CockpitLightColorScheme
-    val accents = if (darkTheme) {
-        CockpitAccents(
-            cyan = ElectricCyan,
-            emerald = EmeraldLive,
-            amber = AmberWarm,
-            coral = CoralAlert,
-            cardBorder = CockpitBorder
-        )
-    } else {
+    val accents = if (!darkTheme) {
         CockpitAccents(
             cyan = DaylightPrimary,
             emerald = Color(0xFF059669),
@@ -101,6 +94,70 @@ fun YolDostuTheme(
             coral = CoralAlert,
             cardBorder = Color(0xFFCBD5E1)
         )
+    } else {
+        when (themePreset) {
+            CockpitThemePreset.NEON_CYBER -> CockpitAccents(
+                cyan = ElectricCyan,
+                emerald = EmeraldLive,
+                amber = AmberWarm,
+                coral = CoralAlert,
+                cardBorder = CockpitBorder
+            )
+            CockpitThemePreset.SPORT_RED -> CockpitAccents(
+                cyan = Color(0xFFFF4D6D),
+                emerald = Color(0xFFF59E0B),
+                amber = Color(0xFFFB7185),
+                coral = Color(0xFFEF4444),
+                cardBorder = Color(0xFF4C1D2D)
+            )
+            CockpitThemePreset.ECO_GREEN -> CockpitAccents(
+                cyan = Color(0xFF34D399),
+                emerald = Color(0xFF10B981),
+                amber = Color(0xFFA3E635),
+                coral = CoralAlert,
+                cardBorder = Color(0xFF1A4235)
+            )
+            CockpitThemePreset.CLASSIC_WHITE -> CockpitAccents(
+                cyan = Color(0xFFE2E8F0),
+                emerald = Color(0xFF38BDF8),
+                amber = Color(0xFFFBBF24),
+                coral = CoralAlert,
+                cardBorder = Color(0xFF334155)
+            )
+        }
+    }
+
+    val colorScheme = if (!darkTheme) {
+        CockpitLightColorScheme
+    } else {
+        when (themePreset) {
+            CockpitThemePreset.NEON_CYBER -> CockpitDarkColorScheme
+            CockpitThemePreset.SPORT_RED -> CockpitDarkColorScheme.copy(
+                primary = accents.cyan,
+                primaryContainer = Color(0xFF4A1525),
+                background = Color(0xFF0B070C),
+                surface = Color(0xFF170E18),
+                surfaceVariant = Color(0xFF261627),
+                outline = accents.cardBorder
+            )
+            CockpitThemePreset.ECO_GREEN -> CockpitDarkColorScheme.copy(
+                primary = accents.cyan,
+                primaryContainer = Color(0xFF0D3B2C),
+                background = Color(0xFF050E0B),
+                surface = Color(0xFF0C1B16),
+                surfaceVariant = Color(0xFF142B23),
+                outline = accents.cardBorder
+            )
+            CockpitThemePreset.CLASSIC_WHITE -> CockpitDarkColorScheme.copy(
+                primary = accents.cyan,
+                onPrimary = Color(0xFF0F172A),
+                primaryContainer = Color(0xFF1E293B),
+                background = Color(0xFF090B10),
+                surface = Color(0xFF121620),
+                surfaceVariant = Color(0xFF1E2534),
+                outline = accents.cardBorder
+            )
+        }
     }
 
     CompositionLocalProvider(LocalCockpitAccents provides accents) {

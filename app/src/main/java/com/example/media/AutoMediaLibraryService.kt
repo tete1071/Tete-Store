@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -15,12 +16,18 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.example.YolDostuApplication
+import com.example.data.local.EqualizerPreset
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 @OptIn(UnstableApi::class)
@@ -28,6 +35,9 @@ class AutoMediaLibraryService : MediaLibraryService() {
 
     private var player: ExoPlayer? = null
     private var mediaLibrarySession: MediaLibrarySession? = null
+    private val audioEnhancer = MediaAudioEnhancer()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var latestEqPreset: EqualizerPreset = EqualizerPreset.NORMAL
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(
@@ -161,10 +171,31 @@ class AutoMediaLibraryService : MediaLibraryService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioEnhancer.apply(audioSessionId, latestEqPreset)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    audioEnhancer.apply(exoPlayer.audioSessionId, latestEqPreset)
+                }
+            }
+        })
         player = exoPlayer
 
         mediaLibrarySession = MediaLibrarySession.Builder(this, exoPlayer, libraryCallback)
             .build()
+
+        val app = application as YolDostuApplication
+        serviceScope.launch {
+            app.userPreferencesRepository.preferences.collect { prefs ->
+                latestEqPreset = prefs.equalizerPreset
+                player?.let { p ->
+                    audioEnhancer.apply(p.audioSessionId, latestEqPreset)
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -179,6 +210,8 @@ class AutoMediaLibraryService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
+        audioEnhancer.release()
         mediaLibrarySession?.run {
             player.release()
             release()

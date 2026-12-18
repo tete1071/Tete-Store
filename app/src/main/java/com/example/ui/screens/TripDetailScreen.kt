@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auto.AutoDashboardScreen
 import com.example.data.local.MapTileStyle
+import com.example.data.local.RoutePinEntity
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
 import com.example.data.local.UserPreferences
@@ -87,6 +88,7 @@ import kotlin.math.roundToInt
 fun TripDetailScreen(
     trip: TripEntity?,
     points: List<TrackPointEntity>,
+    pins: List<RoutePinEntity> = emptyList(),
     allTrips: List<TripEntity>,
     speedLimitKmh: Int,
     userPreferences: UserPreferences,
@@ -274,12 +276,38 @@ fun TripDetailScreen(
                     selectedIndex = selectedPointIndex,
                     comparisonPoints = comparePoints,
                     speedLimitKmh = speedLimitKmh,
+                    routePins = pins,
                     emptyMessage = "Bu yolculukta GPS koordinat noktası kaydedilmemiş.",
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(290.dp)
                         .background(MaterialTheme.colorScheme.background.copy(alpha = 0.7f))
                 )
+            }
+
+            if (pins.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, accents.cardBorder),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Yolculuk İğneleri (${pins.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(pins, key = { it.id }) { pin ->
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {},
+                                    label = { Text(pin.label) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Trip Replay Controls

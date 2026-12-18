@@ -5,12 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import androidx.car.app.connection.CarConnection
+import com.example.data.local.GarageRepository
 import com.example.data.local.TripRepository
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.local.YolDostuDatabase
+import com.example.data.poi.OverpassPoiRepository
 import com.example.data.radio.RadioRepository
 import com.example.data.tv.TvChannelRepository
 import com.example.data.weather.WeatherRepository
+import com.example.location.MotionSensorTracker
 import com.example.location.TelemetryStateHolder
 import com.example.location.VoiceAlertManager
 
@@ -19,6 +22,12 @@ class YolDostuApplication : Application() {
     lateinit var database: YolDostuDatabase
         private set
     lateinit var tripRepository: TripRepository
+        private set
+    lateinit var garageRepository: GarageRepository
+        private set
+    lateinit var poiRepository: OverpassPoiRepository
+        private set
+    lateinit var motionSensorTracker: MotionSensorTracker
         private set
     lateinit var userPreferencesRepository: UserPreferencesRepository
         private set
@@ -39,6 +48,9 @@ class YolDostuApplication : Application() {
 
         database = YolDostuDatabase.getInstance(this)
         tripRepository = TripRepository(database.tripDao())
+        garageRepository = GarageRepository(database.garageDao())
+        poiRepository = OverpassPoiRepository()
+        motionSensorTracker = MotionSensorTracker(this)
         userPreferencesRepository = UserPreferencesRepository(this)
         weatherRepository = WeatherRepository(this)
         tvChannelRepository = TvChannelRepository(this)
@@ -61,6 +73,7 @@ class YolDostuApplication : Application() {
     }
 
     override fun onTerminate() {
+        motionSensorTracker.stop()
         voiceAlertManager.shutdown()
         super.onTerminate()
     }

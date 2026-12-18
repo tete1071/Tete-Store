@@ -8,12 +8,19 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [TripEntity::class, TrackPointEntity::class],
-    version = 2,
+    entities = [
+        TripEntity::class,
+        TrackPointEntity::class,
+        MaintenanceReminderEntity::class,
+        FuelLogEntity::class,
+        RoutePinEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class YolDostuDatabase : RoomDatabase() {
     abstract fun tripDao(): TripDao
+    abstract fun garageDao(): GarageDao
 
     companion object {
         @Volatile
@@ -38,6 +45,52 @@ abstract class YolDostuDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `maintenance_reminders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `dueDateMillis` INTEGER,
+                        `dueOdometerKm` INTEGER,
+                        `notes` TEXT NOT NULL,
+                        `isCompleted` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `fuel_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL,
+                        `fuelType` TEXT NOT NULL,
+                        `litersOrKwh` REAL NOT NULL,
+                        `totalCost` REAL NOT NULL,
+                        `odometerKm` INTEGER,
+                        `stationName` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `route_pins` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `tripId` INTEGER,
+                        `latitude` REAL NOT NULL,
+                        `longitude` REAL NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_route_pins_tripId` ON `route_pins` (`tripId`)")
+            }
+        }
+
         fun getInstance(context: Context): YolDostuDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -45,7 +98,7 @@ abstract class YolDostuDatabase : RoomDatabase() {
                     YolDostuDatabase::class.java,
                     "yoldostu_db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

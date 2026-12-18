@@ -73,10 +73,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Bedtime
 import com.example.R
+import com.example.data.local.EqualizerPreset
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
 import com.example.ui.theme.LocalCockpitAccents
+import java.util.Locale
 
 @Composable
 fun WorldRadioScreen(
@@ -85,8 +88,12 @@ fun WorldRadioScreen(
     isPlaying: Boolean,
     isBuffering: Boolean,
     playbackError: String?,
+    equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
+    sleepTimerRemainingSec: Int? = null,
     isFullscreen: Boolean = false,
     onFullscreenChange: (Boolean) -> Unit = {},
+    onSelectEqualizer: (EqualizerPreset) -> Unit = {},
+    onSelectSleepTimer: (Int?) -> Unit = {},
     onConnectController: () -> Unit,
     onSelectStation: (RadioStation) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -403,6 +410,42 @@ fun WorldRadioScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(stringResource(R.string.tv_retry))
                                     }
+                                }
+                            }
+
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                item {
+                                    val timerLabel = if (sleepTimerRemainingSec != null && sleepTimerRemainingSec > 0) {
+                                        val m = sleepTimerRemainingSec / 60
+                                        val s = sleepTimerRemainingSec % 60
+                                        String.format(Locale.US, "Uyku %02d:%02d", m, s)
+                                    } else "Uyku Zamanlayıcı"
+                                    FilterChip(
+                                        selected = sleepTimerRemainingSec != null && sleepTimerRemainingSec > 0,
+                                        onClick = {
+                                            val nextMin = when {
+                                                sleepTimerRemainingSec == null -> 15
+                                                sleepTimerRemainingSec <= 15 * 60 -> 30
+                                                sleepTimerRemainingSec <= 30 * 60 -> 60
+                                                else -> null
+                                            }
+                                            onSelectSleepTimer(nextMin)
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Bedtime, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text(timerLabel) }
+                                    )
+                                }
+                                items(EqualizerPreset.entries) { preset ->
+                                    FilterChip(
+                                        selected = equalizerPreset == preset,
+                                        onClick = { onSelectEqualizer(preset) },
+                                        label = { Text(preset.label) }
+                                    )
                                 }
                             }
                         }

@@ -139,4 +139,108 @@ class ExampleRobolectricTest {
         val cleared = app.userPreferencesRepository.preferences.first()
         assertNull(cleared.parkedCar)
     }
+
+    @Test
+    fun `garage repository persists reminders fuel logs and route pins`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<YolDostuApplication>()
+        val remId = app.garageRepository.addReminder(
+            com.example.data.local.MaintenanceReminderEntity(
+                title = "TÜVTÜRK Muayene",
+                category = "Muayene",
+                dueOdometerKm = 120_000
+            )
+        )
+        assertTrue(remId > 0L)
+        val reminders = app.garageRepository.reminders.first()
+        assertTrue(reminders.any { it.id == remId && it.title == "TÜVTÜRK Muayene" })
+
+        val fuelId = app.garageRepository.addFuelLog(
+            com.example.data.local.FuelLogEntity(
+                fuelType = "Benzin",
+                litersOrKwh = 42.5,
+                totalCost = 1950.0,
+                odometerKm = 115_200,
+                stationName = "Opet"
+            )
+        )
+        assertTrue(fuelId > 0L)
+        val logs = app.garageRepository.fuelLogs.first()
+        assertTrue(logs.any { it.id == fuelId && it.stationName == "Opet" })
+
+        val pinId = app.garageRepository.addRoutePin(
+            com.example.data.local.RoutePinEntity(
+                tripId = 77L,
+                latitude = 39.921,
+                longitude = 32.855,
+                label = "Mola",
+                category = "BREAK"
+            )
+        )
+        assertTrue(pinId > 0L)
+        val pins = app.garageRepository.observePinsForTrip(77L).first()
+        assertEquals(1, pins.size)
+        assertEquals("Mola", pins.first().label)
+    }
+
+    @Test
+    fun `overpass poi parser extracts categories distances and fallback labels`() {
+        val json = """
+            {
+              "elements": [
+                {"id": 1, "lat": 39.925, "lon": 32.855, "tags": {"amenity": "fuel", "name": "Shell Çankaya"}},
+                {"id": 2, "lat": 39.921, "lon": 32.854, "tags": {"amenity": "charging_station", "operator": "ZES"}},
+                {"id": 3, "lat": 39.930, "lon": 32.860, "tags": {"amenity": "hospital"}}
+              ]
+            }
+        """.trimIndent()
+        val pois = com.example.data.poi.OverpassPoiRepository.parseOverpassJson(json, 39.920, 32.854)
+        assertEquals(3, pois.size)
+        assertEquals(com.example.data.poi.PoiCategory.CHARGING, pois[0].category)
+        assertEquals("ZES", pois[0].name)
+        assertEquals(com.example.data.poi.PoiCategory.FUEL, pois[1].category)
+        assertEquals("Shell Çankaya", pois[1].name)
+        assertEquals(com.example.data.poi.PoiCategory.HOSPITAL, pois[2].category)
+        assertEquals("Sağlık Kurumu", pois[2].name)
+    }
+
+    @Test
+    fun `user preferences persist theme eq places odometer and auto resume`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<YolDostuApplication>()
+        val repo = app.userPreferencesRepository
+        repo.setThemePreset(com.example.data.local.CockpitThemePreset.SPORT_RED)
+        repo.setEqualizerPreset(com.example.data.local.EqualizerPreset.BASS_BOOST)
+        repo.setMapFollowHeading(true)
+        repo.setAutoResumeRadio(false)
+        repo.setBreakReminderMinutes(90)
+        repo.setOdometerKm(100_000.0)
+        repo.incrementOdometerMeters(25_000.0)
+        repo.saveHomePlace(41.0082, 28.9784, "Fatih, İstanbul")
+        repo.saveWorkPlace(41.0800, 29.0100, "Levent, İstanbul")
+
+        val prefs = repo.preferences.first()
+        assertEquals(com.example.data.local.CockpitThemePreset.SPORT_RED, prefs.themePreset)
+        assertEquals(com.example.data.local.EqualizerPreset.BASS_BOOST, prefs.equalizerPreset)
+        assertTrue(prefs.mapFollowHeading)
+        assertFalse(prefs.autoResumeRadio)
+        assertEquals(90, prefs.breakReminderMinutes)
+        assertEquals(100_025.0, prefs.odometerKm, 0.1)
+        assertEquals("Fatih, İstanbul", prefs.homePlace?.address)
+        assertEquals("Levent, İstanbul", prefs.workPlace?.address)
+    }
+
+    @Test
+    fun `road slope percentage calculates climb grade accurately`() {
+        val climb = com.example.location.TelemetryStateHolder.computeSlopePercent(
+            altDeltaMeters = 8.0,
+            segmentDistanceMeters = 100.0
+        )
+        assertNotNull(climb)
+        assertEquals(8.0f, climb!!, 0.01f)
+        assertNull(
+            com.example.location.TelemetryStateHolder.computeSlopePercent(
+                altDeltaMeters = 2.0,
+                segmentDistanceMeters = 5.0
+            )
+        )
+    }
 }

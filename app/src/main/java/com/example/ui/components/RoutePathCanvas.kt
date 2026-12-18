@@ -1,7 +1,8 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.RectF
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Icon
@@ -39,11 +44,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -55,7 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.MapTileStyle
 import com.example.data.local.ParkedCarLocation
+import com.example.data.local.RoutePinEntity
 import com.example.data.local.TrackPointEntity
+import com.example.data.poi.NearbyPoi
+import com.example.data.poi.PoiCategory
 import com.example.location.TripAnalyticsCalculator
 import com.example.ui.theme.LocalCockpitAccents
 import kotlinx.coroutines.launch
@@ -64,8 +74,8 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -88,7 +98,13 @@ fun RoutePathCanvas(
     currentLat: Double? = null,
     currentLon: Double? = null,
     bearingDegrees: Float? = null,
-    showHighlights: Boolean = true
+    showHighlights: Boolean = true,
+    headingUp: Boolean = false,
+    onToggleHeadingUp: (() -> Unit)? = null,
+    onToggleFullscreen: (() -> Unit)? = null,
+    isFullscreen: Boolean = false,
+    pois: List<NearbyPoi> = emptyList(),
+    routePins: List<RoutePinEntity> = emptyList()
 ) {
     val context = LocalContext.current
     val accents = LocalCockpitAccents.current
@@ -101,7 +117,20 @@ fun RoutePathCanvas(
 
     val loadedTiles = remember { mutableStateMapOf<TileCoord, Bitmap>() }
 
-    val allBoundPoints = remember(points, comparisonPoints, parkedCar, currentLat, currentLon) {
+    // Continuous angle tracking to avoid 359 -> 0 degree jump when rotating map
+    var continuousTargetAngle by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(headingUp, bearingDegrees) {
+        val desired = if (headingUp && bearingDegrees != null) -bearingDegrees else 0f
+        val delta = ((desired - continuousTargetAngle + 540f) % 360f) - 180f
+        continuousTargetAngle += delta
+    }
+    val animatedRotation by animateFloatAsState(
+        targetValue = continuousTargetAngle,
+        animationSpec = tween(durationMillis = 380),
+        label = "mapRotation"
+    )
+
+    val allBoundPoints = remember(points, comparisonPoints, parkedCar, currentLat, currentLon, pois, routePins) {
         buildList {
             points.forEach { add(it.latitude to it.longitude) }
             comparisonPoints.forEach { add(it.latitude to it.longitude) }
@@ -110,6 +139,12 @@ fun RoutePathCanvas(
             }
             if (isEmpty() && parkedCar != null) {
                 add(parkedCar.latitude to parkedCar.longitude)
+            }
+            if (isEmpty() && pois.isNotEmpty()) {
+                pois.take(8).forEach { add(it.latitude to it.longitude) }
+            }
+            if (isEmpty() && routePins.isNotEmpty()) {
+                routePins.forEach { add(it.latitude to it.longitude) }
             }
         }
     }
@@ -120,21 +155,48 @@ fun RoutePathCanvas(
         } else null
     }
 
-    val camera = remember(allBoundPoints, canvasWidthPx, canvasHeightPx, userZoomOffset, panOffsetPx) {
-        computeMercatorCamera(
-            coords = allBoundPoints,
-            widthPx = canvasWidthPx.toFloat(),
-            heightPx = canvasHeightPx.toFloat(),
-            zoomOffset = userZoomOffset,
-            panPx = panOffsetPx
-        )
+    val followLiveVehicle = headingUp && currentLat != null && currentLon != null && selectedIndex == null
+
+    val camera = remember(
+        allBoundPoints,
+        canvasWidthPx,
+        canvasHeightPx,
+        userZoomOffset,
+        panOffsetPx,
+        followLiveVehicle,
+        currentLat,
+        currentLon
+    ) {
+        if (followLiveVehicle && currentLat != null && currentLon != null && canvasWidthPx > 0 && canvasHeightPx > 0) {
+            val finalZoom = (15.8f + userZoomOffset).coerceIn(3f, 18f)
+            MercatorCamera(
+                centerLat = currentLat,
+                centerLon = currentLon,
+                zoomFloat = finalZoom,
+                tileZoom = finalZoom.roundToInt().coerceIn(3, 18),
+                panPx = panOffsetPx
+            )
+        } else {
+            computeMercatorCamera(
+                coords = allBoundPoints,
+                widthPx = canvasWidthPx.toFloat(),
+                heightPx = canvasHeightPx.toFloat(),
+                zoomOffset = userZoomOffset,
+                panPx = panOffsetPx
+            )
+        }
     }
 
-    val visibleTiles = remember(camera, tileStyle, canvasWidthPx, canvasHeightPx) {
+    val visibleTiles = remember(camera, tileStyle, canvasWidthPx, canvasHeightPx, headingUp) {
         if (tileStyle == MapTileStyle.RADAR || camera == null || canvasWidthPx <= 0 || canvasHeightPx <= 0) {
             emptyList()
         } else {
-            computeVisibleTiles(camera, canvasWidthPx.toFloat(), canvasHeightPx.toFloat())
+            computeVisibleTiles(
+                camera = camera,
+                widthPx = canvasWidthPx.toFloat(),
+                heightPx = canvasHeightPx.toFloat(),
+                includeRotationPadding = headingUp
+            )
         }
     }
 
@@ -178,181 +240,221 @@ fun RoutePathCanvas(
             .then(gestureModifier)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle cockpit radar grid as base / offline fallback
             drawRadarGrid(gridColor)
 
-            // OpenStreetMap tiles (with automotive dark night-mode ColorMatrix when DARK style is selected)
-            if (camera != null && tileStyle != MapTileStyle.RADAR) {
-                val tileSizeOnScreen = 256f * 2f.pow(camera.zoomFloat - camera.tileZoom)
-                val worldScale = 256.0 * 2.0.pow(camera.zoomFloat.toDouble())
-                val centerWorldX = lonToNormX(camera.centerLon) * worldScale
-                val centerWorldY = latToNormY(camera.centerLat) * worldScale
-                val tileFilter = if (tileStyle == MapTileStyle.DARK) DarkNightMapColorFilter else null
+            val pivot = Offset(size.width / 2f, size.height / 2f)
 
-                visibleTiles.forEach { tile ->
-                    val bmp = loadedTiles[tile] ?: return@forEach
-                    val tileWorldX = tile.x * tileSizeOnScreen.toDouble()
-                    val tileWorldY = tile.y * tileSizeOnScreen.toDouble()
-                    val left = (size.width / 2f + (tileWorldX - centerWorldX) + camera.panPx.x).toFloat()
-                    val top = (size.height / 2f + (tileWorldY - centerWorldY) + camera.panPx.y).toFloat()
+            rotate(degrees = animatedRotation, pivot = pivot) {
+                if (camera != null && tileStyle != MapTileStyle.RADAR) {
+                    val tileSizeOnScreen = 256f * 2f.pow(camera.zoomFloat - camera.tileZoom)
+                    val worldScale = 256.0 * 2.0.pow(camera.zoomFloat.toDouble())
+                    val centerWorldX = lonToNormX(camera.centerLon) * worldScale
+                    val centerWorldY = latToNormY(camera.centerLat) * worldScale
+                    val tileFilter = if (tileStyle == MapTileStyle.DARK) DarkNightMapColorFilter else null
 
-                    drawImage(
-                        image = bmp.asImageBitmap(),
-                        dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                        dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
-                        colorFilter = tileFilter
-                    )
-                }
-            }
+                    visibleTiles.forEach { tile ->
+                        val bmp = loadedTiles[tile] ?: return@forEach
+                        val tileWorldX = tile.x * tileSizeOnScreen.toDouble()
+                        val tileWorldY = tile.y * tileSizeOnScreen.toDouble()
+                        val left = (size.width / 2f + (tileWorldX - centerWorldX) + camera.panPx.x).toFloat()
+                        val top = (size.height / 2f + (tileWorldY - centerWorldY) + camera.panPx.y).toFloat()
 
-            if (camera == null) return@Canvas
-
-            fun latLonToScreen(lat: Double, lon: Double): Offset {
-                val worldScale = 256.0 * 2.0.pow(camera.zoomFloat.toDouble())
-                val ptX = lonToNormX(lon) * worldScale
-                val ptY = latToNormY(lat) * worldScale
-                val cX = lonToNormX(camera.centerLon) * worldScale
-                val cY = latToNormY(camera.centerLat) * worldScale
-                return Offset(
-                    x = (size.width / 2f + (ptX - cX) + camera.panPx.x).toFloat(),
-                    y = (size.height / 2f + (ptY - cY) + camera.panPx.y).toFloat()
-                )
-            }
-
-            // Comparison route overlay (dashed purple/amber)
-            if (comparisonPoints.size >= 2) {
-                val compDash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
-                for (i in 0 until comparisonPoints.lastIndex) {
-                    drawLine(
-                        color = Color(0xFFA78BFA).copy(alpha = 0.85f),
-                        start = latLonToScreen(comparisonPoints[i].latitude, comparisonPoints[i].longitude),
-                        end = latLonToScreen(comparisonPoints[i + 1].latitude, comparisonPoints[i + 1].longitude),
-                        strokeWidth = 3.5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        pathEffect = compDash
-                    )
-                }
-            }
-
-            // Main route segments colored by speed
-            if (points.size == 1) {
-                val single = latLonToScreen(points.first().latitude, points.first().longitude)
-                drawCircle(color = accents.cyan.copy(alpha = 0.25f), radius = 16.dp.toPx(), center = single)
-                drawCircle(color = accents.cyan, radius = 6.dp.toPx(), center = single)
-            } else if (points.size >= 2) {
-                // Soft dark halo underneath for high contrast on map tiles
-                for (i in 0 until points.lastIndex) {
-                    val p1 = points[i]
-                    val p2 = points[i + 1]
-                    drawLine(
-                        color = Color.Black.copy(alpha = 0.45f),
-                        start = latLonToScreen(p1.latitude, p1.longitude),
-                        end = latLonToScreen(p2.latitude, p2.longitude),
-                        strokeWidth = 8.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                for (i in 0 until points.lastIndex) {
-                    val p1 = points[i]
-                    val p2 = points[i + 1]
-                    val segSpeed = (p1.speedKmh + p2.speedKmh) / 2f
-                    val segColor = speedSegmentColor(
-                        speed = segSpeed,
-                        speedLimitKmh = speedLimitKmh,
-                        emerald = accents.emerald,
-                        cyan = accents.cyan,
-                        amber = accents.amber,
-                        coral = accents.coral
-                    )
-                    drawLine(
-                        color = segColor,
-                        start = latLonToScreen(p1.latitude, p1.longitude),
-                        end = latLonToScreen(p2.latitude, p2.longitude),
-                        strokeWidth = 5.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // Stop spots (amber circles) & max speed pin (coral halo)
-                analysis?.stopSpots?.forEach { stopPt ->
-                    val off = latLonToScreen(stopPt.latitude, stopPt.longitude)
-                    drawCircle(color = accents.amber.copy(alpha = 0.3f), radius = 9.dp.toPx(), center = off)
-                    drawCircle(color = accents.amber, radius = 4.dp.toPx(), center = off)
-                }
-
-                analysis?.maxSpeedPoint?.let { maxPt ->
-                    if (maxPt.speedKmh > 15f) {
-                        val off = latLonToScreen(maxPt.latitude, maxPt.longitude)
-                        drawCircle(color = accents.coral.copy(alpha = 0.3f), radius = 11.dp.toPx(), center = off)
-                        drawCircle(color = accents.coral, radius = 5.dp.toPx(), center = off)
+                        drawImage(
+                            image = bmp.asImageBitmap(),
+                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
+                            colorFilter = tileFilter
+                        )
                     }
                 }
 
-                val startOffset = latLonToScreen(points.first().latitude, points.first().longitude)
-                val endOffset = latLonToScreen(points.last().latitude, points.last().longitude)
+                if (camera != null) {
+                    fun latLonToScreen(lat: Double, lon: Double): Offset {
+                        val worldScale = 256.0 * 2.0.pow(camera.zoomFloat.toDouble())
+                        val ptX = lonToNormX(lon) * worldScale
+                        val ptY = latToNormY(lat) * worldScale
+                        val cX = lonToNormX(camera.centerLon) * worldScale
+                        val cY = latToNormY(camera.centerLat) * worldScale
+                        return Offset(
+                            x = (size.width / 2f + (ptX - cX) + camera.panPx.x).toFloat(),
+                            y = (size.height / 2f + (ptY - cY) + camera.panPx.y).toFloat()
+                        )
+                    }
 
-                // Start marker (emerald)
-                drawCircle(color = accents.emerald, radius = 6.5.dp.toPx(), center = startOffset)
-                drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = startOffset)
-
-                // End / live marker (cyan)
-                drawCircle(color = accents.cyan.copy(alpha = 0.28f), radius = 14.dp.toPx(), center = endOffset)
-                drawCircle(color = accents.cyan, radius = 6.5.dp.toPx(), center = endOffset)
-                drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = endOffset)
-
-                // Live heading arrow when bearing is provided
-                if (bearingDegrees != null && selectedIndex == null) {
-                    val rad = (bearingDegrees - 90f) * (PI / 180.0)
-                    val tip = Offset(
-                        endOffset.x + (14.dp.toPx() * cos(rad)).toFloat(),
-                        endOffset.y + (14.dp.toPx() * sin(rad)).toFloat()
-                    )
-                    drawLine(
-                        color = Color.White,
-                        start = endOffset,
-                        end = tip,
-                        strokeWidth = 2.5.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // Scrubbed / Replay car marker
-                val selIdx = selectedIndex?.coerceIn(0, points.lastIndex)
-                if (selIdx != null) {
-                    val selPt = points[selIdx]
-                    val selOff = latLonToScreen(selPt.latitude, selPt.longitude)
-                    drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 18.dp.toPx(), center = selOff)
-                    drawCircle(color = accents.amber, radius = 9.dp.toPx(), center = selOff)
-                    drawCircle(color = Color.White, radius = 4.dp.toPx(), center = selOff)
-                }
-            } else if (currentLat != null && currentLon != null) {
-                val curOff = latLonToScreen(currentLat, currentLon)
-                drawCircle(color = accents.cyan.copy(alpha = 0.26f), radius = 16.dp.toPx(), center = curOff)
-                drawCircle(color = accents.cyan, radius = 6.5.dp.toPx(), center = curOff)
-                drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = curOff)
-            }
-
-            // Parked car marker
-            parkedCar?.let { car ->
-                val parkOff = latLonToScreen(car.latitude, car.longitude)
-                if (parkOff.x in -30f..(size.width + 30f) && parkOff.y in -30f..(size.height + 30f)) {
-                    drawCircle(color = accents.emerald.copy(alpha = 0.25f), radius = 13.dp.toPx(), center = parkOff)
-                    drawCircle(color = accents.emerald, radius = 8.dp.toPx(), center = parkOff)
-                    drawIntoCanvas { canvas ->
-                        val paint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.WHITE
-                            textSize = 10.sp.toPx()
-                            isFakeBoldText = true
-                            textAlign = android.graphics.Paint.Align.CENTER
+                    // Nearby POIs
+                    pois.take(30).forEach { poi ->
+                        val off = latLonToScreen(poi.latitude, poi.longitude)
+                        if (off.x in -150f..(size.width + 150f) && off.y in -150f..(size.height + 150f)) {
+                            val poiColor = when (poi.category) {
+                                PoiCategory.FUEL -> accents.amber
+                                PoiCategory.CHARGING -> accents.emerald
+                                PoiCategory.PARKING -> accents.cyan
+                                PoiCategory.REST -> Color(0xFFA78BFA)
+                                PoiCategory.HOSPITAL -> accents.coral
+                            }
+                            val letter = when (poi.category) {
+                                PoiCategory.FUEL -> "Y"
+                                PoiCategory.CHARGING -> "E"
+                                PoiCategory.PARKING -> "P"
+                                PoiCategory.REST -> "M"
+                                PoiCategory.HOSPITAL -> "H"
+                            }
+                            drawCircle(color = poiColor.copy(alpha = 0.28f), radius = 12.dp.toPx(), center = off)
+                            drawCircle(color = poiColor, radius = 7.5.dp.toPx(), center = off)
+                            drawIntoCanvas { canvas ->
+                                val paint = android.graphics.Paint().apply {
+                                    color = android.graphics.Color.BLACK
+                                    textSize = 9.sp.toPx()
+                                    isFakeBoldText = true
+                                    textAlign = android.graphics.Paint.Align.CENTER
+                                }
+                                canvas.nativeCanvas.drawText(letter, off.x, off.y + 3.dp.toPx(), paint)
+                            }
                         }
-                        canvas.nativeCanvas.drawText("P", parkOff.x, parkOff.y + 3.5.dp.toPx(), paint)
+                    }
+
+                    // Comparison route overlay (dashed purple)
+                    if (comparisonPoints.size >= 2) {
+                        val compDash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                        for (i in 0 until comparisonPoints.lastIndex) {
+                            drawLine(
+                                color = Color(0xFFA78BFA).copy(alpha = 0.85f),
+                                start = latLonToScreen(comparisonPoints[i].latitude, comparisonPoints[i].longitude),
+                                end = latLonToScreen(comparisonPoints[i + 1].latitude, comparisonPoints[i + 1].longitude),
+                                strokeWidth = 3.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = compDash
+                            )
+                        }
+                    }
+
+                    // Main route segments colored by speed
+                    if (points.size == 1) {
+                        val single = latLonToScreen(points.first().latitude, points.first().longitude)
+                        drawCircle(color = accents.cyan.copy(alpha = 0.25f), radius = 16.dp.toPx(), center = single)
+                        drawCircle(color = accents.cyan, radius = 6.dp.toPx(), center = single)
+                    } else if (points.size >= 2) {
+                        for (i in 0 until points.lastIndex) {
+                            val p1 = points[i]
+                            val p2 = points[i + 1]
+                            drawLine(
+                                color = Color.Black.copy(alpha = 0.45f),
+                                start = latLonToScreen(p1.latitude, p1.longitude),
+                                end = latLonToScreen(p2.latitude, p2.longitude),
+                                strokeWidth = 8.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        for (i in 0 until points.lastIndex) {
+                            val p1 = points[i]
+                            val p2 = points[i + 1]
+                            val segSpeed = (p1.speedKmh + p2.speedKmh) / 2f
+                            val segColor = speedSegmentColor(
+                                speed = segSpeed,
+                                speedLimitKmh = speedLimitKmh,
+                                emerald = accents.emerald,
+                                cyan = accents.cyan,
+                                amber = accents.amber,
+                                coral = accents.coral
+                            )
+                            drawLine(
+                                color = segColor,
+                                start = latLonToScreen(p1.latitude, p1.longitude),
+                                end = latLonToScreen(p2.latitude, p2.longitude),
+                                strokeWidth = 5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        analysis?.stopSpots?.forEach { stopPt ->
+                            val off = latLonToScreen(stopPt.latitude, stopPt.longitude)
+                            drawCircle(color = accents.amber.copy(alpha = 0.3f), radius = 9.dp.toPx(), center = off)
+                            drawCircle(color = accents.amber, radius = 4.dp.toPx(), center = off)
+                        }
+
+                        analysis?.maxSpeedPoint?.let { maxPt ->
+                            if (maxPt.speedKmh > 15f) {
+                                val off = latLonToScreen(maxPt.latitude, maxPt.longitude)
+                                drawCircle(color = accents.coral.copy(alpha = 0.3f), radius = 11.dp.toPx(), center = off)
+                                drawCircle(color = accents.coral, radius = 5.dp.toPx(), center = off)
+                            }
+                        }
+
+                        val startOffset = latLonToScreen(points.first().latitude, points.first().longitude)
+                        val endOffset = latLonToScreen(points.last().latitude, points.last().longitude)
+
+                        drawCircle(color = accents.emerald, radius = 6.5.dp.toPx(), center = startOffset)
+                        drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = startOffset)
+
+                        if (bearingDegrees != null && selectedIndex == null) {
+                            drawDirectionalVehicle(
+                                center = endOffset,
+                                bearingDegrees = bearingDegrees,
+                                primaryColor = accents.cyan
+                            )
+                        } else {
+                            drawCircle(color = accents.cyan.copy(alpha = 0.28f), radius = 14.dp.toPx(), center = endOffset)
+                            drawCircle(color = accents.cyan, radius = 6.5.dp.toPx(), center = endOffset)
+                            drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = endOffset)
+                        }
+
+                        val selIdx = selectedIndex?.coerceIn(0, points.lastIndex)
+                        if (selIdx != null) {
+                            val selPt = points[selIdx]
+                            val selOff = latLonToScreen(selPt.latitude, selPt.longitude)
+                            drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 18.dp.toPx(), center = selOff)
+                            drawCircle(color = accents.amber, radius = 9.dp.toPx(), center = selOff)
+                            drawCircle(color = Color.White, radius = 4.dp.toPx(), center = selOff)
+                        }
+                    } else if (currentLat != null && currentLon != null) {
+                        val curOff = latLonToScreen(currentLat, currentLon)
+                        if (bearingDegrees != null) {
+                            drawDirectionalVehicle(
+                                center = curOff,
+                                bearingDegrees = bearingDegrees,
+                                primaryColor = accents.cyan
+                            )
+                        } else {
+                            drawCircle(color = accents.cyan.copy(alpha = 0.26f), radius = 16.dp.toPx(), center = curOff)
+                            drawCircle(color = accents.cyan, radius = 6.5.dp.toPx(), center = curOff)
+                            drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = curOff)
+                        }
+                    }
+
+                    // User route pins
+                    routePins.forEach { pin ->
+                        val pinOff = latLonToScreen(pin.latitude, pin.longitude)
+                        val pinColor = when (pin.category) {
+                            "RADAR" -> accents.coral
+                            "ROADWORK" -> accents.amber
+                            "VIEW" -> accents.emerald
+                            else -> accents.cyan
+                        }
+                        drawCircle(color = Color.White, radius = 8.dp.toPx(), center = pinOff)
+                        drawCircle(color = pinColor, radius = 6.dp.toPx(), center = pinOff)
+                    }
+
+                    // Parked car marker
+                    parkedCar?.let { car ->
+                        val parkOff = latLonToScreen(car.latitude, car.longitude)
+                        drawCircle(color = accents.emerald.copy(alpha = 0.25f), radius = 13.dp.toPx(), center = parkOff)
+                        drawCircle(color = accents.emerald, radius = 8.dp.toPx(), center = parkOff)
+                        drawIntoCanvas { canvas ->
+                            val paint = android.graphics.Paint().apply {
+                                color = android.graphics.Color.WHITE
+                                textSize = 10.sp.toPx()
+                                isFakeBoldText = true
+                                textAlign = android.graphics.Paint.Align.CENTER
+                            }
+                            canvas.nativeCanvas.drawText("P", parkOff.x, parkOff.y + 3.5.dp.toPx(), paint)
+                        }
                     }
                 }
             }
         }
 
-        if (points.isEmpty() && currentLat == null && parkedCar == null) {
+        if (points.isEmpty() && currentLat == null && parkedCar == null && pois.isEmpty() && routePins.isEmpty()) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -372,6 +474,37 @@ fun RoutePathCanvas(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+            }
+        }
+
+        if (onToggleHeadingUp != null || onToggleFullscreen != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (onToggleHeadingUp != null) {
+                        IconButton(onClick = onToggleHeadingUp) {
+                            Icon(
+                                imageVector = if (headingUp) Icons.Rounded.Navigation else Icons.Rounded.Explore,
+                                contentDescription = if (headingUp) "Kuzey Yukarı Moda Geç" else "Gidiş Yönüne Döndür",
+                                tint = if (headingUp) accents.emerald else accents.cyan
+                            )
+                        }
+                    }
+                    if (onToggleFullscreen != null) {
+                        IconButton(onClick = onToggleFullscreen) {
+                            Icon(
+                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = if (isFullscreen) "Tam Ekrandan Çık" else "Tam Ekran Harita",
+                                tint = accents.cyan
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -427,8 +560,33 @@ fun RoutePathCanvas(
     }
 }
 
-@Composable
-private fun mutableStateOfOffset(initial: Offset) = remember { androidx.compose.runtime.mutableStateOf(initial) }
+private fun DrawScope.drawDirectionalVehicle(
+    center: Offset,
+    bearingDegrees: Float,
+    primaryColor: Color
+) {
+    drawCircle(color = primaryColor.copy(alpha = 0.25f), radius = 17.dp.toPx(), center = center)
+    rotate(degrees = bearingDegrees, pivot = center) {
+        val r = 11.dp.toPx()
+        val path = Path().apply {
+            moveTo(center.x, center.y - r)
+            lineTo(center.x + r * 0.75f, center.y + r * 0.72f)
+            lineTo(center.x, center.y + r * 0.35f)
+            lineTo(center.x - r * 0.75f, center.y + r * 0.72f)
+            close()
+        }
+        drawPath(path = path, color = Color.White)
+        val innerR = 8.dp.toPx()
+        val inner = Path().apply {
+            moveTo(center.x, center.y - innerR)
+            lineTo(center.x + innerR * 0.72f, center.y + innerR * 0.70f)
+            lineTo(center.x, center.y + innerR * 0.32f)
+            lineTo(center.x - innerR * 0.72f, center.y + innerR * 0.70f)
+            close()
+        }
+        drawPath(path = inner, color = primaryColor)
+    }
+}
 
 private fun DrawScope.drawRadarGrid(gridColor: Color) {
     val step = 32.dp.toPx()
@@ -524,7 +682,8 @@ private fun maxLonLatSafe(lat: Double): Double = lat.coerceIn(-85.0, 85.0)
 private fun computeVisibleTiles(
     camera: MercatorCamera,
     widthPx: Float,
-    heightPx: Float
+    heightPx: Float,
+    includeRotationPadding: Boolean = false
 ): List<TileCoord> {
     val tileSizeOnScreen = 256f * 2f.pow(camera.zoomFloat - camera.tileZoom)
     if (tileSizeOnScreen <= 4f) return emptyList()
@@ -533,10 +692,13 @@ private fun computeVisibleTiles(
     val centerWorldX = lonToNormX(camera.centerLon) * worldScale - camera.panPx.x
     val centerWorldY = latToNormY(camera.centerLat) * worldScale - camera.panPx.y
 
-    val leftWorld = centerWorldX - widthPx / 2.0
-    val rightWorld = centerWorldX + widthPx / 2.0
-    val topWorld = centerWorldY - heightPx / 2.0
-    val bottomWorld = centerWorldY + heightPx / 2.0
+    val halfW = if (includeRotationPadding) hypot(widthPx.toDouble(), heightPx.toDouble()) / 2.0 else widthPx / 2.0
+    val halfH = if (includeRotationPadding) hypot(widthPx.toDouble(), heightPx.toDouble()) / 2.0 else heightPx / 2.0
+
+    val leftWorld = centerWorldX - halfW
+    val rightWorld = centerWorldX + halfW
+    val topWorld = centerWorldY - halfH
+    val bottomWorld = centerWorldY + halfH
 
     val minTx = floor(leftWorld / tileSizeOnScreen).toInt()
     val maxTx = floor(rightWorld / tileSizeOnScreen).toInt()
@@ -549,7 +711,7 @@ private fun computeVisibleTiles(
         for (ty in minTy.coerceAtLeast(0)..maxTy.coerceAtMost(maxIndex)) {
             val wrappedX = ((tx % (maxIndex + 1)) + (maxIndex + 1)) % (maxIndex + 1)
             result.add(TileCoord(camera.tileZoom, wrappedX, ty))
-            if (result.size >= 24) return result
+            if (result.size >= 36) return result
         }
     }
     return result

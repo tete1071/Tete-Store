@@ -14,15 +14,22 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.YolDostuApplication
+import com.example.data.local.CockpitThemePreset
+import com.example.data.local.EqualizerPreset
+import com.example.data.local.FuelLogEntity
 import com.example.data.local.FuelType
+import com.example.data.local.MaintenanceReminderEntity
 import com.example.data.local.MapTileStyle
+import com.example.data.local.RoutePinEntity
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
 import com.example.data.local.UserPreferences
+import com.example.data.poi.PoiUiState
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.GeocoderHelper
+import com.example.location.MotionTelemetry
 import com.example.location.TelemetryState
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
@@ -34,12 +41,15 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -50,9 +60,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val telemetryState: StateFlow<TelemetryState> = app.telemetryHolder.state
     val weatherState: StateFlow<WeatherUiState> = app.weatherRepository.weatherState
+    val poiState: StateFlow<PoiUiState> = app.poiRepository.state
+    val motionTelemetry: StateFlow<MotionTelemetry> = app.motionSensorTracker.state
     val userPreferences: StateFlow<UserPreferences> = app.userPreferencesRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
     val trips: StateFlow<List<TripEntity>> = app.tripRepository.allTrips
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val reminders: StateFlow<List<MaintenanceReminderEntity>> = app.garageRepository.reminders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val fuelLogs: StateFlow<List<FuelLogEntity>> = app.garageRepository.fuelLogs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val allPins: StateFlow<List<RoutePinEntity>> = app.garageRepository.allPins
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val tvChannels: StateFlow<List<TvChannel>> = app.tvChannelRepository.channels
         .stateIn(
@@ -88,8 +106,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _citySearchError = MutableStateFlow<String?>(null)
     val citySearchError: StateFlow<String?> = _citySearchError.asStateFlow()
 
+    private val _sleepTimerRemainingSec = MutableStateFlow<Int?>(null)
+    val sleepTimerRemainingSec: StateFlow<Int?> = _sleepTimerRemainingSec.asStateFlow()
+
+    private var sleepTimerJob: Job? = null
     private var passiveCallback: LocationCallback? = null
     private var initialWeatherFetchedForGps = false
+    private var initialPoiFetchedForGps = false
 
     private var radioControllerFuture: ListenableFuture<MediaController>? = null
     private var radioController: MediaController? = null
@@ -123,6 +146,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun observeTripPoints(tripId: Long): Flow<List<TrackPointEntity>> =
         app.tripRepository.observeTrackPoints(tripId)
 
+    fun observeTripPins(tripId: Long): Flow<List<RoutePinEntity>> =
+        app.garageRepository.observePinsForTrip(tripId)
+
     fun toggleTripRecording() {
         app.telemetryHolder.toggleTripRecording()
     }
@@ -137,6 +163,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetTripMetrics() {
         app.telemetryHolder.resetSessionMetrics()
+    }
+
+    fun acknowledgeBreakReminder() {
+        app.telemetryHolder.acknowledgeBreakReminder()
     }
 
     fun deleteTrip(tripId: Long) {
@@ -161,6 +191,183 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setMapTileStyle(style: MapTileStyle) {
         viewModelScope.launch {
             app.userPreferencesRepository.setMapTileStyle(style)
+        }
+    }
+
+    fun toggleMapFollowHeading() {
+        val next = !userPreferences.value.mapFollowHeading
+        viewModelScope.launch {
+            app.userPreferencesRepository.setMapFollowHeading(next)
+        }
+    }
+
+    fun setThemePreset(preset: CockpitThemePreset) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setThemePreset(preset)
+        }
+    }
+
+    fun setEqualizerPreset(preset: EqualizerPreset) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setEqualizerPreset(preset)
+        }
+    }
+
+    fun setAutoResumeRadio(enabled: Boolean) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setAutoResumeRadio(enabled)
+        }
+    }
+
+    fun setBreakReminderMinutes(minutes: Int) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setBreakReminderMinutes(minutes)
+        }
+    }
+
+    fun setOdometerKm(km: Double) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setOdometerKm(km)
+        }
+    }
+
+    fun addMaintenanceReminder(title: String, category: String, dueDays: Int?, dueOdometerKm: Int?) {
+        val dueMillis = dueDays?.let { System.currentTimeMillis() + it * 86_400_000L }
+        viewModelScope.launch {
+            app.garageRepository.addReminder(
+                MaintenanceReminderEntity(
+                    title = title,
+                    category = category,
+                    dueDateMillis = dueMillis,
+                    dueOdometerKm = dueOdometerKm
+                )
+            )
+        }
+    }
+
+    fun toggleMaintenanceReminder(reminder: MaintenanceReminderEntity) {
+        viewModelScope.launch {
+            app.garageRepository.toggleReminderCompleted(reminder)
+        }
+    }
+
+    fun deleteMaintenanceReminder(id: Long) {
+        viewModelScope.launch {
+            app.garageRepository.deleteReminder(id)
+        }
+    }
+
+    fun addFuelLog(litersOrKwh: Double, totalCost: Double, odometerKm: Int?, stationName: String) {
+        viewModelScope.launch {
+            app.garageRepository.addFuelLog(
+                FuelLogEntity(
+                    fuelType = userPreferences.value.vehicleProfile.fuelType.label,
+                    litersOrKwh = litersOrKwh,
+                    totalCost = totalCost,
+                    odometerKm = odometerKm,
+                    stationName = stationName
+                )
+            )
+            if (odometerKm != null && odometerKm > userPreferences.value.odometerKm) {
+                app.userPreferencesRepository.setOdometerKm(odometerKm.toDouble())
+            }
+        }
+    }
+
+    fun deleteFuelLog(id: Long) {
+        viewModelScope.launch {
+            app.garageRepository.deleteFuelLog(id)
+        }
+    }
+
+    fun dropRoutePin(category: String, label: String) {
+        val lat = telemetryState.value.lastLatitude ?: return
+        val lon = telemetryState.value.lastLongitude ?: return
+        val tripId = telemetryState.value.activeTripId
+        viewModelScope.launch {
+            app.garageRepository.addRoutePin(
+                RoutePinEntity(
+                    tripId = tripId,
+                    latitude = lat,
+                    longitude = lon,
+                    label = label,
+                    category = category
+                )
+            )
+        }
+    }
+
+    fun saveHomeHere() {
+        val lat = telemetryState.value.lastLatitude ?: return
+        val lon = telemetryState.value.lastLongitude ?: return
+        viewModelScope.launch {
+            val addr = GeocoderHelper.reverseGeocodeLabel(app, lat, lon)
+            app.userPreferencesRepository.saveHomePlace(lat, lon, addr)
+        }
+    }
+
+    fun clearHome() {
+        viewModelScope.launch {
+            app.userPreferencesRepository.clearHomePlace()
+        }
+    }
+
+    fun saveWorkHere() {
+        val lat = telemetryState.value.lastLatitude ?: return
+        val lon = telemetryState.value.lastLongitude ?: return
+        viewModelScope.launch {
+            val addr = GeocoderHelper.reverseGeocodeLabel(app, lat, lon)
+            app.userPreferencesRepository.saveWorkPlace(lat, lon, addr)
+        }
+    }
+
+    fun clearWork() {
+        viewModelScope.launch {
+            app.userPreferencesRepository.clearWorkPlace()
+        }
+    }
+
+    fun refreshNearbyPois(force: Boolean = true) {
+        val lat = telemetryState.value.lastLatitude ?: return
+        val lon = telemetryState.value.lastLongitude ?: return
+        viewModelScope.launch {
+            app.poiRepository.fetchNearbyPois(lat, lon, forceRefresh = force)
+        }
+    }
+
+    fun startMotionSensors() {
+        app.motionSensorTracker.start()
+    }
+
+    fun stopMotionSensors() {
+        app.motionSensorTracker.stop()
+    }
+
+    fun resetPeakG() {
+        app.motionSensorTracker.resetPeak()
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        if (minutes == null || minutes <= 0) {
+            _sleepTimerRemainingSec.value = null
+            return
+        }
+        val totalSec = minutes * 60
+        _sleepTimerRemainingSec.value = totalSec
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSec
+            while (isActive && remaining > 0) {
+                delay(1000L)
+                remaining -= 1
+                _sleepTimerRemainingSec.value = remaining
+            }
+            if (isActive && remaining <= 0) {
+                radioController?.pause()
+                _sleepTimerRemainingSec.value = 0
+                delay(1200L)
+                _sleepTimerRemainingSec.value = null
+            }
         }
     }
 
@@ -257,6 +464,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedRadioId.value = station.id
         _radioError.value = null
         _isRadioBuffering.value = true
+        viewModelScope.launch {
+            app.userPreferencesRepository.setLastRadioStationId(station.id)
+        }
         ensureRadioController { controller ->
             controller.setMediaItem(station.toMediaItem())
             controller.prepare()
@@ -278,6 +488,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _radioError.value = null
                 _isRadioBuffering.value = true
+                viewModelScope.launch {
+                    app.userPreferencesRepository.setLastRadioStationId(currentStation.id)
+                }
                 controller.setMediaItem(currentStation.toMediaItem())
                 controller.prepare()
                 controller.play()
@@ -383,6 +596,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         app.weatherRepository.refreshForLocation(location.latitude, location.longitude)
                     }
                 }
+                if (!initialPoiFetchedForGps) {
+                    initialPoiFetchedForGps = true
+                    viewModelScope.launch {
+                        app.poiRepository.fetchNearbyPois(location.latitude, location.longitude, forceRefresh = false)
+                    }
+                }
             }
         }
 
@@ -398,6 +617,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         initialWeatherFetchedForGps = true
                         viewModelScope.launch {
                             app.weatherRepository.refreshForLocation(loc.latitude, loc.longitude)
+                        }
+                    }
+                    if (!initialPoiFetchedForGps) {
+                        initialPoiFetchedForGps = true
+                        viewModelScope.launch {
+                            app.poiRepository.fetchNearbyPois(loc.latitude, loc.longitude, forceRefresh = false)
                         }
                     }
                 }
@@ -417,6 +642,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        sleepTimerJob?.cancel()
         stopForegroundLocationUpdates()
         radioController?.removeListener(radioPlayerListener)
         radioControllerFuture?.let { MediaController.releaseFuture(it) }

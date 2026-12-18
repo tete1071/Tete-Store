@@ -1,0 +1,655 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.local.CockpitThemePreset
+import com.example.data.local.FuelLogEntity
+import com.example.data.local.MaintenanceReminderEntity
+import com.example.data.local.UserPreferences
+import com.example.location.TelemetryState
+import com.example.ui.theme.LocalCockpitAccents
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun GarageAndFuelScreen(
+    reminders: List<MaintenanceReminderEntity>,
+    fuelLogs: List<FuelLogEntity>,
+    userPreferences: UserPreferences,
+    telemetry: TelemetryState,
+    onAddReminder: (title: String, category: String, dueDays: Int?, dueOdometerKm: Int?) -> Unit,
+    onToggleReminder: (MaintenanceReminderEntity) -> Unit,
+    onDeleteReminder: (Long) -> Unit,
+    onAddFuelLog: (liters: Double, cost: Double, odometerKm: Int?, station: String) -> Unit,
+    onDeleteFuelLog: (Long) -> Unit,
+    onUpdateOdometerKm: (Double) -> Unit,
+    onSaveHomeHere: () -> Unit,
+    onClearHome: () -> Unit,
+    onSaveWorkHere: () -> Unit,
+    onClearWork: () -> Unit,
+    onSelectThemePreset: (CockpitThemePreset) -> Unit,
+    onToggleAutoResumeRadio: (Boolean) -> Unit,
+    onSelectBreakMinutes: (Int) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val accents = LocalCockpitAccents.current
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showAddReminderDialog by remember { mutableStateOf(false) }
+    var showAddFuelDialog by remember { mutableStateOf(false) }
+    var showOdometerDialog by remember { mutableStateOf(false) }
+
+    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("tr-TR")) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Garaj, Yakıt & Tercihler") },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("garage_back_btn")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FilterChip(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        leadingIcon = { Icon(Icons.Rounded.Build, contentDescription = null) },
+                        label = { Text("Bakım & Muayene") }
+                    )
+                    FilterChip(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        leadingIcon = { Icon(Icons.Rounded.LocalGasStation, contentDescription = null) },
+                        label = { Text("Yakıt Defteri") }
+                    )
+                    FilterChip(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                        label = { Text("Yerler & Tema") }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when (selectedTab) {
+                    0 -> {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(16.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("Araç Kilometresi", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = if (userPreferences.odometerKm > 0.0) {
+                                                    String.format(Locale.US, "%,.0f km", userPreferences.odometerKm)
+                                                } else "Henüz girilmedi",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accents.cyan
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(onClick = { showOdometerDialog = true }) {
+                                                Text("Km Güncelle")
+                                            }
+                                            Button(
+                                                onClick = { showAddReminderDialog = true },
+                                                modifier = Modifier.testTag("add_reminder_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null)
+                                                Text("Ekle")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (reminders.isEmpty()) {
+                                item {
+                                    Card(shape = RoundedCornerShape(16.dp)) {
+                                        Text(
+                                            text = "Henüz bakım, TÜVTÜRK muayene, lastik veya sigorta hatırlatıcısı yok. Üstteki Ekle butonundan ekleyebilirsiniz.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(16.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(reminders, key = { it.id }) { item ->
+                                    val now = System.currentTimeMillis()
+                                    val isDateOverdue = item.dueDateMillis != null && item.dueDateMillis < now && !item.isCompleted
+                                    val isKmOverdue = item.dueOdometerKm != null && userPreferences.odometerKm > 0 && userPreferences.odometerKm >= item.dueOdometerKm && !item.isCompleted
+                                    val badgeColor = when {
+                                        item.isCompleted -> accents.emerald
+                                        isDateOverdue || isKmOverdue -> accents.coral
+                                        else -> accents.amber
+                                    }
+                                    val badgeLabel = when {
+                                        item.isCompleted -> "Tamamlandı"
+                                        isDateOverdue || isKmOverdue -> "Süresi Geldi!"
+                                        else -> item.category
+                                    }
+
+                                    Card(shape = RoundedCornerShape(16.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = { onToggleReminder(item) }) {
+                                                Icon(
+                                                    imageVector = if (item.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                    contentDescription = "Durum değiştir",
+                                                    tint = badgeColor
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Surface(
+                                                        color = badgeColor.copy(alpha = 0.16f),
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = badgeLabel,
+                                                            color = badgeColor,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                    item.dueDateMillis?.let {
+                                                        Text(dateFmt.format(Date(it)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                    item.dueOdometerKm?.let {
+                                                        Text("$it km", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                            }
+                                            IconButton(onClick = { onDeleteReminder(item.id) }) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = accents.coral)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                        }
+                    }
+
+                    1 -> {
+                        val cal = Calendar.getInstance().apply {
+                            set(Calendar.DAY_OF_MONTH, 1)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                        }
+                        val monthStart = cal.timeInMillis
+                        val monthlyTotal = fuelLogs.filter { it.timestampMillis >= monthStart }.sumOf { it.totalCost }
+                        val avgConsumption = remember(fuelLogs) {
+                            val withOdo = fuelLogs.filter { it.odometerKm != null && it.odometerKm > 0 }.sortedBy { it.odometerKm }
+                            if (withOdo.size >= 2) {
+                                val distKm = (withOdo.last().odometerKm!! - withOdo.first().odometerKm!!).toDouble()
+                                val usedLiters = withOdo.drop(1).sumOf { it.litersOrKwh }
+                                if (distKm > 10.0) (usedLiters / distKm) * 100.0 else null
+                            } else null
+                        }
+
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(16.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("Bu Ay Yakıt/Şarj", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = String.format(Locale.US, "₺%.0f", monthlyTotal),
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accents.amber
+                                            )
+                                            avgConsumption?.let {
+                                                Text(
+                                                    text = String.format(Locale.US, "Gerçek Ort: %.1f %s/100km", it, userPreferences.vehicleProfile.fuelType.unitLabel),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = accents.emerald
+                                                )
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { showAddFuelDialog = true },
+                                            modifier = Modifier.testTag("add_fuel_log_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null)
+                                            Text("Alım Ekle")
+                                        }
+                                    }
+                                }
+                            }
+
+                            items(fuelLogs, key = { it.id }) { log ->
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${log.stationName.ifBlank { log.fuelType }} • ${String.format(Locale.US, "%.1f", log.litersOrKwh)} ${userPreferences.vehicleProfile.fuelType.unitLabel}",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "${dateFmt.format(Date(log.timestampMillis))}${log.odometerKm?.let { " • $it km" } ?: ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = String.format(Locale.US, "₺%.0f", log.totalCost),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accents.cyan
+                                        )
+                                        IconButton(onClick = { onDeleteFuelLog(log.id) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = accents.coral)
+                                        }
+                                    }
+                                }
+                            }
+                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            item {
+                                SavedPlaceCard(
+                                    title = "Ev Adresi",
+                                    icon = Icons.Rounded.Home,
+                                    address = userPreferences.homePlace?.address ?: userPreferences.homePlace?.let {
+                                        String.format(Locale.US, "%.4f, %.4f", it.latitude, it.longitude)
+                                    },
+                                    hasCoords = telemetry.lastLatitude != null,
+                                    accent = accents.emerald,
+                                    onSaveHere = onSaveHomeHere,
+                                    onClear = onClearHome,
+                                    onNavigate = userPreferences.homePlace?.let { place ->
+                                        {
+                                            val uri = Uri.parse("geo:${place.latitude},${place.longitude}?q=${place.latitude},${place.longitude}(Ev)")
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                        }
+                                    }
+                                )
+                            }
+                            item {
+                                SavedPlaceCard(
+                                    title = "İş Adresi",
+                                    icon = Icons.Rounded.Work,
+                                    address = userPreferences.workPlace?.address ?: userPreferences.workPlace?.let {
+                                        String.format(Locale.US, "%.4f, %.4f", it.latitude, it.longitude)
+                                    },
+                                    hasCoords = telemetry.lastLatitude != null,
+                                    accent = accents.cyan,
+                                    onSaveHere = onSaveWorkHere,
+                                    onClear = onClearWork,
+                                    onNavigate = userPreferences.workPlace?.let { place ->
+                                        {
+                                            val uri = Uri.parse("geo:${place.latitude},${place.longitude}?q=${place.latitude},${place.longitude}(İş)")
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                        }
+                                    }
+                                )
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Kokpit & Gösterge Teması", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CockpitThemePreset.entries.forEach { preset ->
+                                                FilterChip(
+                                                    selected = userPreferences.themePreset == preset,
+                                                    onClick = { onSelectThemePreset(preset) },
+                                                    label = { Text(preset.label) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Android Auto'da Radyo Devam Et", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                                Text("Bağlanınca son dinlenen radyoyu otomatik başlatır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Switch(
+                                                checked = userPreferences.autoResumeRadio,
+                                                onCheckedChange = onToggleAutoResumeRadio
+                                            )
+                                        }
+                                        Text("Uzun Yol Mola Hatırlatıcısı", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf(60, 90, 120, 180).forEach { mins ->
+                                                FilterChip(
+                                                    selected = userPreferences.breakReminderMinutes == mins,
+                                                    onClick = { onSelectBreakMinutes(mins) },
+                                                    label = { Text("$mins dk") }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddReminderDialog) {
+        var title by remember { mutableStateOf("") }
+        var category by remember { mutableStateOf("Bakım") }
+        var daysStr by remember { mutableStateOf("30") }
+        var kmStr by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddReminderDialog = false },
+            title = { Text("Yeni Bakım / Muayene Hatırlatıcısı") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Bakım", "Muayene", "Lastik", "Sigorta", "MTV").forEach { cat ->
+                            FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Başlık (ör. Yağ & Filtre Değişimi)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = daysStr,
+                        onValueChange = { daysStr = it },
+                        label = { Text("Kaç gün sonra (opsiyonel)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = kmStr,
+                        onValueChange = { kmStr = it },
+                        label = { Text("Hedef Kilometre (opsiyonel)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val finalTitle = title.trim().ifBlank { "$category Hatırlatması" }
+                        onAddReminder(finalTitle, category, daysStr.toIntOrNull(), kmStr.toIntOrNull())
+                        showAddReminderDialog = false
+                    }
+                ) { Text("Kaydet") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddReminderDialog = false }) { Text("İptal") }
+            }
+        )
+    }
+
+    if (showAddFuelDialog) {
+        var litersStr by remember { mutableStateOf("") }
+        var costStr by remember { mutableStateOf("") }
+        var odoStr by remember {
+            mutableStateOf(
+                if (userPreferences.odometerKm > 0) userPreferences.odometerKm.toInt().toString() else ""
+            )
+        }
+        var stationStr by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddFuelDialog = false },
+            title = { Text("Yakıt / Şarj Kaydı Ekle") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = litersStr,
+                        onValueChange = { litersStr = it },
+                        label = { Text("Miktar (${userPreferences.vehicleProfile.fuelType.unitLabel})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = costStr,
+                        onValueChange = { costStr = it },
+                        label = { Text("Toplam Tutar (₺)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = odoStr,
+                        onValueChange = { odoStr = it },
+                        label = { Text("Kilometre (opsiyonel)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = stationStr,
+                        onValueChange = { stationStr = it },
+                        label = { Text("İstasyon (ör. Opet / ZES)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val l = litersStr.replace(',', '.').toDoubleOrNull() ?: 0.0
+                        val c = costStr.replace(',', '.').toDoubleOrNull() ?: 0.0
+                        if (l > 0.0 && c > 0.0) {
+                            onAddFuelLog(l, c, odoStr.toIntOrNull(), stationStr.trim())
+                            showAddFuelDialog = false
+                        }
+                    }
+                ) { Text("Kaydet") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddFuelDialog = false }) { Text("İptal") }
+            }
+        )
+    }
+
+    if (showOdometerDialog) {
+        var kmInput by remember { mutableStateOf(userPreferences.odometerKm.toInt().toString()) }
+        AlertDialog(
+            onDismissRequest = { showOdometerDialog = false },
+            title = { Text("Araç Kilometresini Güncelle") },
+            text = {
+                OutlinedTextField(
+                    value = kmInput,
+                    onValueChange = { kmInput = it },
+                    label = { Text("Güncel Km") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        kmInput.toDoubleOrNull()?.let { onUpdateOdometerKm(it) }
+                        showOdometerDialog = false
+                    }
+                ) { Text("Güncelle") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOdometerDialog = false }) { Text("İptal") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SavedPlaceCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    address: String?,
+    hasCoords: Boolean,
+    accent: androidx.compose.ui.graphics.Color,
+    onSaveHere: () -> Unit,
+    onClear: () -> Unit,
+    onNavigate: (() -> Unit)?
+) {
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(icon, contentDescription = null, tint = accent)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                text = address ?: "Henüz kaydedilmedi",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onSaveHere, enabled = hasCoords) {
+                    Text("Mevcut Konum")
+                }
+                if (onNavigate != null) {
+                    OutlinedButton(onClick = onNavigate) {
+                        Icon(Icons.Rounded.Directions, contentDescription = null)
+                        Text("Git")
+                    }
+                    TextButton(onClick = onClear) {
+                        Text("Sil")
+                    }
+                }
+            }
+        }
+    }
+}

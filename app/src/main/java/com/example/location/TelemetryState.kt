@@ -23,5 +23,8 @@ data class TelemetryState(
     val liveDrivingScore: Int = 100,
     val liveMovingSeconds: Long = 0L,
     val liveIdleSeconds: Long = 0L,
-    val liveEstimatedCost: Double = 0.0
+    val liveEstimatedCost: Double = 0.0,
+    val roadSlopePercent: Float? = null,
+    val continuousDrivingSeconds: Long = 0L,
+    val breakReminderTriggered: Boolean = false
 )

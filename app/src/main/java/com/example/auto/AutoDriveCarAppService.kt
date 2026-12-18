@@ -102,7 +102,10 @@ class AutoDriveSession(
                 setContent {
                     val currentSurfaceState = surfaceState.collectAsStateWithLifecycle()
                     val currentActions = actionsState.collectAsStateWithLifecycle()
-                    YolDostuTheme(darkTheme = true) {
+                    val prefs = app.userPreferencesRepository.preferences.collectAsStateWithLifecycle(
+                        initialValue = com.example.data.local.UserPreferences()
+                    )
+                    YolDostuTheme(darkTheme = true, themePreset = prefs.value.themePreset) {
                         AutoSurfaceCockpit(
                             app = app,
                             surfaceState = currentSurfaceState.value,

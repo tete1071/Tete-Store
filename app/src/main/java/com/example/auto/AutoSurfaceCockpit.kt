@@ -106,7 +106,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.YolDostuApplication
+import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FullscreenExit
 import com.example.data.local.MapTileStyle
+import com.example.data.local.RoutePinEntity
+import com.example.data.local.UserPreferences
+import com.example.data.poi.NearbyPoi
+import com.example.data.poi.PoiUiState
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
@@ -129,7 +136,10 @@ data class AutoSurfaceState(
     val tvVideoChannel: TvChannel? = null,
     val isTvVideoActive: Boolean = false,
     val showTvChannelGrid: Boolean = false,
-    val isPanMode: Boolean = false
+    val isPanMode: Boolean = false,
+    val isMapFullscreen: Boolean = false,
+    val headingUp: Boolean = true,
+    val welcomeBannerText: String? = null
 )
 
 interface AutoSurfaceActions {
@@ -145,6 +155,10 @@ interface AutoSurfaceActions {
     fun onToggleTvChannelGrid()
     fun onStopTvVideo()
     fun onRefreshWeather()
+    fun onToggleMapFullscreen()
+    fun onToggleHeadingUp()
+    fun onDropQuickPin(category: String, label: String)
+    fun onDismissWelcomeBanner()
 }
 
 @Composable
@@ -155,19 +169,23 @@ fun AutoSurfaceCockpit(
 ) {
     val telemetry by app.telemetryHolder.state.collectAsStateWithLifecycle()
     val weatherState by app.weatherRepository.weatherState.collectAsStateWithLifecycle()
+    val userPrefs by app.userPreferencesRepository.preferences.collectAsStateWithLifecycle(initialValue = UserPreferences())
+    val poiState by app.poiRepository.state.collectAsStateWithLifecycle()
+    val pins by app.garageRepository.allPins.collectAsStateWithLifecycle(initialValue = emptyList())
     val radioStations by app.radioRepository.stations.collectAsStateWithLifecycle(
         initialValue = app.radioRepository.builtInStations
     )
     val tvChannels by app.tvChannelRepository.channels.collectAsStateWithLifecycle(
         initialValue = app.tvChannelRepository.builtInChannels
     )
+    val pois = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val accents = LocalCockpitAccents.current
     val density = LocalDensity.current
 
-    val isFullScreenVideo = surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
+    val isFullScreenVideo = (surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
         surfaceState.isTvVideoActive &&
         !surfaceState.showTvChannelGrid &&
-        surfaceState.tvVideoChannel != null
+        surfaceState.tvVideoChannel != null) || surfaceState.isMapFullscreen
 
     val rect = surfaceState.visibleArea
     val hasValidRect = rect != null &&
@@ -214,6 +232,19 @@ fun AutoSurfaceCockpit(
                 bottom = padBottom
             )
     ) {
+        if (surfaceState.isMapFullscreen) {
+            AutoSurfaceFullscreenMapView(
+                telemetry = telemetry,
+                tileStyle = userPrefs.mapTileStyle,
+                headingUp = surfaceState.headingUp,
+                pois = pois,
+                pins = pins,
+                actions = actions,
+                modifier = Modifier.fillMaxSize()
+            )
+            return@Box
+        }
+
         when (surfaceState.activeTabId) {
             AutoDashboardScreen.TAB_TV -> {
                 val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
@@ -263,9 +294,114 @@ fun AutoSurfaceCockpit(
                     weatherState = weatherState,
                     activeStation = activeStation,
                     isRadioPlaying = surfaceState.isRadioPlaying,
+                    tileStyle = userPrefs.mapTileStyle,
+                    headingUp = surfaceState.headingUp,
+                    welcomeBannerText = surfaceState.welcomeBannerText,
+                    pois = pois,
+                    pins = pins,
                     actions = actions,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoSurfaceFullscreenMapView(
+    telemetry: TelemetryState,
+    tileStyle: MapTileStyle,
+    headingUp: Boolean,
+    pois: List<NearbyPoi>,
+    pins: List<RoutePinEntity>,
+    actions: AutoSurfaceActions?,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val speed = telemetry.currentSpeedKmh.roundToInt()
+    val isOver = telemetry.speedLimitKmh > 0 && speed > telemetry.speedLimitKmh
+
+    Box(modifier = modifier.background(Color.Black)) {
+        RoutePathCanvas(
+            points = telemetry.livePoints,
+            tileStyle = tileStyle,
+            interactive = true,
+            speedLimitKmh = telemetry.speedLimitKmh,
+            currentLat = telemetry.lastLatitude,
+            currentLon = telemetry.lastLongitude,
+            bearingDegrees = telemetry.bearingDegrees,
+            headingUp = headingUp,
+            onToggleHeadingUp = { actions?.onToggleHeadingUp() },
+            onToggleFullscreen = { actions?.onToggleMapFullscreen() },
+            isFullscreen = true,
+            pois = pois,
+            routePins = pins,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Surface(
+            color = Color.Black.copy(alpha = 0.78f),
+            shape = CircleShape,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 16.dp, top = 52.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$speed km/s",
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isOver) accents.coral else accents.cyan
+                )
+                if (telemetry.speedLimitKmh > 0) {
+                    Text(
+                        text = "LİMİT ${telemetry.speedLimitKmh}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isOver) accents.coral else accents.amber
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = Color.Black.copy(alpha = 0.78f),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { actions?.onDropQuickPin("BREAK", "Mola") },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, tint = accents.cyan)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Mola İğnesi", color = Color.White)
+                }
+                OutlinedButton(
+                    onClick = { actions?.onDropQuickPin("RADAR", "Radar") },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("Radar", color = accents.amber)
+                }
+                Button(
+                    onClick = { actions?.onToggleMapFullscreen() },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.FullscreenExit, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Kokpite Dön")
+                }
             }
         }
     }
@@ -277,6 +413,11 @@ private fun AutoSurfaceSpeedCockpit(
     weatherState: WeatherUiState,
     activeStation: RadioStation?,
     isRadioPlaying: Boolean,
+    tileStyle: MapTileStyle,
+    headingUp: Boolean,
+    welcomeBannerText: String?,
+    pois: List<NearbyPoi>,
+    pins: List<RoutePinEntity>,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
@@ -422,6 +563,33 @@ private fun AutoSurfaceSpeedCockpit(
                         )
                     }
 
+                    welcomeBannerText?.let { banner ->
+                        Surface(
+                            color = accents.cyan.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = banner,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { actions?.onDismissWelcomeBanner() }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = accents.cyan)
+                                }
+                            }
+                        }
+                    }
+
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, accents.cardBorder),
@@ -433,11 +601,16 @@ private fun AutoSurfaceSpeedCockpit(
                         Box(modifier = Modifier.fillMaxSize()) {
                             RoutePathCanvas(
                                 points = telemetry.livePoints,
-                                tileStyle = MapTileStyle.DARK,
+                                tileStyle = tileStyle,
                                 speedLimitKmh = telemetry.speedLimitKmh,
                                 currentLat = telemetry.lastLatitude,
                                 currentLon = telemetry.lastLongitude,
                                 bearingDegrees = telemetry.bearingDegrees,
+                                headingUp = headingUp,
+                                onToggleHeadingUp = { actions?.onToggleHeadingUp() },
+                                onToggleFullscreen = { actions?.onToggleMapFullscreen() },
+                                pois = pois,
+                                routePins = pins,
                                 modifier = Modifier.fillMaxSize()
                             )
                             Surface(
@@ -449,9 +622,9 @@ private fun AutoSurfaceSpeedCockpit(
                             ) {
                                 Text(
                                     text = if (telemetry.isTracking) {
-                                        "Canlı Harita • ${telemetry.pointCount} nokta • ${telemetry.liveDrivingScore}p"
+                                        "${if (headingUp) "Gidiş Yönü" else "Kuzey"} • ${telemetry.pointCount} nokta"
                                     } else {
-                                        "Canlı Harita & Rota"
+                                        if (headingUp) "Gidiş Yönü Haritası" else "Canlı Harita"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accents.cyan,

@@ -86,14 +86,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Emergency
+import androidx.compose.material.icons.rounded.EvStation
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Work
 import com.example.R
 import com.example.auto.AutoDashboardScreen
 import com.example.auto.formatCompass
 import com.example.data.local.FuelType
 import com.example.data.local.MapTileStyle
 import com.example.data.local.ParkedCarLocation
+import com.example.data.local.RoutePinEntity
+import com.example.data.local.SavedPlace
 import com.example.data.local.UserPreferences
 import com.example.data.local.VehicleProfile
+import com.example.data.poi.NearbyPoi
 import com.example.data.radio.RadioStation
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
@@ -117,11 +128,23 @@ fun DriveDashboardScreen(
     hasLocationPermission: Boolean,
     activeRadioStation: RadioStation?,
     isRadioPlaying: Boolean,
+    pois: List<NearbyPoi> = emptyList(),
+    pins: List<RoutePinEntity> = emptyList(),
+    overdueReminderCount: Int = 0,
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
     onToggleVoiceAlerts: () -> Unit = {},
     onSaveVehicleProfile: (FuelType, Double, Double) -> Unit = { _, _, _ -> },
     onSetMapStyle: (MapTileStyle) -> Unit = {},
+    onToggleMapFollowHeading: () -> Unit = {},
+    onOpenFullscreenMap: () -> Unit = {},
+    onDropPin: (category: String, label: String) -> Unit = { _, _ -> },
+    onAcknowledgeBreak: () -> Unit = {},
+    onOpenGarage: () -> Unit = {},
+    onOpenPerformance: () -> Unit = {},
+    onOpenPois: () -> Unit = {},
+    onOpenHud: () -> Unit = {},
+    onOpenEmergency: () -> Unit = {},
     onSaveParkedCar: () -> Unit = {},
     onClearParkedCar: () -> Unit = {},
     onRequestLocationPermission: () -> Unit,
@@ -319,6 +342,97 @@ fun DriveDashboardScreen(
                 }
             }
 
+            if (telemetry.breakReminderTriggered) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = accents.coral.copy(alpha = 0.16f)),
+                    border = BorderStroke(1.dp, accents.coral),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Coffee, contentDescription = null, tint = accents.coral)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Uzun Sürüş Mola Uyarısı",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accents.coral
+                            )
+                            Text(
+                                text = "${telemetry.continuousDrivingSeconds / 60} dk aralıksız sürüş. Kısa bir mola önerilir.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Button(onClick = onAcknowledgeBreak) {
+                            Text("Mola Verdim")
+                        }
+                    }
+                }
+            }
+
+            // Cockpit Quick Tools Strip
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    FilterChip(
+                        selected = overdueReminderCount > 0,
+                        onClick = onOpenGarage,
+                        leadingIcon = { Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(
+                                if (overdueReminderCount > 0) "Garaj ($overdueReminderCount!)" else "Garaj & Bakım"
+                            )
+                        },
+                        modifier = Modifier.testTag("quick_tool_garage")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenPois,
+                        leadingIcon = { Icon(Icons.Rounded.EvStation, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(if (pois.isNotEmpty()) "Yakın Nokta (${pois.size})" else "Yakın İstasyon")
+                        },
+                        modifier = Modifier.testTag("quick_tool_pois")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenPerformance,
+                        leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("0–100 & G") },
+                        modifier = Modifier.testTag("quick_tool_perf")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenHud,
+                        leadingIcon = { Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("HUD Modu") },
+                        modifier = Modifier.testTag("quick_tool_hud")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenEmergency,
+                        leadingIcon = { Icon(Icons.Rounded.Emergency, contentDescription = null, modifier = Modifier.size(16.dp), tint = accents.coral) },
+                        label = { Text("Acil 112") },
+                        modifier = Modifier.testTag("quick_tool_emergency")
+                    )
+                }
+            }
+
             if (isLandscapeCockpit) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -337,6 +451,12 @@ fun DriveDashboardScreen(
                             onToggleTrip = onToggleTrip,
                             onResetMetrics = onResetMetrics,
                             onSelectSpeedLimit = onSelectSpeedLimit
+                        )
+                        HomeWorkQuickCard(
+                            homePlace = userPreferences.homePlace,
+                            workPlace = userPreferences.workPlace,
+                            currentLat = telemetry.lastLatitude,
+                            currentLon = telemetry.lastLongitude
                         )
                         ParkedCarCard(
                             parkedCar = userPreferences.parkedCar,
@@ -361,7 +481,12 @@ fun DriveDashboardScreen(
                         LiveRouteCanvasCard(
                             telemetry = telemetry,
                             userPreferences = userPreferences,
-                            onSetMapStyle = onSetMapStyle
+                            pois = pois,
+                            pins = pins,
+                            onSetMapStyle = onSetMapStyle,
+                            onToggleHeadingUp = onToggleMapFollowHeading,
+                            onOpenFullscreenMap = onOpenFullscreenMap,
+                            onDropPin = onDropPin
                         )
                     }
                 }
@@ -376,6 +501,12 @@ fun DriveDashboardScreen(
                     onSelectSpeedLimit = onSelectSpeedLimit
                 )
                 TelemetryMetricsSection(telemetry = telemetry)
+                HomeWorkQuickCard(
+                    homePlace = userPreferences.homePlace,
+                    workPlace = userPreferences.workPlace,
+                    currentLat = telemetry.lastLatitude,
+                    currentLon = telemetry.lastLongitude
+                )
                 ParkedCarCard(
                     parkedCar = userPreferences.parkedCar,
                     currentLat = telemetry.lastLatitude,
@@ -393,7 +524,12 @@ fun DriveDashboardScreen(
                 LiveRouteCanvasCard(
                     telemetry = telemetry,
                     userPreferences = userPreferences,
-                    onSetMapStyle = onSetMapStyle
+                    pois = pois,
+                    pins = pins,
+                    onSetMapStyle = onSetMapStyle,
+                    onToggleHeadingUp = onToggleMapFollowHeading,
+                    onOpenFullscreenMap = onOpenFullscreenMap,
+                    onDropPin = onDropPin
                 )
             }
         }
@@ -864,10 +1000,86 @@ private fun MiniRadioControlCard(
 }
 
 @Composable
+private fun HomeWorkQuickCard(
+    homePlace: SavedPlace?,
+    workPlace: SavedPlace?,
+    currentLat: Double?,
+    currentLon: Double?
+) {
+    if (homePlace == null && workPlace == null) return
+    val context = LocalContext.current
+    val accents = LocalCockpitAccents.current
+
+    fun placeEtaLabel(place: SavedPlace): String {
+        if (currentLat == null || currentLon == null) return place.address ?: "Kayıtlı"
+        val distMeters = TripAnalyticsCalculator.haversineMeters(currentLat, currentLon, place.latitude, place.longitude)
+        val etaMin = ((distMeters / 1000.0) / 45.0 * 60.0).roundToInt().coerceAtLeast(1)
+        return "${AutoDashboardScreen.formatDistance(distMeters)} • ~$etaMin dk"
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        homePlace?.let { home ->
+            Card(
+                onClick = {
+                    val uri = Uri.parse("geo:${home.latitude},${home.longitude}?q=${home.latitude},${home.longitude}(Ev)")
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.5f)),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Home, contentDescription = "Ev", tint = accents.emerald)
+                    Column {
+                        Text("Ev", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(placeEtaLabel(home), style = MaterialTheme.typography.labelSmall, color = accents.emerald, maxLines = 1)
+                    }
+                }
+            }
+        }
+        workPlace?.let { work ->
+            Card(
+                onClick = {
+                    val uri = Uri.parse("geo:${work.latitude},${work.longitude}?q=${work.latitude},${work.longitude}(İş)")
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Work, contentDescription = "İş", tint = accents.cyan)
+                    Column {
+                        Text("İş", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(placeEtaLabel(work), style = MaterialTheme.typography.labelSmall, color = accents.cyan, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LiveRouteCanvasCard(
     telemetry: TelemetryState,
     userPreferences: UserPreferences,
-    onSetMapStyle: (MapTileStyle) -> Unit
+    pois: List<NearbyPoi>,
+    pins: List<RoutePinEntity>,
+    onSetMapStyle: (MapTileStyle) -> Unit,
+    onToggleHeadingUp: () -> Unit,
+    onOpenFullscreenMap: () -> Unit,
+    onDropPin: (category: String, label: String) -> Unit
 ) {
     val accents = LocalCockpitAccents.current
     Card(
@@ -883,7 +1095,11 @@ private fun LiveRouteCanvasCard(
             ) {
                 Column {
                     Text(
-                        text = "Canlı Harita & Rota İzi",
+                        text = if (userPreferences.mapFollowHeading) {
+                            "Canlı Harita (Gidiş Yönü)"
+                        } else {
+                            "Canlı Harita (Kuzey Yukarı)"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -925,14 +1141,49 @@ private fun LiveRouteCanvasCard(
                 currentLat = telemetry.lastLatitude,
                 currentLon = telemetry.lastLongitude,
                 bearingDegrees = telemetry.bearingDegrees,
+                headingUp = userPreferences.mapFollowHeading,
+                onToggleHeadingUp = onToggleHeadingUp,
+                onToggleFullscreen = onOpenFullscreenMap,
+                pois = pois,
+                routePins = pins,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(230.dp)
                     .background(
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
                         shape = MaterialTheme.shapes.small
                     )
             )
+            if (telemetry.lastLatitude != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        Icon(
+                            imageVector = Icons.Rounded.AddLocationAlt,
+                            contentDescription = "İğne Bırak",
+                            tint = accents.cyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    items(
+                        listOf(
+                            "BREAK" to "Mola İğnesi",
+                            "RADAR" to "Radar",
+                            "ROADWORK" to "Yol Çalışması",
+                            "VIEW" to "Manzara"
+                        )
+                    ) { (cat, lbl) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onDropPin(cat, lbl) },
+                            label = { Text(lbl) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

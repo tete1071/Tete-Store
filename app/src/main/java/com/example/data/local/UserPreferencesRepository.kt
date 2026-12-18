@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -30,6 +31,20 @@ enum class MapTileStyle(val label: String) {
     RADAR("Radar Izgara")
 }
 
+enum class CockpitThemePreset(val label: String) {
+    NEON_CYBER("Neon Siber"),
+    SPORT_RED("Spor Kırmızı"),
+    ECO_GREEN("Eco Yeşil"),
+    CLASSIC_WHITE("Klasik Beyaz")
+}
+
+enum class EqualizerPreset(val label: String) {
+    NORMAL("Normal"),
+    VOICE("Konuşma / Haber"),
+    BASS_BOOST("Bas Güçlü"),
+    NIGHT("Gece Modu")
+}
+
 data class VehicleProfile(
     val fuelType: FuelType = FuelType.GASOLINE,
     val consumptionPer100Km: Double = FuelType.GASOLINE.defaultConsumption,
@@ -51,12 +66,26 @@ data class ParkedCarLocation(
     val savedAtMillis: Long = System.currentTimeMillis()
 )
 
+data class SavedPlace(
+    val latitude: Double,
+    val longitude: Double,
+    val address: String? = null
+)
+
 data class UserPreferences(
     val vehicleProfile: VehicleProfile = VehicleProfile(),
     val voiceAlertsEnabled: Boolean = true,
     val mapTileStyle: MapTileStyle = MapTileStyle.DARK,
     val mapFollowHeading: Boolean = true,
-    val parkedCar: ParkedCarLocation? = null
+    val parkedCar: ParkedCarLocation? = null,
+    val homePlace: SavedPlace? = null,
+    val workPlace: SavedPlace? = null,
+    val odometerKm: Double = 0.0,
+    val themePreset: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
+    val equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
+    val lastRadioStationId: String? = null,
+    val autoResumeRadio: Boolean = true,
+    val breakReminderMinutes: Int = 120
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -72,6 +101,18 @@ class UserPreferencesRepository(private val context: Context) {
         val parkedLon = doublePreferencesKey("parked_car_lon")
         val parkedAddress = stringPreferencesKey("parked_car_address")
         val parkedTime = longPreferencesKey("parked_car_time")
+        val homeLat = doublePreferencesKey("home_lat")
+        val homeLon = doublePreferencesKey("home_lon")
+        val homeAddress = stringPreferencesKey("home_address")
+        val workLat = doublePreferencesKey("work_lat")
+        val workLon = doublePreferencesKey("work_lon")
+        val workAddress = stringPreferencesKey("work_address")
+        val odometerKm = doublePreferencesKey("vehicle_odometer_km")
+        val themePreset = stringPreferencesKey("cockpit_theme_preset")
+        val eqPreset = stringPreferencesKey("equalizer_preset")
+        val lastRadioId = stringPreferencesKey("last_radio_station_id")
+        val autoResumeRadio = booleanPreferencesKey("auto_resume_radio")
+        val breakMinutes = intPreferencesKey("break_reminder_minutes")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -83,6 +124,12 @@ class UserPreferencesRepository(private val context: Context) {
         val style = runCatching {
             MapTileStyle.valueOf(prefs[Keys.mapStyle] ?: MapTileStyle.DARK.name)
         }.getOrDefault(MapTileStyle.DARK)
+        val theme = runCatching {
+            CockpitThemePreset.valueOf(prefs[Keys.themePreset] ?: CockpitThemePreset.NEON_CYBER.name)
+        }.getOrDefault(CockpitThemePreset.NEON_CYBER)
+        val eq = runCatching {
+            EqualizerPreset.valueOf(prefs[Keys.eqPreset] ?: EqualizerPreset.NORMAL.name)
+        }.getOrDefault(EqualizerPreset.NORMAL)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -93,9 +140,19 @@ class UserPreferencesRepository(private val context: Context) {
                 address = prefs[Keys.parkedAddress],
                 savedAtMillis = prefs[Keys.parkedTime] ?: System.currentTimeMillis()
             )
-        } else {
-            null
-        }
+        } else null
+
+        val hLat = prefs[Keys.homeLat]
+        val hLon = prefs[Keys.homeLon]
+        val home = if (hLat != null && hLon != null) {
+            SavedPlace(hLat, hLon, prefs[Keys.homeAddress])
+        } else null
+
+        val wLat = prefs[Keys.workLat]
+        val wLon = prefs[Keys.workLon]
+        val work = if (wLat != null && wLon != null) {
+            SavedPlace(wLat, wLon, prefs[Keys.workAddress])
+        } else null
 
         UserPreferences(
             vehicleProfile = VehicleProfile(
@@ -106,7 +163,15 @@ class UserPreferencesRepository(private val context: Context) {
             voiceAlertsEnabled = prefs[Keys.voiceAlerts] ?: true,
             mapTileStyle = style,
             mapFollowHeading = prefs[Keys.mapHeading] ?: true,
-            parkedCar = parked
+            parkedCar = parked,
+            homePlace = home,
+            workPlace = work,
+            odometerKm = prefs[Keys.odometerKm] ?: 0.0,
+            themePreset = theme,
+            equalizerPreset = eq,
+            lastRadioStationId = prefs[Keys.lastRadioId],
+            autoResumeRadio = prefs[Keys.autoResumeRadio] ?: true,
+            breakReminderMinutes = prefs[Keys.breakMinutes] ?: 120
         )
     }
 
@@ -133,6 +198,84 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setMapFollowHeading(followHeading: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.mapHeading] = followHeading
+        }
+    }
+
+    suspend fun setThemePreset(preset: CockpitThemePreset) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.themePreset] = preset.name
+        }
+    }
+
+    suspend fun setEqualizerPreset(preset: EqualizerPreset) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.eqPreset] = preset.name
+        }
+    }
+
+    suspend fun setLastRadioStationId(stationId: String) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.lastRadioId] = stationId
+        }
+    }
+
+    suspend fun setAutoResumeRadio(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.autoResumeRadio] = enabled
+        }
+    }
+
+    suspend fun setBreakReminderMinutes(minutes: Int) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.breakMinutes] = minutes.coerceIn(30, 240)
+        }
+    }
+
+    suspend fun setOdometerKm(km: Double) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.odometerKm] = km.coerceAtLeast(0.0)
+        }
+    }
+
+    suspend fun incrementOdometerMeters(distanceMeters: Double) {
+        if (distanceMeters <= 0.0) return
+        context.userPrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.odometerKm] ?: 0.0
+            if (current > 0.0) {
+                prefs[Keys.odometerKm] = current + (distanceMeters / 1000.0)
+            }
+        }
+    }
+
+    suspend fun saveHomePlace(latitude: Double, longitude: Double, address: String?) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.homeLat] = latitude
+            prefs[Keys.homeLon] = longitude
+            if (!address.isNullOrBlank()) prefs[Keys.homeAddress] = address else prefs.remove(Keys.homeAddress)
+        }
+    }
+
+    suspend fun saveWorkPlace(latitude: Double, longitude: Double, address: String?) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.workLat] = latitude
+            prefs[Keys.workLon] = longitude
+            if (!address.isNullOrBlank()) prefs[Keys.workAddress] = address else prefs.remove(Keys.workAddress)
+        }
+    }
+
+    suspend fun clearHomePlace() {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.homeLat)
+            prefs.remove(Keys.homeLon)
+            prefs.remove(Keys.homeAddress)
+        }
+    }
+
+    suspend fun clearWorkPlace() {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.workLat)
+            prefs.remove(Keys.workLon)
+            prefs.remove(Keys.workAddress)
         }
     }
 

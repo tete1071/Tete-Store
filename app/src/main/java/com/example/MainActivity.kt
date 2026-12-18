@@ -12,9 +12,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.car.app.connection.CarConnection
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -55,6 +52,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -63,9 +63,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.poi.PoiUiState
 import com.example.ui.MainViewModel
 import com.example.ui.screens.DriveDashboardScreen
+import com.example.ui.screens.EmergencyCardScreen
+import com.example.ui.screens.FullscreenMapScreen
+import com.example.ui.screens.GarageAndFuelScreen
+import com.example.ui.screens.HudMirrorScreen
 import com.example.ui.screens.LiveTvScreen
+import com.example.ui.screens.NearbyPoiScreen
+import com.example.ui.screens.PerformanceAndSensorsScreen
 import com.example.ui.screens.TripDetailScreen
 import com.example.ui.screens.TripsScreen
 import com.example.ui.screens.WeatherScreen
@@ -88,7 +95,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            YolDostuTheme(darkTheme = true) {
+            val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+            YolDostuTheme(darkTheme = true, themePreset = prefs.themePreset) {
                 YolDostuApp(viewModel = viewModel)
             }
         }
@@ -108,6 +116,22 @@ private const val ROUTE_WEATHER = "weather"
 private const val ROUTE_RADIO = "radio"
 private const val ROUTE_TV = "tv"
 private const val ROUTE_TRIP_DETAIL = "trip_detail/{tripId}"
+private const val ROUTE_GARAGE = "garage"
+private const val ROUTE_PERFORMANCE = "performance"
+private const val ROUTE_HUD = "hud"
+private const val ROUTE_EMERGENCY = "emergency"
+private const val ROUTE_POIS = "pois"
+private const val ROUTE_FULLSCREEN_MAP = "fullscreen_map"
+
+private val SECONDARY_ROUTES = setOf(
+    ROUTE_TRIP_DETAIL,
+    ROUTE_GARAGE,
+    ROUTE_PERFORMANCE,
+    ROUTE_HUD,
+    ROUTE_EMERGENCY,
+    ROUTE_POIS,
+    ROUTE_FULLSCREEN_MAP
+)
 
 @Composable
 private fun YolDostuApp(viewModel: MainViewModel) {
@@ -118,12 +142,14 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val currentRoute = backStackEntry?.destination?.route
     var isAppFullscreen by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(isAppFullscreen) {
+    val hideChrome = isAppFullscreen || currentRoute in SECONDARY_ROUTES
+
+    LaunchedEffect(isAppFullscreen, currentRoute) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(activity.window, view)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (isAppFullscreen) {
+        if (isAppFullscreen || currentRoute == ROUTE_HUD || currentRoute == ROUTE_FULLSCREEN_MAP) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
@@ -137,6 +163,11 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val telemetry by viewModel.telemetryState.collectAsStateWithLifecycle()
     val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val trips by viewModel.trips.collectAsStateWithLifecycle()
+    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+    val fuelLogs by viewModel.fuelLogs.collectAsStateWithLifecycle()
+    val allPins by viewModel.allPins.collectAsStateWithLifecycle()
+    val poiState by viewModel.poiState.collectAsStateWithLifecycle()
+    val motionTelemetry by viewModel.motionTelemetry.collectAsStateWithLifecycle()
     val weatherState by viewModel.weatherState.collectAsStateWithLifecycle()
     val citySearchError by viewModel.citySearchError.collectAsStateWithLifecycle()
     val tvChannels by viewModel.tvChannels.collectAsStateWithLifecycle()
@@ -146,7 +177,19 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val isRadioPlaying by viewModel.isRadioPlaying.collectAsStateWithLifecycle()
     val isRadioBuffering by viewModel.isRadioBuffering.collectAsStateWithLifecycle()
     val radioError by viewModel.radioError.collectAsStateWithLifecycle()
+    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
     val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
+
+    val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
+    val overdueCount = remember(reminders, userPreferences.odometerKm) {
+        val now = System.currentTimeMillis()
+        reminders.count {
+            !it.isCompleted && (
+                (it.dueDateMillis != null && it.dueDateMillis < now) ||
+                    (it.dueOdometerKm != null && userPreferences.odometerKm > 0 && userPreferences.odometerKm >= it.dueOdometerKm)
+                )
+        }
+    }
 
     var hasLocationPermission by remember {
         mutableStateOf(checkLocationPermission(context))
@@ -212,9 +255,13 @@ private fun YolDostuApp(viewModel: MainViewModel) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
-            contentWindowInsets = if (isAppFullscreen) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
+            contentWindowInsets = if (isAppFullscreen || currentRoute == ROUTE_HUD || currentRoute == ROUTE_FULLSCREEN_MAP) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                WindowInsets.safeDrawing
+            },
             bottomBar = {
-                if (!isAppFullscreen && !useRail && currentRoute != ROUTE_TRIP_DETAIL) {
+                if (!hideChrome && !useRail) {
                     NavigationBar {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
@@ -241,7 +288,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (!isAppFullscreen && useRail && currentRoute != ROUTE_TRIP_DETAIL) {
+                if (!hideChrome && useRail) {
                     NavigationRail {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
@@ -277,6 +324,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             hasLocationPermission = hasLocationPermission,
                             activeRadioStation = activeRadio,
                             isRadioPlaying = isRadioPlaying,
+                            pois = poiItems,
+                            pins = allPins,
+                            overdueReminderCount = overdueCount,
                             isFullscreen = isAppFullscreen,
                             onToggleFullscreen = { isAppFullscreen = !isAppFullscreen },
                             onToggleVoiceAlerts = { viewModel.toggleVoiceAlerts() },
@@ -284,6 +334,15 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                                 viewModel.updateVehicleProfile(fuel, cons, price)
                             },
                             onSetMapStyle = { viewModel.setMapTileStyle(it) },
+                            onToggleMapFollowHeading = { viewModel.toggleMapFollowHeading() },
+                            onOpenFullscreenMap = { navController.navigate(ROUTE_FULLSCREEN_MAP) },
+                            onDropPin = { cat, lbl -> viewModel.dropRoutePin(cat, lbl) },
+                            onAcknowledgeBreak = { viewModel.acknowledgeBreakReminder() },
+                            onOpenGarage = { navController.navigate(ROUTE_GARAGE) },
+                            onOpenPerformance = { navController.navigate(ROUTE_PERFORMANCE) },
+                            onOpenPois = { navController.navigate(ROUTE_POIS) },
+                            onOpenHud = { navController.navigate(ROUTE_HUD) },
+                            onOpenEmergency = { navController.navigate(ROUTE_EMERGENCY) },
                             onSaveParkedCar = { viewModel.saveManualParkedCar() },
                             onClearParkedCar = { viewModel.clearParkedCar() },
                             onRequestLocationPermission = { requestPermissions() },
@@ -316,9 +375,11 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         val tripId = entry.arguments?.getLong("tripId") ?: 0L
                         val trip by viewModel.observeTrip(tripId).collectAsStateWithLifecycle(initialValue = null)
                         val points by viewModel.observeTripPoints(tripId).collectAsStateWithLifecycle(initialValue = emptyList())
+                        val tripPins by viewModel.observeTripPins(tripId).collectAsStateWithLifecycle(initialValue = emptyList())
                         TripDetailScreen(
                             trip = trip,
                             points = points,
+                            pins = tripPins,
                             allTrips = trips,
                             speedLimitKmh = telemetry.speedLimitKmh,
                             userPreferences = userPreferences,
@@ -327,6 +388,76 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onBackfillAddresses = { t, pts -> viewModel.backfillTripAddresses(t, pts) },
                             onBack = { navController.popBackStack() },
                             onDeleteTrip = { id -> viewModel.deleteTrip(id) }
+                        )
+                    }
+
+                    composable(ROUTE_GARAGE) {
+                        GarageAndFuelScreen(
+                            reminders = reminders,
+                            fuelLogs = fuelLogs,
+                            userPreferences = userPreferences,
+                            telemetry = telemetry,
+                            onAddReminder = { title, cat, days, km -> viewModel.addMaintenanceReminder(title, cat, days, km) },
+                            onToggleReminder = { viewModel.toggleMaintenanceReminder(it) },
+                            onDeleteReminder = { viewModel.deleteMaintenanceReminder(it) },
+                            onAddFuelLog = { liters, cost, odo, st -> viewModel.addFuelLog(liters, cost, odo, st) },
+                            onDeleteFuelLog = { viewModel.deleteFuelLog(it) },
+                            onUpdateOdometerKm = { viewModel.setOdometerKm(it) },
+                            onSaveHomeHere = { viewModel.saveHomeHere() },
+                            onClearHome = { viewModel.clearHome() },
+                            onSaveWorkHere = { viewModel.saveWorkHere() },
+                            onClearWork = { viewModel.clearWork() },
+                            onSelectThemePreset = { viewModel.setThemePreset(it) },
+                            onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
+                            onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_PERFORMANCE) {
+                        PerformanceAndSensorsScreen(
+                            telemetry = telemetry,
+                            motion = motionTelemetry,
+                            onStartSensors = { viewModel.startMotionSensors() },
+                            onStopSensors = { viewModel.stopMotionSensors() },
+                            onResetPeakG = { viewModel.resetPeakG() },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_HUD) {
+                        HudMirrorScreen(
+                            telemetry = telemetry,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_EMERGENCY) {
+                        EmergencyCardScreen(
+                            telemetry = telemetry,
+                            poiState = poiState,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_POIS) {
+                        NearbyPoiScreen(
+                            poiState = poiState,
+                            hasLocation = telemetry.lastLatitude != null,
+                            onRefreshPois = { viewModel.refreshNearbyPois(force = true) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_FULLSCREEN_MAP) {
+                        FullscreenMapScreen(
+                            telemetry = telemetry,
+                            userPreferences = userPreferences,
+                            pois = poiItems,
+                            pins = allPins,
+                            onToggleHeadingUp = { viewModel.toggleMapFollowHeading() },
+                            onDropPin = { cat, lbl -> viewModel.dropRoutePin(cat, lbl) },
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
@@ -349,8 +480,12 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             isPlaying = isRadioPlaying,
                             isBuffering = isRadioBuffering,
                             playbackError = radioError,
+                            equalizerPreset = userPreferences.equalizerPreset,
+                            sleepTimerRemainingSec = sleepTimerRemainingSec,
                             isFullscreen = isAppFullscreen,
                             onFullscreenChange = { isAppFullscreen = it },
+                            onSelectEqualizer = { viewModel.setEqualizerPreset(it) },
+                            onSelectSleepTimer = { viewModel.setSleepTimer(it) },
                             onConnectController = { viewModel.connectRadioControllerIfNeeded() },
                             onSelectStation = { viewModel.playRadioStation(it) },
                             onTogglePlayPause = { viewModel.toggleRadioPlayPause() },
@@ -370,8 +505,12 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             selectedChannelId = selectedChannelId,
                             telemetry = telemetry,
                             passengerConfirmed = passengerConfirmed,
+                            equalizerPreset = userPreferences.equalizerPreset,
+                            sleepTimerRemainingSec = sleepTimerRemainingSec,
                             isFullscreen = isAppFullscreen,
                             onFullscreenChange = { isAppFullscreen = it },
+                            onSelectEqualizer = { viewModel.setEqualizerPreset(it) },
+                            onSelectSleepTimer = { viewModel.setSleepTimer(it) },
                             onSelectChannel = { viewModel.selectChannel(it) },
                             onToggleFavorite = { viewModel.toggleTvFavorite(it) },
                             onAddCustomChannel = { name, cat, url ->
