@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +52,8 @@ import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Pause
@@ -93,6 +97,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,6 +158,8 @@ import com.example.ui.screens.StrictInAppYouTubeWebView
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 data class AutoSurfaceState(
@@ -218,7 +225,8 @@ interface AutoSurfaceActions {
 fun AutoSurfaceCockpit(
     app: YolDostuApplication,
     surfaceState: AutoSurfaceState,
-    actions: AutoSurfaceActions?
+    actions: AutoSurfaceActions?,
+    scrollEvents: SharedFlow<Float>? = null
 ) {
     val telemetry by app.telemetryHolder.state.collectAsStateWithLifecycle()
     val weatherState by app.weatherRepository.weatherState.collectAsStateWithLifecycle()
@@ -332,6 +340,7 @@ fun AutoSurfaceCockpit(
                             channels = tvChannels,
                             activeChannelId = activeChannel?.id,
                             isTvVideoActive = surfaceState.isTvVideoActive,
+                            scrollEvents = scrollEvents,
                             actions = actions,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -345,6 +354,7 @@ fun AutoSurfaceCockpit(
                         isPlaying = surfaceState.isRadioPlaying,
                         isBuffering = surfaceState.isRadioBuffering,
                         eqPreset = userPrefs.equalizerPreset,
+                        scrollEvents = scrollEvents,
                         actions = actions,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -998,6 +1008,7 @@ private fun AutoSurfaceRadioPlayer(
     isPlaying: Boolean,
     isBuffering: Boolean,
     eqPreset: EqualizerPreset,
+    scrollEvents: SharedFlow<Float>? = null,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
@@ -1199,31 +1210,76 @@ private fun AutoSurfaceRadioPlayer(
             }
         }
 
-        // Right: Categories + Station Grid
+        // Right: Categories + Page Controls + Station Grid
+        val radioGridState = rememberLazyGridState()
+        val radioScope = rememberCoroutineScope()
+        LaunchedEffect(scrollEvents) {
+            scrollEvents?.collect { deltaY ->
+                radioGridState.scrollBy(deltaY)
+            }
+        }
+        LaunchedEffect(selectedCategory) {
+            radioGridState.scrollToItem(0)
+        }
+        val canRadioScrollBack = radioGridState.canScrollBackward
+        val canRadioScrollForward = radioGridState.canScrollForward
+
         Column(
             modifier = Modifier
                 .weight(1.25f)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LazyRow(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(categories, key = { it }) { cat ->
-                    FilterChip(
-                        selected = selectedCategory == cat,
-                        onClick = { selectedCategory = cat },
-                        label = { Text(cat, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accents.cyan.copy(alpha = 0.24f),
-                            selectedLabelColor = accents.cyan
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    items(categories, key = { it }) { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accents.cyan.copy(alpha = 0.24f),
+                                selectedLabelColor = accents.cyan
+                            )
                         )
-                    )
+                    }
+                }
+                FilledIconButton(
+                    onClick = {
+                        radioScope.launch { radioGridState.scrollBy(-360f) }
+                    },
+                    enabled = canRadioScrollBack,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Yukarı kaydır")
+                }
+                FilledIconButton(
+                    onClick = {
+                        radioScope.launch { radioGridState.scrollBy(360f) }
+                    },
+                    enabled = canRadioScrollForward,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Aşağı kaydır")
                 }
             }
 
             LazyVerticalGrid(
+                state = radioGridState,
                 columns = GridCells.Fixed(2),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1290,6 +1346,7 @@ private fun AutoSurfaceTvChannelGrid(
     channels: List<TvChannel>,
     activeChannelId: String?,
     isTvVideoActive: Boolean,
+    scrollEvents: SharedFlow<Float>? = null,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
@@ -1303,6 +1360,19 @@ private fun AutoSurfaceTvChannelGrid(
             else -> channels.filter { it.category == selectedCategory }
         }
     }
+    val tvGridState = rememberLazyGridState()
+    val tvScope = rememberCoroutineScope()
+    LaunchedEffect(scrollEvents) {
+        scrollEvents?.collect { deltaY ->
+            tvGridState.scrollBy(deltaY)
+        }
+    }
+    LaunchedEffect(selectedCategory) {
+        tvGridState.scrollToItem(0)
+    }
+    val canTvScrollBack = tvGridState.canScrollBackward
+    val canTvScrollForward = tvGridState.canScrollForward
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1328,17 +1398,41 @@ private fun AutoSurfaceTvChannelGrid(
                     fontWeight = FontWeight.Bold
                 )
             }
-            if (isTvVideoActive) {
-                Button(
-                    onClick = { actions?.onToggleTvChannelGrid() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accents.cyan,
-                        contentColor = Color(0xFF042229)
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { tvScope.launch { tvGridState.scrollBy(-420f) } },
+                    enabled = canTvScrollBack,
+                    modifier = Modifier.height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.Fullscreen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Yayına Dön")
+                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Yukarı", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { tvScope.launch { tvGridState.scrollBy(420f) } },
+                    enabled = canTvScrollForward,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Aşağı", maxLines = 1)
+                }
+                if (isTvVideoActive) {
+                    Button(
+                        onClick = { actions?.onToggleTvChannelGrid() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accents.cyan,
+                            contentColor = Color(0xFF042229)
+                        ),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Yayına Dön", maxLines = 1)
+                    }
                 }
             }
         }
@@ -1361,6 +1455,7 @@ private fun AutoSurfaceTvChannelGrid(
         }
 
         LazyVerticalGrid(
+            state = tvGridState,
             columns = GridCells.Fixed(3),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

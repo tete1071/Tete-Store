@@ -34,6 +34,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.YolDostuApplication
 import com.example.ui.theme.YolDostuTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -64,12 +65,14 @@ class AutoDriveSession(
 
     val surfaceState = MutableStateFlow(AutoSurfaceState())
     val actionsState = MutableStateFlow<AutoSurfaceActions?>(null)
+    val scrollEvents = MutableSharedFlow<Float>(extraBufferCapacity = 32)
 
     private var speedListener: OnCarDataAvailableListener<Speed>? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var composeViewRef: ComposeView? = null
     private var connectionObserverRegistered: Boolean = false
+    private var lastScrollUptimeMs: Long = 0L
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
@@ -112,7 +115,8 @@ class AutoDriveSession(
                             AutoSurfaceCockpit(
                                 app = app,
                                 surfaceState = currentSurfaceState.value,
-                                actions = currentActions.value
+                                actions = currentActions.value,
+                                scrollEvents = scrollEvents
                             )
                         }
                     }
@@ -133,6 +137,8 @@ class AutoDriveSession(
 
         override fun onClick(x: Float, y: Float) {
             val view = composeViewRef ?: return
+            // Suppress accidental taps triggered right as a scroll gesture ends on car head units.
+            if (SystemClock.uptimeMillis() - lastScrollUptimeMs < 260L) return
             val downTime = SystemClock.uptimeMillis()
             val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
             val upEvent = MotionEvent.obtain(downTime, downTime + 35L, MotionEvent.ACTION_UP, x, y, 0)
@@ -143,26 +149,39 @@ class AutoDriveSession(
         }
 
         override fun onScroll(distanceX: Float, distanceY: Float) {
-            val view = composeViewRef ?: return
+            lastScrollUptimeMs = SystemClock.uptimeMillis()
             val state = surfaceState.value
+            val isScrollableGridTab = state.activeTabId == AutoDashboardScreen.TAB_TV ||
+                state.activeTabId == AutoDashboardScreen.TAB_RADIO ||
+                state.activeTabId == AutoDashboardScreen.TAB_APPS
+            if (isScrollableGridTab && !state.isMapFullscreen) {
+                if (kotlin.math.abs(distanceY) >= 1f) {
+                    scrollEvents.tryEmit(distanceY)
+                }
+                return
+            }
+
+            val view = composeViewRef ?: return
             val startX = (state.surfaceWidth / 2f).coerceAtLeast(1f)
             val startY = (state.surfaceHeight / 2f).coerceAtLeast(1f)
+            val dragX = if (kotlin.math.abs(distanceX) in 0.5f..28f) kotlin.math.sign(distanceX) * 32f else distanceX
+            val dragY = if (kotlin.math.abs(distanceY) in 0.5f..28f) kotlin.math.sign(distanceY) * 32f else distanceY
             val downTime = SystemClock.uptimeMillis()
             val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY, 0)
             val move = MotionEvent.obtain(
                 downTime,
                 downTime + 16L,
                 MotionEvent.ACTION_MOVE,
-                startX - distanceX,
-                startY - distanceY,
+                startX - dragX,
+                startY - dragY,
                 0
             )
             val up = MotionEvent.obtain(
                 downTime,
                 downTime + 32L,
                 MotionEvent.ACTION_UP,
-                startX - distanceX,
-                startY - distanceY,
+                startX - dragX,
+                startY - dragY,
                 0
             )
             view.dispatchTouchEvent(down)
