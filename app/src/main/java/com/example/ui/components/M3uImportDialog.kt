@@ -492,7 +492,8 @@ fun M3uImportDialog(
                 onClick = {
                     onClearStatus()
                     onDismiss()
-                }
+                },
+                modifier = Modifier.testTag("m3u_close_button")
             ) {
                 Text(if (importState is M3uImportUiState.Success) "Kapat" else stringResource(R.string.tv_cancel))
             }

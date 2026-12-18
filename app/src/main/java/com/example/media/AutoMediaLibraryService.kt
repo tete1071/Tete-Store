@@ -29,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(UnstableApi::class)
 class AutoMediaLibraryService : MediaLibraryService() {
@@ -115,25 +116,27 @@ class AutoMediaLibraryService : MediaLibraryService() {
         ): ListenableFuture<MutableList<MediaItem>> {
             val channels = loadChannelsSync()
             val stations = loadStationsSync()
-            val resolved = mediaItems.map { item ->
-                val tvMatch = channels.firstOrNull { it.id == item.mediaId }
-                val radioMatch = stations.firstOrNull { it.id == item.mediaId }
-                when {
-                    radioMatch != null -> radioMatch.toMediaItem()
-                    tvMatch != null -> tvMatch.toMediaItem()
-                    else -> {
-                        val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
-                        if (uri != null) {
-                            val builder = item.buildUpon().setUri(uri)
-                            if (uri.toString().contains("m3u8", ignoreCase = true)) {
-                                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            val resolved = mediaItems.mapNotNull { item ->
+                runCatching {
+                    val tvMatch = channels.firstOrNull { it.id == item.mediaId }
+                    val radioMatch = stations.firstOrNull { it.id == item.mediaId }
+                    when {
+                        radioMatch != null -> radioMatch.toMediaItem()
+                        tvMatch != null -> tvMatch.toMediaItem()
+                        else -> {
+                            val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
+                            if (uri != null) {
+                                val builder = item.buildUpon().setUri(uri)
+                                if (uri.toString().contains("m3u8", ignoreCase = true)) {
+                                    builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                                }
+                                builder.build()
+                            } else {
+                                item
                             }
-                            builder.build()
-                        } else {
-                            item
                         }
                     }
-                }
+                }.getOrNull()
             }.toMutableList()
             return Futures.immediateFuture(resolved)
         }
@@ -223,12 +226,22 @@ class AutoMediaLibraryService : MediaLibraryService() {
 
     private fun loadChannelsSync(): List<TvChannel> {
         val app = application as YolDostuApplication
-        return runBlocking { app.tvChannelRepository.channels.first() }
+        return runCatching {
+            runBlocking {
+                withTimeoutOrNull(2500L) { app.tvChannelRepository.channels.first() }
+                    ?: app.tvChannelRepository.builtInChannels
+            }
+        }.getOrDefault(app.tvChannelRepository.builtInChannels)
     }
 
     private fun loadStationsSync(): List<RadioStation> {
         val app = application as YolDostuApplication
-        return runBlocking { app.radioRepository.stations.first() }
+        return runCatching {
+            runBlocking {
+                withTimeoutOrNull(2500L) { app.radioRepository.stations.first() }
+                    ?: app.radioRepository.builtInStations
+            }
+        }.getOrDefault(app.radioRepository.builtInStations)
     }
 
     companion object {

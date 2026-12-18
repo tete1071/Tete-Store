@@ -584,9 +584,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.userPreferencesRepository.setLastRadioStationId(station.id)
         }
         ensureRadioController { controller ->
-            controller.setMediaItem(station.toMediaItem())
-            controller.prepare()
-            controller.play()
+            runCatching {
+                controller.setMediaItem(station.toMediaItem())
+                controller.prepare()
+                controller.play()
+            }.onFailure { err ->
+                _isRadioBuffering.value = false
+                _isRadioPlaying.value = false
+                _radioError.value = "Radyo açılamadı (${err.localizedMessage ?: "Geçersiz yayın adresi"})."
+            }
         }
     }
 
@@ -596,20 +602,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?: return
 
         ensureRadioController { controller ->
-            val currentMediaId = controller.currentMediaItem?.mediaId
-            if (controller.isPlaying) {
-                controller.pause()
-            } else if (currentMediaId == currentStation.id && controller.playbackState != Player.STATE_IDLE) {
-                controller.play()
-            } else {
-                _radioError.value = null
-                _isRadioBuffering.value = true
-                viewModelScope.launch {
-                    app.userPreferencesRepository.setLastRadioStationId(currentStation.id)
+            runCatching {
+                val currentMediaId = controller.currentMediaItem?.mediaId
+                if (controller.isPlaying) {
+                    controller.pause()
+                } else if (currentMediaId == currentStation.id && controller.playbackState != Player.STATE_IDLE) {
+                    controller.play()
+                } else {
+                    _radioError.value = null
+                    _isRadioBuffering.value = true
+                    viewModelScope.launch {
+                        app.userPreferencesRepository.setLastRadioStationId(currentStation.id)
+                    }
+                    controller.setMediaItem(currentStation.toMediaItem())
+                    controller.prepare()
+                    controller.play()
                 }
-                controller.setMediaItem(currentStation.toMediaItem())
-                controller.prepare()
-                controller.play()
+            }.onFailure { err ->
+                _isRadioBuffering.value = false
+                _isRadioPlaying.value = false
+                _radioError.value = "Radyo açılamadı (${err.localizedMessage ?: "Geçersiz yayın adresi"})."
             }
         }
     }
@@ -758,7 +770,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopForegroundLocationUpdates() {
         passiveCallback?.let {
-            fusedClient.removeLocationUpdates(it)
+            runCatching { fusedClient.removeLocationUpdates(it) }
             passiveCallback = null
         }
     }

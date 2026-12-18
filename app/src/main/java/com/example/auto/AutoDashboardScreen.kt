@@ -99,42 +99,44 @@ class AutoDashboardScreen(
 
     override fun onStart(owner: LifecycleOwner) {
         actionsState?.value = this
-        val sessionToken = SessionToken(
-            carContext,
-            ComponentName(carContext, AutoMediaLibraryService::class.java)
-        )
-        val future = MediaController.Builder(carContext, sessionToken).buildAsync()
-        controllerFuture = future
-        future.addListener({
-            runCatching {
-                val controller = future.get()
-                mediaController = controller
-                controller.addListener(mediaListener)
-                activeMediaName = controller.currentMediaItem?.mediaMetadata?.title?.toString()
-                controller.currentMediaItem?.mediaId?.let { id ->
-                    if (radioStations.any { it.id == id }) {
-                        activeRadioStationId = id
+        runCatching {
+            val sessionToken = SessionToken(
+                carContext,
+                ComponentName(carContext, AutoMediaLibraryService::class.java)
+            )
+            val future = MediaController.Builder(carContext, sessionToken).buildAsync()
+            controllerFuture = future
+            future.addListener({
+                runCatching {
+                    val controller = future.get()
+                    mediaController = controller
+                    controller.addListener(mediaListener)
+                    activeMediaName = controller.currentMediaItem?.mediaMetadata?.title?.toString()
+                    controller.currentMediaItem?.mediaId?.let { id ->
+                        if (radioStations.any { it.id == id }) {
+                            activeRadioStationId = id
+                        }
                     }
-                }
-                if (!autoResumeAttempted) {
-                    autoResumeAttempted = true
-                    lifecycleScope.launch {
-                        val prefs = app.userPreferencesRepository.preferences.first()
-                        surfaceState?.update { it.copy(headingUp = prefs.mapFollowHeading) }
-                        if (prefs.autoResumeRadio && !controller.isPlaying) {
-                            val station = radioStations.firstOrNull { it.id == prefs.lastRadioStationId }
-                                ?: radioStations.firstOrNull { it.isFavorite }
-                                ?: radioStations.firstOrNull()
-                            if (station != null) {
-                                playRadioStation(station)
+                    if (!autoResumeAttempted) {
+                        autoResumeAttempted = true
+                        lifecycleScope.launch {
+                            val prefs = app.userPreferencesRepository.preferences.first()
+                            surfaceState?.update { it.copy(headingUp = prefs.mapFollowHeading) }
+                            if (prefs.autoResumeRadio && !controller.isPlaying) {
+                                val station = radioStations.firstOrNull { it.id == prefs.lastRadioStationId }
+                                    ?: radioStations.firstOrNull { it.isFavorite }
+                                    ?: radioStations.firstOrNull()
+                                if (station != null) {
+                                    playRadioStation(station)
+                                }
                             }
                         }
                     }
+                    syncMediaStateToSurface()
+                    invalidateSafe()
                 }
-                syncMediaStateToSurface()
-                invalidateSafe()
-            }
-        }, MoreExecutors.directExecutor())
+            }, MoreExecutors.directExecutor())
+        }
 
         collectJob?.cancel()
         collectJob = lifecycleScope.launch {
@@ -732,11 +734,13 @@ class AutoDashboardScreen(
 
     private fun playAudioChannel(channel: TvChannel) {
         val controller = mediaController ?: return
-        controller.setMediaItem(channel.toMediaItem())
-        controller.prepare()
-        controller.play()
-        activeMediaName = channel.name
-        invalidateSafe()
+        runCatching {
+            controller.setMediaItem(channel.toMediaItem())
+            controller.prepare()
+            controller.play()
+            activeMediaName = channel.name
+            invalidateSafe()
+        }
     }
 
     private fun playRadioStation(station: RadioStation) {
@@ -752,9 +756,16 @@ class AutoDashboardScreen(
             CarToast.makeText(carContext, "Radyo oynatıcı hazırlanıyor...", CarToast.LENGTH_SHORT).show()
             return
         }
-        controller.setMediaItem(station.toMediaItem())
-        controller.prepare()
-        controller.play()
+        val started = runCatching {
+            controller.setMediaItem(station.toMediaItem())
+            controller.prepare()
+            controller.play()
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            CarToast.makeText(carContext, "${station.name} açılamadı", CarToast.LENGTH_SHORT).show()
+            return
+        }
         activeMediaName = station.name
         lifecycleScope.launch {
             app.userPreferencesRepository.setLastRadioStationId(station.id)

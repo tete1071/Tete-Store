@@ -132,19 +132,19 @@ fun RoutePathCanvas(
 
     val allBoundPoints = remember(points, comparisonPoints, parkedCar, currentLat, currentLon, pois, routePins) {
         buildList {
-            points.forEach { add(it.latitude to it.longitude) }
-            comparisonPoints.forEach { add(it.latitude to it.longitude) }
-            if (isEmpty() && currentLat != null && currentLon != null) {
+            points.forEach { if (it.latitude.isFinite() && it.longitude.isFinite()) add(it.latitude to it.longitude) }
+            comparisonPoints.forEach { if (it.latitude.isFinite() && it.longitude.isFinite()) add(it.latitude to it.longitude) }
+            if (isEmpty() && currentLat != null && currentLon != null && currentLat.isFinite() && currentLon.isFinite()) {
                 add(currentLat to currentLon)
             }
-            if (isEmpty() && parkedCar != null) {
+            if (isEmpty() && parkedCar != null && parkedCar.latitude.isFinite() && parkedCar.longitude.isFinite()) {
                 add(parkedCar.latitude to parkedCar.longitude)
             }
             if (isEmpty() && pois.isNotEmpty()) {
-                pois.take(8).forEach { add(it.latitude to it.longitude) }
+                pois.take(8).forEach { if (it.latitude.isFinite() && it.longitude.isFinite()) add(it.latitude to it.longitude) }
             }
             if (isEmpty() && routePins.isNotEmpty()) {
-                routePins.forEach { add(it.latitude to it.longitude) }
+                routePins.forEach { if (it.latitude.isFinite() && it.longitude.isFinite()) add(it.latitude to it.longitude) }
             }
         }
     }
@@ -254,6 +254,7 @@ fun RoutePathCanvas(
 
                     visibleTiles.forEach { tile ->
                         val bmp = loadedTiles[tile] ?: return@forEach
+                        if (bmp.isRecycled) return@forEach
                         val tileWorldX = tile.x * tileSizeOnScreen.toDouble()
                         val tileWorldY = tile.y * tileSizeOnScreen.toDouble()
                         val left = (size.width / 2f + (tileWorldX - centerWorldX) + camera.panPx.x).toFloat()

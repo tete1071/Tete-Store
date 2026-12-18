@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 private val Context.radioDataStore by preferencesDataStore(name = "world_radio_prefs")
 
@@ -384,6 +385,7 @@ class RadioRepository(private val context: Context) {
         val favIds = prefs[favoriteRadiosKey].orEmpty()
         val customList = parseCustomStations(rawJson)
         (builtInStations + customList)
+            .distinctBy { it.id }
             .map { it.copy(isFavorite = it.id in favIds) }
             .sortedByDescending { it.isFavorite }
     }
@@ -410,7 +412,7 @@ class RadioRepository(private val context: Context) {
             val current = parseCustomStations(prefs[customRadiosKey].orEmpty()).toMutableList()
             current.add(
                 RadioStation(
-                    id = "radio_custom_${System.currentTimeMillis()}",
+                    id = "radio_custom_${UUID.randomUUID()}",
                     name = trimmedName,
                     category = category.trim().ifBlank { CAT_CUSTOM },
                     country = country.trim().ifBlank { "Özel" },
@@ -427,7 +429,6 @@ class RadioRepository(private val context: Context) {
         if (entries.isEmpty()) return M3uBatchResult(addedCount = 0, skippedDuplicates = 0)
         var added = 0
         var skipped = 0
-        val now = System.currentTimeMillis()
 
         context.radioDataStore.edit { prefs ->
             val current = parseCustomStations(prefs[customRadiosKey].orEmpty()).toMutableList()
@@ -435,18 +436,18 @@ class RadioRepository(private val context: Context) {
                 .map { it.streamUrl.trim().lowercase() }
                 .toMutableSet()
 
-            entries.forEachIndexed { index, entry ->
+            entries.forEach { entry ->
                 val trimmedUrl = entry.url.trim()
                 val trimmedName = entry.name.trim()
                 val key = trimmedUrl.lowercase()
-                if (trimmedUrl.isEmpty() || trimmedName.isEmpty()) return@forEachIndexed
+                if (trimmedUrl.isEmpty() || trimmedName.isEmpty()) return@forEach
                 if (!existingUrls.add(key)) {
                     skipped++
-                    return@forEachIndexed
+                    return@forEach
                 }
                 current.add(
                     RadioStation(
-                        id = "m3u_radio_${now}_$index",
+                        id = "m3u_radio_${UUID.randomUUID()}",
                         name = trimmedName,
                         category = entry.group.trim().ifBlank { CAT_CUSTOM },
                         country = entry.country.trim().ifBlank { "M3U Liste" },
@@ -508,7 +509,7 @@ class RadioRepository(private val context: Context) {
                         )
                     )
                 }
-            }
+            }.distinctBy { it.id }
         }.getOrDefault(emptyList())
     }
 

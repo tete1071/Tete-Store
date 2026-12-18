@@ -142,7 +142,9 @@ fun LiveTvScreen(
     var showFullscreenHud by remember { mutableStateOf(true) }
     val customChannelsCount = remember(channels) { channels.count { it.isCustom } }
 
-    val categories = remember(channels) { listOf("Tümü", "Favoriler") + channels.map { it.category }.distinct() }
+    val categories = remember(channels) {
+        (listOf("Tümü", "Favoriler") + channels.map { it.category }).distinct()
+    }
     val filteredChannels = remember(channels, selectedCategory) {
         when (selectedCategory) {
             "Tümü" -> channels
@@ -154,81 +156,106 @@ fun LiveTvScreen(
     val drivingBlocked = false
 
     val exoPlayer = remember {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) YolDostu/1.0")
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .setAudioAttributes(audioAttributes, true)
-            .build()
+        runCatching {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(15_000)
+                .setUserAgent("Mozilla/5.0 (Linux; Android 14) YolDostu/1.0")
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build()
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setAudioAttributes(audioAttributes, true)
+                .build()
+        }.getOrNull()
     }
 
     val audioEnhancer = remember { MediaAudioEnhancer() }
 
     DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                audioEnhancer.apply(audioSessionId, equalizerPreset)
+        val player = exoPlayer
+        if (player == null) {
+            isBuffering = false
+            playbackError = "Video oynatıcı başlatılamadı."
+            onDispose {
+                audioEnhancer.release()
+                runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    audioEnhancer.apply(audioSessionId, equalizerPreset)
+                }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY) {
-                    playbackError = null
-                    audioEnhancer.apply(exoPlayer.audioSessionId, equalizerPreset)
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    isBuffering = playbackState == Player.STATE_BUFFERING
+                    if (playbackState == Player.STATE_READY) {
+                        playbackError = null
+                        audioEnhancer.apply(player.audioSessionId, equalizerPreset)
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    isBuffering = false
+                    playbackError = "Yayın akışı açılamadı (${error.errorCodeName}). İnternet bağlantısını kontrol edin veya başka bir kanal seçin."
                 }
             }
-
-            override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
-                playbackError = "Yayın akışı açılamadı (${error.errorCodeName}). İnternet bağlantısını kontrol edin veya başka bir kanal seçin."
+            player.addListener(listener)
+            onDispose {
+                audioEnhancer.release()
+                runCatching {
+                    player.removeListener(listener)
+                    player.release()
+                }
+                runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             }
         }
-        exoPlayer.addListener(listener)
-        onDispose {
-            audioEnhancer.release()
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    LaunchedEffect(equalizerPreset, exoPlayer) {
+        val sessionId = exoPlayer?.audioSessionId ?: 0
+        if (sessionId > 0) {
+            audioEnhancer.apply(sessionId, equalizerPreset)
         }
     }
 
-    LaunchedEffect(equalizerPreset) {
-        audioEnhancer.apply(exoPlayer.audioSessionId, equalizerPreset)
-    }
-
-    LaunchedEffect(sleepTimerRemainingSec) {
+    LaunchedEffect(sleepTimerRemainingSec, exoPlayer) {
         if (sleepTimerRemainingSec == 0) {
-            exoPlayer.pause()
+            runCatching { exoPlayer?.pause() }
         }
     }
 
-    LaunchedEffect(activeChannel?.id, activeChannel?.streamUrl) {
+    LaunchedEffect(activeChannel?.id, activeChannel?.streamUrl, exoPlayer) {
         val channel = activeChannel ?: return@LaunchedEffect
+        val player = exoPlayer ?: return@LaunchedEffect
         playbackError = null
         isBuffering = true
-        val itemBuilder = MediaItem.Builder()
-            .setMediaId(channel.id)
-            .setUri(channel.streamUrl)
-        if (channel.streamUrl.contains("m3u8", ignoreCase = true)) {
-            itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        runCatching {
+            val itemBuilder = MediaItem.Builder()
+                .setMediaId(channel.id)
+                .setUri(channel.streamUrl)
+            if (channel.streamUrl.contains("m3u8", ignoreCase = true)) {
+                itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            }
+            player.setMediaItem(itemBuilder.build())
+            player.prepare()
+            player.playWhenReady = true
+        }.onFailure { err ->
+            isBuffering = false
+            playbackError = "Yayın adresi açılamadı (${err.localizedMessage ?: "Hata"})."
         }
-        exoPlayer.setMediaItem(itemBuilder.build())
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     LaunchedEffect(isFullscreen) {
-        activity?.requestedOrientation = if (isFullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        runCatching {
+            activity?.requestedOrientation = if (isFullscreen) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
         if (isFullscreen) {
             showFullscreenHud = true
@@ -281,8 +308,13 @@ fun LiveTvScreen(
                         onClick = {
                             playbackError = null
                             isBuffering = true
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = true
+                            runCatching {
+                                exoPlayer?.prepare()
+                                exoPlayer?.playWhenReady = true
+                            }.onFailure { err ->
+                                isBuffering = false
+                                playbackError = err.localizedMessage ?: "Yayın açılamadı."
+                            }
                         }
                     ) {
                         Text(stringResource(R.string.tv_retry))
@@ -574,8 +606,13 @@ fun LiveTvScreen(
                                     onClick = {
                                         playbackError = null
                                         isBuffering = true
-                                        exoPlayer.prepare()
-                                        exoPlayer.playWhenReady = true
+                                        runCatching {
+                                            exoPlayer?.prepare()
+                                            exoPlayer?.playWhenReady = true
+                                        }.onFailure { err ->
+                                            isBuffering = false
+                                            playbackError = err.localizedMessage ?: "Yayın açılamadı."
+                                        }
                                     },
                                     modifier = Modifier.testTag("tv_retry_button")
                                 ) {
@@ -669,6 +706,7 @@ fun LiveTvScreen(
 
             // Channel List
             LazyColumn(
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

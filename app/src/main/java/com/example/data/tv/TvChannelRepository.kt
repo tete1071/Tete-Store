@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 private val Context.tvDataStore by preferencesDataStore(name = "tv_channels_prefs")
 
@@ -160,6 +161,7 @@ class TvChannelRepository(private val context: Context) {
         val favIds = prefs[favoriteChannelsKey].orEmpty()
         val customList = parseCustomChannels(rawJson)
         (builtInChannels + customList)
+            .distinctBy { it.id }
             .map { it.copy(isFavorite = it.id in favIds) }
             .sortedByDescending { it.isFavorite }
     }
@@ -181,7 +183,7 @@ class TvChannelRepository(private val context: Context) {
             val current = parseCustomChannels(prefs[customChannelsKey].orEmpty()).toMutableList()
             current.add(
                 TvChannel(
-                    id = "custom_${System.currentTimeMillis()}",
+                    id = "custom_${UUID.randomUUID()}",
                     name = trimmedName,
                     category = category.ifBlank { "Özel Yayın" },
                     streamUrl = trimmedUrl,
@@ -196,7 +198,6 @@ class TvChannelRepository(private val context: Context) {
         if (entries.isEmpty()) return M3uBatchResult(addedCount = 0, skippedDuplicates = 0)
         var added = 0
         var skipped = 0
-        val now = System.currentTimeMillis()
 
         context.tvDataStore.edit { prefs ->
             val current = parseCustomChannels(prefs[customChannelsKey].orEmpty()).toMutableList()
@@ -204,18 +205,18 @@ class TvChannelRepository(private val context: Context) {
                 .map { it.streamUrl.trim().lowercase() }
                 .toMutableSet()
 
-            entries.forEachIndexed { index, entry ->
+            entries.forEach { entry ->
                 val trimmedUrl = entry.url.trim()
                 val trimmedName = entry.name.trim()
                 val key = trimmedUrl.lowercase()
-                if (trimmedUrl.isEmpty() || trimmedName.isEmpty()) return@forEachIndexed
+                if (trimmedUrl.isEmpty() || trimmedName.isEmpty()) return@forEach
                 if (!existingUrls.add(key)) {
                     skipped++
-                    return@forEachIndexed
+                    return@forEach
                 }
                 current.add(
                     TvChannel(
-                        id = "m3u_tv_${now}_$index",
+                        id = "m3u_tv_${UUID.randomUUID()}",
                         name = trimmedName,
                         category = entry.group.trim().ifBlank { "M3U Liste" },
                         streamUrl = trimmedUrl,
@@ -273,7 +274,7 @@ class TvChannelRepository(private val context: Context) {
                         )
                     )
                 }
-            }
+            }.distinctBy { it.id }
         }.getOrDefault(emptyList())
     }
 

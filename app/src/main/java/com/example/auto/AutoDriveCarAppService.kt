@@ -76,48 +76,50 @@ class AutoDriveSession(
 
             releasePresentation()
 
-            val displayManager = carContext.getSystemService(DisplayManager::class.java)
-            val vd = displayManager.createVirtualDisplay(
-                "YolDostuAutoDisplay",
-                surfaceContainer.width,
-                surfaceContainer.height,
-                surfaceContainer.dpi.coerceAtLeast(160),
-                surface,
-                0
-            )
-            virtualDisplay = vd
-
-            surfaceState.update {
-                it.copy(
-                    surfaceWidth = surfaceContainer.width,
-                    surfaceHeight = surfaceContainer.height
+            runCatching {
+                val displayManager = carContext.getSystemService(DisplayManager::class.java) ?: return@runCatching
+                val vd = displayManager.createVirtualDisplay(
+                    "YolDostuAutoDisplay",
+                    surfaceContainer.width,
+                    surfaceContainer.height,
+                    surfaceContainer.dpi.coerceAtLeast(160),
+                    surface,
+                    0
                 )
-            }
+                virtualDisplay = vd
 
-            val pres = Presentation(carContext, vd.display)
-            val displayContext = carContext.createDisplayContext(vd.display)
-            val composeView = ComposeView(displayContext).apply {
-                setViewTreeLifecycleOwner(this@AutoDriveSession)
-                setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
-                setContent {
-                    val currentSurfaceState = surfaceState.collectAsStateWithLifecycle()
-                    val currentActions = actionsState.collectAsStateWithLifecycle()
-                    val prefs = app.userPreferencesRepository.preferences.collectAsStateWithLifecycle(
-                        initialValue = com.example.data.local.UserPreferences()
+                surfaceState.update {
+                    it.copy(
+                        surfaceWidth = surfaceContainer.width,
+                        surfaceHeight = surfaceContainer.height
                     )
-                    YolDostuTheme(darkTheme = true, themePreset = prefs.value.themePreset) {
-                        AutoSurfaceCockpit(
-                            app = app,
-                            surfaceState = currentSurfaceState.value,
-                            actions = currentActions.value
+                }
+
+                val pres = Presentation(carContext, vd.display)
+                val displayContext = carContext.createDisplayContext(vd.display)
+                val composeView = ComposeView(displayContext).apply {
+                    setViewTreeLifecycleOwner(this@AutoDriveSession)
+                    setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
+                    setContent {
+                        val currentSurfaceState = surfaceState.collectAsStateWithLifecycle()
+                        val currentActions = actionsState.collectAsStateWithLifecycle()
+                        val prefs = app.userPreferencesRepository.preferences.collectAsStateWithLifecycle(
+                            initialValue = com.example.data.local.UserPreferences()
                         )
+                        YolDostuTheme(darkTheme = true, themePreset = prefs.value.themePreset) {
+                            AutoSurfaceCockpit(
+                                app = app,
+                                surfaceState = currentSurfaceState.value,
+                                actions = currentActions.value
+                            )
+                        }
                     }
                 }
+                composeViewRef = composeView
+                pres.setContentView(composeView)
+                pres.show()
+                presentation = pres
             }
-            composeViewRef = composeView
-            pres.setContentView(composeView)
-            pres.show()
-            presentation = pres
         }
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
@@ -185,10 +187,12 @@ class AutoDriveSession(
     }
 
     override fun onStart(owner: LifecycleOwner) {
-        CarConnection(carContext).type.observe(this) { connectionType ->
-            app.telemetryHolder.updateAutoConnection(
-                connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
-            )
+        runCatching {
+            CarConnection(carContext).type.observe(this) { connectionType ->
+                app.telemetryHolder.updateAutoConnection(
+                    connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
+                )
+            }
         }
         app.telemetryHolder.updateAutoConnection(true)
         app.telemetryHolder.ensureAutoTripStarted()

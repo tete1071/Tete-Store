@@ -80,7 +80,7 @@ class YolDostuApplication : Application() {
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
+            val manager = getSystemService(NotificationManager::class.java) ?: return
             val tripChannel = NotificationChannel(
                 CHANNEL_TRIP_TRACKING,
                 getString(R.string.notif_channel_trip_name),

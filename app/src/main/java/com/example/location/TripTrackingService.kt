@@ -39,7 +39,7 @@ class TripTrackingService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopLocationUpdates()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -56,24 +56,32 @@ class TripTrackingService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForegroundInternal()
+                if (!startForegroundInternal()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 startLocationUpdates()
             }
         }
         return START_STICKY
     }
 
-    private fun startForegroundInternal() {
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startForegroundInternal(): Boolean {
+        return try {
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -89,7 +97,7 @@ class TripTrackingService : Service() {
         )
 
         return NotificationCompat.Builder(this, YolDostuApplication.CHANNEL_TRIP_TRACKING)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_car_speed)
             .setContentTitle(getString(R.string.notif_trip_title))
             .setContentText(getString(R.string.notif_trip_text))
             .setOngoing(true)
@@ -129,14 +137,14 @@ class TripTrackingService : Service() {
         locationCallback = callback
         try {
             fusedClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
-        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
             stopSelf()
         }
     }
 
     private fun stopLocationUpdates() {
         locationCallback?.let {
-            fusedClient.removeLocationUpdates(it)
+            runCatching { fusedClient.removeLocationUpdates(it) }
             locationCallback = null
         }
     }

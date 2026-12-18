@@ -11,6 +11,7 @@ import com.example.data.local.TripEntity
 import com.example.data.local.TripRepository
 import com.example.data.local.UserPreferences
 import com.example.data.local.UserPreferencesRepository
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +35,9 @@ class TelemetryStateHolder(
     private val userPreferencesRepository: UserPreferencesRepository? = null,
     private val voiceAlertManager: VoiceAlertManager? = null
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
 
     private val _state = MutableStateFlow(TelemetryState())
     val state: StateFlow<TelemetryState> = _state.asStateFlow()
@@ -90,7 +93,7 @@ class TelemetryStateHolder(
         val serviceStarted = try {
             ContextCompat.startForegroundService(context, intent)
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
         if (!serviceStarted) return

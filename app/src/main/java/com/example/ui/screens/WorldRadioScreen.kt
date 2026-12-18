@@ -132,7 +132,7 @@ fun WorldRadioScreen(
 
     val categories by remember(stations, allLabel) {
         derivedStateOf {
-            listOf(allLabel, favLabel) + stations.map { it.category }.distinct()
+            (listOf(allLabel, favLabel) + stations.map { it.category }).distinct()
         }
     }
 

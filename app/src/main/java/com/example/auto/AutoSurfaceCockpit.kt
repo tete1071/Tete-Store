@@ -737,7 +737,7 @@ private fun AutoSurfaceRadioPlayer(
 ) {
     val accents = LocalCockpitAccents.current
     var selectedCategory by remember { mutableStateOf("Tümü") }
-    val categories = remember(stations) { listOf("Tümü", "Favoriler") + stations.map { it.category }.distinct() }
+    val categories = remember(stations) { (listOf("Tümü", "Favoriler") + stations.map { it.category }).distinct() }
     val filteredStations = remember(stations, selectedCategory) {
         when (selectedCategory) {
             "Tümü" -> stations
@@ -1013,7 +1013,7 @@ private fun AutoSurfaceTvChannelGrid(
 ) {
     val accents = LocalCockpitAccents.current
     var selectedCategory by remember { mutableStateOf("Tümü") }
-    val categories = remember(channels) { listOf("Tümü", "Favoriler") + channels.map { it.category }.distinct() }
+    val categories = remember(channels) { (listOf("Tümü", "Favoriler") + channels.map { it.category }).distinct() }
     val filteredChannels = remember(channels, selectedCategory) {
         when (selectedCategory) {
             "Tümü" -> channels
@@ -1415,55 +1415,72 @@ private fun AutoSurfaceTvPlayer(
     var showOverlay by remember { mutableStateOf(true) }
 
     val exoPlayer = remember {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) YolDostu/1.0")
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .setAudioAttributes(audioAttributes, true)
-            .build()
+        runCatching {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(15_000)
+                .setUserAgent("Mozilla/5.0 (Linux; Android 14) YolDostu/1.0")
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build()
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setAudioAttributes(audioAttributes, true)
+                .build()
+        }.getOrNull()
     }
 
     DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY) {
-                    playbackError = null
+        val player = exoPlayer
+        if (player == null) {
+            isBuffering = false
+            playbackError = "Video oynatıcı başlatılamadı"
+            onDispose { }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    isBuffering = playbackState == Player.STATE_BUFFERING
+                    if (playbackState == Player.STATE_READY) {
+                        playbackError = null
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    isBuffering = false
+                    playbackError = "Yayın yüklenemedi (${error.errorCodeName})"
                 }
             }
-
-            override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
-                playbackError = "Yayın yüklenemedi (${error.errorCodeName})"
+            player.addListener(listener)
+            onDispose {
+                runCatching {
+                    player.removeListener(listener)
+                    player.release()
+                }
             }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
         }
     }
 
-    LaunchedEffect(channel.id, channel.streamUrl) {
+    LaunchedEffect(channel.id, channel.streamUrl, exoPlayer) {
+        val player = exoPlayer ?: return@LaunchedEffect
         playbackError = null
         isBuffering = true
         showOverlay = true
-        val builder = MediaItem.Builder()
-            .setMediaId(channel.id)
-            .setUri(channel.streamUrl)
-        if (channel.streamUrl.contains("m3u8", ignoreCase = true)) {
-            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        runCatching {
+            val builder = MediaItem.Builder()
+                .setMediaId(channel.id)
+                .setUri(channel.streamUrl)
+            if (channel.streamUrl.contains("m3u8", ignoreCase = true)) {
+                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            }
+            player.setMediaItem(builder.build())
+            player.prepare()
+            player.playWhenReady = true
+        }.onFailure { err ->
+            isBuffering = false
+            playbackError = "Yayın yüklenemedi (${err.localizedMessage ?: "Hata"})"
         }
-        exoPlayer.setMediaItem(builder.build())
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     LaunchedEffect(showOverlay, channel.id) {
@@ -1524,8 +1541,13 @@ private fun AutoSurfaceTvPlayer(
                         onClick = {
                             playbackError = null
                             isBuffering = true
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = true
+                            runCatching {
+                                exoPlayer?.prepare()
+                                exoPlayer?.playWhenReady = true
+                            }.onFailure { err ->
+                                isBuffering = false
+                                playbackError = "Yayın yüklenemedi (${err.localizedMessage ?: "Hata"})"
+                            }
                         }
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null)

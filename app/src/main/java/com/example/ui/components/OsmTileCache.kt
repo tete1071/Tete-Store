@@ -12,12 +12,13 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object OsmTileCache {
     private val memoryCache = object : LruCache<String, Bitmap>(128) {}
     private val inFlightMutex = Mutex()
-    private val failedKeys = mutableSetOf<String>()
+    private val failedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile
     private var legacyPurged = false
 
@@ -29,7 +30,7 @@ object OsmTileCache {
     fun getCachedBitmap(style: MapTileStyle, z: Int, x: Int, y: Int): Bitmap? {
         if (style == MapTileStyle.RADAR) return null
         val key = "osm_v2/$z/$x/$y"
-        return memoryCache.get(key)
+        return memoryCache.get(key)?.takeUnless { it.isRecycled }
     }
 
     suspend fun loadTile(
@@ -45,7 +46,7 @@ object OsmTileCache {
         val wrappedX = ((x % maxTile) + maxTile) % maxTile
         val key = "osm_v2/$z/$wrappedX/$y"
 
-        memoryCache.get(key)?.let { return it }
+        memoryCache.get(key)?.takeUnless { it.isRecycled }?.let { return it }
         if (key in failedKeys) return null
 
         return withContext(Dispatchers.IO) {
