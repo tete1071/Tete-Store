@@ -24,18 +24,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -66,6 +71,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import com.example.BuildConfig
 import com.example.R
 import com.example.auto.AutoBrandBadgeEmblem
 import com.example.auto.AutoTurkishPlateBadge
@@ -77,6 +84,8 @@ import com.example.data.local.MaintenanceReminderEntity
 import com.example.data.local.UserPreferences
 import com.example.location.TelemetryState
 import com.example.ui.theme.LocalCockpitAccents
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateUiState
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -104,6 +113,10 @@ fun GarageAndFuelScreen(
     onSelectCarBrandBadge: (CarBrandBadge) -> Unit = {},
     onSaveCarIdentity: (model: String, plate: String) -> Unit = { _, _ -> },
     onToggleCinemaNightMode: (Boolean) -> Unit = {},
+    onToggleAmbientEdgeGlow: (Boolean) -> Unit = {},
+    updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
+    onCheckForUpdate: (String) -> Unit = {},
+    onSaveUpdateRepo: (String) -> Unit = {},
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
     onBack: () -> Unit
@@ -555,6 +568,31 @@ fun GarageAndFuelScreen(
                                                 onCheckedChange = onToggleCinemaNightMode
                                             )
                                         }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = accents.cyan
+                                                )
+                                                Column {
+                                                    Text("Ambiyans Kenar LED Işığı", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                                    Text("Android Auto'da hıza ve G-Force'a duyarlı kenar şeridi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            Switch(
+                                                checked = userPreferences.ambientEdgeGlowEnabled,
+                                                onCheckedChange = onToggleAmbientEdgeGlow
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -583,6 +621,197 @@ fun GarageAndFuelScreen(
                                                     onClick = { onSelectBreakMinutes(mins) },
                                                     label = { Text("$mins dk") }
                                                 )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                var repoDraft by remember(userPreferences.githubUpdateRepo) {
+                                    mutableStateOf(userPreferences.githubUpdateRepo)
+                                }
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SystemUpdate,
+                                                    contentDescription = null,
+                                                    tint = accents.cyan
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = "Uygulama Güncelleme",
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "Mevcut sürüm: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = accents.cyan
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                color = accents.emerald.copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Shield,
+                                                        contentDescription = null,
+                                                        tint = accents.emerald,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Güvenli",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = accents.emerald,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Güncelleme mevcut uygulamanın üzerine kurulur; ayarlarınız, favori kanallarınız, M3U listeleriniz ve araç bilginiz korunur.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        OutlinedTextField(
+                                            value = repoDraft,
+                                            onValueChange = { repoDraft = it },
+                                            label = { Text("GitHub Deposu (ör. kullanici/YolDostu)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("github_update_repo_input")
+                                        )
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onSaveUpdateRepo(repoDraft) }
+                                            ) {
+                                                Text("Kaydet")
+                                            }
+                                            Button(
+                                                onClick = { onCheckForUpdate(repoDraft) },
+                                                enabled = updateUiState !is AppUpdateUiState.Checking,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("check_app_update_button")
+                                            ) {
+                                                if (updateUiState is AppUpdateUiState.Checking) {
+                                                    CircularProgressIndicator(
+                                                        strokeWidth = 2.dp,
+                                                        modifier = Modifier.size(18.dp),
+                                                        color = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                                                }
+                                                Spacer(modifier = Modifier.padding(horizontal = 3.dp))
+                                                Text("Güncelleme Kontrol Et", maxLines = 1)
+                                            }
+                                        }
+
+                                        when (updateUiState) {
+                                            AppUpdateUiState.Idle -> Unit
+                                            AppUpdateUiState.Checking -> {
+                                                Text(
+                                                    text = "GitHub Releases kontrol ediliyor...",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            is AppUpdateUiState.UpToDate -> {
+                                                Surface(
+                                                    color = accents.emerald.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = "Güncelsiniz! v${updateUiState.currentVersion} en son sürüm.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = accents.emerald,
+                                                        fontWeight = FontWeight.Medium,
+                                                        modifier = Modifier.padding(10.dp)
+                                                    )
+                                                }
+                                            }
+                                            is AppUpdateUiState.UpdateAvailable -> {
+                                                val info = updateUiState.info
+                                                Surface(
+                                                    color = accents.cyan.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Yeni Sürüm Hazır: v${info.latestVersion}",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = accents.cyan
+                                                        )
+                                                        if (info.notes.isNotBlank()) {
+                                                            Text(
+                                                                text = info.notes,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                        }
+                                                        Button(
+                                                            onClick = {
+                                                                AppUpdateChecker.openDownloadInBrowser(context, info.downloadUrl)
+                                                            },
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .testTag("download_update_button")
+                                                        ) {
+                                                            Icon(Icons.Rounded.Download, contentDescription = null)
+                                                            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                                                            Text(
+                                                                if (info.isApkAsset) "İndir & Güncelle (Tarayıcı)" else "Sürüm Sayfasını Aç"
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            is AppUpdateUiState.Error -> {
+                                                Surface(
+                                                    color = accents.coral.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = updateUiState.message,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = accents.coral,
+                                                        modifier = Modifier.padding(10.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }

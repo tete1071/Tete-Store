@@ -187,6 +187,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
     val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
     val m3uImportState by viewModel.m3uImportState.collectAsStateWithLifecycle()
+    val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val overdueCount = remember(reminders, userPreferences.odometerKm) {
@@ -424,6 +425,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                                 viewModel.setLicensePlate(plate)
                             },
                             onToggleCinemaNightMode = { viewModel.setCinemaNightMode(it) },
+                            onToggleAmbientEdgeGlow = { viewModel.setAmbientEdgeGlowEnabled(it) },
+                            updateUiState = updateUiState,
+                            onCheckForUpdate = { viewModel.checkForAppUpdate(it) },
+                            onSaveUpdateRepo = { viewModel.setGithubUpdateRepo(it) },
                             onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
                             onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
                             onBack = { navController.popBackStack() }

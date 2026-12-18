@@ -123,7 +123,9 @@ data class UserPreferences(
     val carModelLabel: String = "2011 Mazda 3 Sedan • Beyaz",
     val licensePlate: String = "06 DZH 788",
     val cinemaNightMode: Boolean = false,
-    val bestZeroToHundredSec: Float? = null
+    val bestZeroToHundredSec: Float? = null,
+    val ambientEdgeGlowEnabled: Boolean = true,
+    val githubUpdateRepo: String = ""
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -157,6 +159,8 @@ class UserPreferencesRepository(private val context: Context) {
         val licensePlate = stringPreferencesKey("car_license_plate")
         val cinemaNight = booleanPreferencesKey("cinema_night_mode")
         val bestZeroHundred = doublePreferencesKey("best_zero_to_hundred_sec")
+        val ambientEdgeGlow = booleanPreferencesKey("ambient_edge_glow_enabled")
+        val githubRepo = stringPreferencesKey("github_update_repo")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -227,7 +231,9 @@ class UserPreferencesRepository(private val context: Context) {
             carModelLabel = prefs[Keys.carModel] ?: "2011 Mazda 3 Sedan • Beyaz",
             licensePlate = prefs[Keys.licensePlate] ?: "06 DZH 788",
             cinemaNightMode = prefs[Keys.cinemaNight] ?: false,
-            bestZeroToHundredSec = prefs[Keys.bestZeroHundred]?.toFloat()
+            bestZeroToHundredSec = prefs[Keys.bestZeroHundred]?.toFloat(),
+            ambientEdgeGlowEnabled = prefs[Keys.ambientEdgeGlow] ?: true,
+            githubUpdateRepo = prefs[Keys.githubRepo].orEmpty()
         )
     }
 
@@ -314,6 +320,24 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setCinemaNightMode(enabled: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.cinemaNight] = enabled
+        }
+    }
+
+    suspend fun setAmbientEdgeGlowEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.ambientEdgeGlow] = enabled
+        }
+    }
+
+    suspend fun setGithubUpdateRepo(repo: String) {
+        val cleaned = repo.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removeSuffix("/")
+            .removeSuffix(".git")
+            .take(80)
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.githubRepo] = cleaned
         }
     }
 

@@ -603,6 +603,19 @@ class AutoDashboardScreen(
         }
     }
 
+    override fun onToggleAmbientEdgeGlow() {
+        lifecycleScope.launch {
+            val current = app.userPreferencesRepository.preferences.first().ambientEdgeGlowEnabled
+            val next = !current
+            app.userPreferencesRepository.setAmbientEdgeGlowEnabled(next)
+            CarToast.makeText(
+                carContext,
+                if (next) "Ambiyans Kenar LED açıldı" else "Ambiyans Kenar LED kapatıldı",
+                CarToast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     override fun onToggleStyleDialog(show: Boolean) {
         surfaceState?.update { it.copy(showStyleDialog = show) }
     }

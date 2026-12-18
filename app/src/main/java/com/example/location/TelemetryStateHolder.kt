@@ -42,6 +42,9 @@ class TelemetryStateHolder(
     private val _state = MutableStateFlow(TelemetryState())
     val state: StateFlow<TelemetryState> = _state.asStateFlow()
 
+    private val _speedHistory = MutableStateFlow<List<Float>>(emptyList())
+    val speedHistory: StateFlow<List<Float>> = _speedHistory.asStateFlow()
+
     @Volatile
     private var latestPrefs: UserPreferences = UserPreferences()
 
@@ -444,6 +447,7 @@ class TelemetryStateHolder(
             }
         }
         launchTimer.onSpeedSample(effectiveSpeed)
+        recordSpeedSample(effectiveSpeed)
     }
 
     fun updateCarHardwareSpeed(speedKmh: Float?) {
@@ -461,6 +465,14 @@ class TelemetryStateHolder(
         }
         if (speedKmh != null) {
             launchTimer.onSpeedSample(speedKmh)
+            recordSpeedSample(speedKmh)
+        }
+    }
+
+    private fun recordSpeedSample(speedKmh: Float) {
+        val clamped = speedKmh.coerceIn(0f, 320f)
+        _speedHistory.update { existing ->
+            (existing + clamped).takeLast(MAX_SPEED_HISTORY_POINTS)
         }
     }
 
@@ -599,6 +611,8 @@ class TelemetryStateHolder(
     }
 
     companion object {
+        private const val MAX_SPEED_HISTORY_POINTS = 60
+
         fun computeSlopePercent(altDeltaMeters: Double, segmentDistanceMeters: Double): Float? {
             if (segmentDistanceMeters < 15.0) return null
             return ((altDeltaMeters / segmentDistanceMeters) * 100.0).toFloat().coerceIn(-35f, 35f)

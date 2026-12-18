@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -78,6 +79,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
@@ -590,11 +593,257 @@ fun AutoEqualizerBar(
 }
 
 @Composable
+fun AutoAmbientEdgeGlow(
+    speedKmh: Float,
+    speedLimitKmh: Int,
+    currentG: Float,
+    cinemaNightMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val isOverLimit = speedLimitKmh > 0 && speedKmh > speedLimitKmh
+    val isHighG = currentG >= 0.45f
+    val isFast = speedKmh >= 100f
+
+    val glowColor = when {
+        isOverLimit -> accents.coral
+        isHighG -> accents.amber
+        isFast -> accents.emerald
+        else -> accents.cyan
+    }
+
+    val pulseDurationMs = when {
+        isOverLimit -> 650
+        isHighG -> 850
+        isFast -> 1600
+        else -> 2800
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "ambientEdgeGlow")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = pulseDurationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ambientPulse"
+    )
+
+    val intensityScale = when {
+        cinemaNightMode -> 0.42f
+        isOverLimit -> 0.92f
+        isHighG -> 0.85f
+        isFast -> 0.72f
+        else -> 0.56f
+    }
+    val edgeAlpha = (pulse * intensityScale).coerceIn(0.18f, 0.92f)
+    val glowThicknessDp = if (isOverLimit || isHighG) 32.dp else 22.dp
+    val coreStrokeDp = if (isOverLimit || isHighG) 3.dp else 2.dp
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val t = glowThicknessDp.toPx()
+        val w = size.width
+        val h = size.height
+
+        // Top edge glow
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(glowColor.copy(alpha = edgeAlpha * 0.6f), Color.Transparent),
+                startY = 0f,
+                endY = t
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, t)
+        )
+        // Bottom edge glow
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, glowColor.copy(alpha = edgeAlpha * 0.6f)),
+                startY = h - t,
+                endY = h
+            ),
+            topLeft = Offset(0f, h - t),
+            size = Size(w, t)
+        )
+        // Left edge glow
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(glowColor.copy(alpha = edgeAlpha * 0.62f), Color.Transparent),
+                startX = 0f,
+                endX = t
+            ),
+            topLeft = Offset.Zero,
+            size = Size(t, h)
+        )
+        // Right edge glow
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, glowColor.copy(alpha = edgeAlpha * 0.62f)),
+                startX = w - t,
+                endX = w
+            ),
+            topLeft = Offset(w - t, 0f),
+            size = Size(t, h)
+        )
+
+        // Crisp inner LED hairline
+        val halfStroke = coreStrokeDp.toPx() / 2f
+        drawRect(
+            color = glowColor.copy(alpha = (edgeAlpha * 0.9f).coerceAtMost(0.95f)),
+            topLeft = Offset(halfStroke, halfStroke),
+            size = Size(w - coreStrokeDp.toPx(), h - coreStrokeDp.toPx()),
+            style = Stroke(width = coreStrokeDp.toPx())
+        )
+    }
+}
+
+@Composable
+fun AutoSportSpeedGraphCard(
+    speedHistory: List<Float>,
+    currentSpeedKmh: Float,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val peakSpeed = remember(speedHistory, currentSpeedKmh) {
+        maxOf(currentSpeedKmh, speedHistory.maxOrNull() ?: 0f)
+    }
+    val chartMax = remember(peakSpeed) {
+        when {
+            peakSpeed <= 60f -> 80f
+            peakSpeed <= 110f -> 130f
+            peakSpeed <= 160f -> 180f
+            else -> (peakSpeed * 1.15f).coerceAtLeast(220f)
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+        border = BorderStroke(1.dp, accents.cardBorder),
+        shape = MaterialTheme.shapes.large,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "HIZ–ZAMAN GRAFİĞİ",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Black,
+                    color = accents.cyan,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Tepe ${peakSpeed.roundToInt()} km/s",
+                    fontFamily = MonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accents.amber,
+                    maxLines = 1
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val padY = 6.dp.toPx()
+                    val usableH = (h - padY * 2f).coerceAtLeast(8f)
+
+                    // Subtle horizontal reference grid lines
+                    listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
+                        val gy = padY + usableH * frac
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.1f),
+                            start = Offset(0f, gy),
+                            end = Offset(w, gy),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+
+                    val samples = if (speedHistory.size >= 2) {
+                        speedHistory
+                    } else {
+                        listOf(0f, currentSpeedKmh)
+                    }
+                    val stepX = if (samples.size > 1) w / (samples.size - 1) else w
+
+                    val linePath = Path()
+                    val areaPath = Path()
+                    var lastX = 0f
+                    var lastY = h - padY
+
+                    samples.forEachIndexed { idx, spd ->
+                        val x = idx * stepX
+                        val norm = (spd / chartMax).coerceIn(0f, 1f)
+                        val y = padY + usableH * (1f - norm)
+                        if (idx == 0) {
+                            linePath.moveTo(x, y)
+                            areaPath.moveTo(x, h)
+                            areaPath.lineTo(x, y)
+                        } else {
+                            linePath.lineTo(x, y)
+                            areaPath.lineTo(x, y)
+                        }
+                        lastX = x
+                        lastY = y
+                    }
+                    areaPath.lineTo(lastX, h)
+                    areaPath.close()
+
+                    drawPath(
+                        path = areaPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accents.cyan.copy(alpha = 0.36f),
+                                accents.cyan.copy(alpha = 0.02f)
+                            )
+                        )
+                    )
+                    drawPath(
+                        path = linePath,
+                        color = accents.cyan,
+                        style = Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                    drawCircle(
+                        color = accents.cyan.copy(alpha = 0.35f),
+                        radius = 7.dp.toPx(),
+                        center = Offset(lastX, lastY)
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 3.5.dp.toPx(),
+                        center = Offset(lastX, lastY)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AutoSportCockpitView(
     speedKmh: Float,
     motion: MotionTelemetry,
     launchState: LaunchTimerState,
     activeTheme: CockpitThemePreset,
+    speedHistory: List<Float> = emptyList(),
     onArmLaunch: () -> Unit,
     onResetLaunch: () -> Unit,
     onResetPeakG: () -> Unit,
@@ -604,6 +853,12 @@ fun AutoSportCockpitView(
 ) {
     val accents = LocalCockpitAccents.current
     val currentG = hypot(motion.lateralG, motion.longitudinalG)
+    val isHighG = currentG >= 0.45f
+    val gCardBorderColor = if (isHighG) {
+        if (currentG >= 0.70f) accents.coral else accents.amber
+    } else {
+        accents.cyan.copy(alpha = 0.5f)
+    }
 
     Row(
         modifier = modifier.fillMaxSize(),
@@ -612,7 +867,7 @@ fun AutoSportCockpitView(
         // Left: Live 2D G-Force Ball Gauge
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-            border = BorderStroke(1.5.dp, accents.cyan.copy(alpha = 0.5f)),
+            border = BorderStroke(if (isHighG) 2.5.dp else 1.5.dp, gCardBorderColor),
             shape = MaterialTheme.shapes.large,
             modifier = Modifier
                 .weight(1f)
@@ -631,12 +886,31 @@ fun AutoSportCockpitView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "G-FORCE ÖLÇER",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Black,
-                            color = accents.cyan
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "G-FORCE ÖLÇER",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Black,
+                                color = if (isHighG) gCardBorderColor else accents.cyan
+                            )
+                            if (isHighG) {
+                                Surface(
+                                    color = gCardBorderColor.copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = if (currentG >= 0.70f) "YÜKSEK G" else "SERT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = gCardBorderColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = if (motion.hasSensor) "Canlı ivmeölçer" else "Sensör bulunamadı",
                             style = MaterialTheme.typography.labelSmall,
@@ -882,88 +1156,105 @@ fun AutoSportCockpitView(
                 }
             }
 
-            // Pitch & Roll Artificial Horizon Tilt Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                border = BorderStroke(1.dp, accents.cardBorder),
-                shape = MaterialTheme.shapes.large,
+            // Live Speed-vs-Time Graph + Pitch & Roll Artificial Horizon Tilt
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                AutoSportSpeedGraphCard(
+                    speedHistory = speedHistory,
+                    currentSpeedKmh = speedKmh,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(1f)
-                    ) {
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val r = size.minDimension / 2f - 4.dp.toPx()
-                        drawCircle(color = Color(0xFF0B1322), radius = r, center = c)
-                        rotate(degrees = -motion.rollDeg.coerceIn(-35f, 35f), pivot = c) {
-                            val pitchOffset = (motion.pitchDeg.coerceIn(-30f, 30f) / 30f) * (r * 0.6f)
-                            drawLine(
-                                color = accents.cyan,
-                                start = Offset(c.x - r * 0.78f, c.y + pitchOffset),
-                                end = Offset(c.x + r * 0.78f, c.y + pitchOffset),
-                                strokeWidth = 3.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.35f),
-                                start = Offset(c.x - r * 0.35f, c.y + pitchOffset - r * 0.25f),
-                                end = Offset(c.x + r * 0.35f, c.y + pitchOffset - r * 0.25f),
-                                strokeWidth = 1.5.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.35f),
-                                start = Offset(c.x - r * 0.35f, c.y + pitchOffset + r * 0.25f),
-                                end = Offset(c.x + r * 0.35f, c.y + pitchOffset + r * 0.25f),
-                                strokeWidth = 1.5.dp.toPx()
-                            )
-                        }
-                        // Center car silhouette chevron
-                        val p = Path().apply {
-                            moveTo(c.x - 16.dp.toPx(), c.y + 4.dp.toPx())
-                            lineTo(c.x, c.y - 4.dp.toPx())
-                            lineTo(c.x + 16.dp.toPx(), c.y + 4.dp.toPx())
-                        }
-                        drawPath(path = p, color = accents.amber, style = Stroke(width = 2.5.dp.toPx()))
-                        drawCircle(
-                            color = accents.cyan.copy(alpha = 0.55f),
-                            radius = r,
-                            center = c,
-                            style = Stroke(width = 2.dp.toPx())
-                        )
-                    }
+                        .weight(1.15f)
+                        .fillMaxHeight()
+                )
 
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                    border = BorderStroke(1.dp, accents.cardBorder),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "EĞİM & YAN YATMA",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Ön/Arka Eğim: ${String.format(Locale.US, "%+.0f°", motion.pitchDeg)}",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (abs(motion.pitchDeg) > 15f) accents.amber else accents.cyan
-                        )
-                        Text(
-                            text = "Yanal Yatış: ${String.format(Locale.US, "%+.0f°", motion.rollDeg)}",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (abs(motion.rollDeg) > 15f) accents.coral else accents.emerald
-                        )
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxHeight(0.86f)
+                                .aspectRatio(1f)
+                        ) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            val r = size.minDimension / 2f - 4.dp.toPx()
+                            drawCircle(color = Color(0xFF0B1322), radius = r, center = c)
+                            rotate(degrees = -motion.rollDeg.coerceIn(-35f, 35f), pivot = c) {
+                                val pitchOffset = (motion.pitchDeg.coerceIn(-30f, 30f) / 30f) * (r * 0.6f)
+                                drawLine(
+                                    color = accents.cyan,
+                                    start = Offset(c.x - r * 0.78f, c.y + pitchOffset),
+                                    end = Offset(c.x + r * 0.78f, c.y + pitchOffset),
+                                    strokeWidth = 3.dp.toPx()
+                                )
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.35f),
+                                    start = Offset(c.x - r * 0.35f, c.y + pitchOffset - r * 0.25f),
+                                    end = Offset(c.x + r * 0.35f, c.y + pitchOffset - r * 0.25f),
+                                    strokeWidth = 1.5.dp.toPx()
+                                )
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.35f),
+                                    start = Offset(c.x - r * 0.35f, c.y + pitchOffset + r * 0.25f),
+                                    end = Offset(c.x + r * 0.35f, c.y + pitchOffset + r * 0.25f),
+                                    strokeWidth = 1.5.dp.toPx()
+                                )
+                            }
+                            val p = Path().apply {
+                                moveTo(c.x - 14.dp.toPx(), c.y + 4.dp.toPx())
+                                lineTo(c.x, c.y - 4.dp.toPx())
+                                lineTo(c.x + 14.dp.toPx(), c.y + 4.dp.toPx())
+                            }
+                            drawPath(path = p, color = accents.amber, style = Stroke(width = 2.5.dp.toPx()))
+                            drawCircle(
+                                color = accents.cyan.copy(alpha = 0.55f),
+                                radius = r,
+                                center = c,
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "EĞİM",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Black,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = String.format(Locale.US, "Ön %+.0f°", motion.pitchDeg),
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (abs(motion.pitchDeg) > 15f) accents.amber else accents.cyan,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = String.format(Locale.US, "Yan %+.0f°", motion.rollDeg),
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (abs(motion.rollDeg) > 15f) accents.coral else accents.emerald,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -1011,10 +1302,12 @@ fun AutoStyleCustomizerDialog(
     activeBrand: CarBrandBadge,
     licensePlate: String = "",
     cinemaNightMode: Boolean,
+    ambientEdgeGlowEnabled: Boolean = true,
     onSelectTheme: (CockpitThemePreset) -> Unit,
     onSelectWallpaper: (AutoWallpaperStyle) -> Unit,
     onSelectBrand: (CarBrandBadge) -> Unit,
     onToggleCinemaNightMode: () -> Unit,
+    onToggleAmbientEdgeGlow: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1094,6 +1387,40 @@ fun AutoStyleCustomizerDialog(
                         Switch(
                             checked = cinemaNightMode,
                             onCheckedChange = { onToggleCinemaNightMode() }
+                        )
+                    }
+                }
+
+                // Ambient Edge LED Glow row
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accents.cyan)
+                            Column {
+                                Text("Ambiyans Kenar LED Işığı", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Hıza ve G-Force'a duyarlı nefes alan kenar şeridi",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = ambientEdgeGlowEnabled,
+                            onCheckedChange = { onToggleAmbientEdgeGlow() }
                         )
                     }
                 }

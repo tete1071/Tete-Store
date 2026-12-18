@@ -13,7 +13,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.BuildConfig
 import com.example.YolDostuApplication
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateUiState
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
@@ -127,6 +130,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _m3uImportState = MutableStateFlow<M3uImportUiState>(M3uImportUiState.Idle)
     val m3uImportState: StateFlow<M3uImportUiState> = _m3uImportState.asStateFlow()
+
+    private val _updateUiState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val updateUiState: StateFlow<AppUpdateUiState> = _updateUiState.asStateFlow()
 
     private var sleepTimerJob: Job? = null
     private var passiveCallback: LocationCallback? = null
@@ -277,6 +283,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.userPreferencesRepository.setCinemaNightMode(enabled)
         }
+    }
+
+    fun setAmbientEdgeGlowEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setAmbientEdgeGlowEnabled(enabled)
+        }
+    }
+
+    fun setGithubUpdateRepo(repo: String) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setGithubUpdateRepo(AppUpdateChecker.normalizeRepo(repo))
+        }
+    }
+
+    fun checkForAppUpdate(repoInput: String) {
+        val normalized = AppUpdateChecker.normalizeRepo(repoInput)
+        viewModelScope.launch {
+            app.userPreferencesRepository.setGithubUpdateRepo(normalized)
+            _updateUiState.value = AppUpdateUiState.Checking
+            _updateUiState.value = AppUpdateChecker.checkLatestGitHubRelease(
+                rawRepo = normalized,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+        }
+    }
+
+    fun clearUpdateState() {
+        _updateUiState.value = AppUpdateUiState.Idle
     }
 
     fun setEqualizerPreset(preset: EqualizerPreset) {

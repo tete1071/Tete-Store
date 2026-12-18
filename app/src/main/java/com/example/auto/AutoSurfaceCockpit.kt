@@ -213,6 +213,7 @@ interface AutoSurfaceActions {
     fun onSetWallpaperStyle(style: AutoWallpaperStyle)
     fun onSetCarBrandBadge(badge: CarBrandBadge)
     fun onToggleCinemaNightMode()
+    fun onToggleAmbientEdgeGlow()
     fun onToggleStyleDialog(show: Boolean)
     fun onSetPipMode(mode: AutoPipMode)
     fun onArmLaunchTimer()
@@ -239,6 +240,9 @@ fun AutoSurfaceCockpit(
     val tvChannels by app.tvChannelRepository.channels.collectAsStateWithLifecycle(
         initialValue = app.tvChannelRepository.builtInChannels
     )
+    val motionState by app.motionSensorTracker.state.collectAsStateWithLifecycle()
+    val speedHistory by app.telemetryHolder.speedHistory.collectAsStateWithLifecycle()
+    val currentG = kotlin.math.hypot(motionState.lateralG, motionState.longitudinalG)
     val pois = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val accents = LocalCockpitAccents.current
     val density = LocalDensity.current
@@ -309,13 +313,13 @@ fun AutoSurfaceCockpit(
 
             when (surfaceState.activeTabId) {
                 AutoDashboardScreen.TAB_SPORT -> {
-                    val motion by app.motionSensorTracker.state.collectAsStateWithLifecycle()
                     val launchState by app.telemetryHolder.launchTimer.state.collectAsStateWithLifecycle()
                     AutoSportCockpitView(
                         speedKmh = telemetry.currentSpeedKmh,
-                        motion = motion,
+                        motion = motionState,
                         launchState = launchState,
                         activeTheme = userPrefs.themePreset,
+                        speedHistory = speedHistory,
                         onArmLaunch = { actions?.onArmLaunchTimer() },
                         onResetLaunch = { actions?.onResetLaunchTimer() },
                         onResetPeakG = { actions?.onResetPeakG() },
@@ -434,6 +438,16 @@ fun AutoSurfaceCockpit(
             }
         }
 
+        if (userPrefs.ambientEdgeGlowEnabled && !isFullScreenVideo) {
+            AutoAmbientEdgeGlow(
+                speedKmh = telemetry.currentSpeedKmh,
+                speedLimitKmh = telemetry.speedLimitKmh,
+                currentG = currentG,
+                cinemaNightMode = userPrefs.cinemaNightMode,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         if (surfaceState.showStyleDialog) {
             AutoStyleCustomizerDialog(
                 activeTheme = userPrefs.themePreset,
@@ -441,10 +455,12 @@ fun AutoSurfaceCockpit(
                 activeBrand = userPrefs.carBrandBadge,
                 licensePlate = userPrefs.licensePlate,
                 cinemaNightMode = userPrefs.cinemaNightMode,
+                ambientEdgeGlowEnabled = userPrefs.ambientEdgeGlowEnabled,
                 onSelectTheme = { actions?.onSetThemePreset(it) },
                 onSelectWallpaper = { actions?.onSetWallpaperStyle(it) },
                 onSelectBrand = { actions?.onSetCarBrandBadge(it) },
                 onToggleCinemaNightMode = { actions?.onToggleCinemaNightMode() },
+                onToggleAmbientEdgeGlow = { actions?.onToggleAmbientEdgeGlow() },
                 onDismiss = { actions?.onToggleStyleDialog(false) },
                 modifier = Modifier.fillMaxSize()
             )
