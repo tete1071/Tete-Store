@@ -54,6 +54,7 @@ enum class AutoWallpaperStyle(val label: String) {
 
 enum class CarBrandBadge(val label: String, val monogram: String) {
     YOLDOSTU("YolDostu", "YD"),
+    MAZDA("Mazda", "MZ"),
     TOGG("Togg", "T"),
     VOLKSWAGEN("Volkswagen", "VW"),
     BMW("BMW", "B"),
@@ -63,8 +64,17 @@ enum class CarBrandBadge(val label: String, val monogram: String) {
     FIAT("Fiat", "F"),
     FORD("Ford", "FD"),
     TOYOTA("Toyota", "TY"),
+    HONDA("Honda", "HD"),
     HYUNDAI("Hyundai", "H"),
-    PEUGEOT("Peugeot", "P")
+    KIA("Kia", "K"),
+    NISSAN("Nissan", "N"),
+    OPEL("Opel", "O"),
+    PEUGEOT("Peugeot", "P"),
+    CITROEN("Citroën", "C"),
+    SKODA("Skoda", "SK"),
+    SEAT("Seat", "S"),
+    DACIA("Dacia", "D"),
+    VOLVO("Volvo", "V")
 }
 
 data class VehicleProfile(
@@ -109,8 +119,9 @@ data class UserPreferences(
     val autoResumeRadio: Boolean = true,
     val breakReminderMinutes: Int = 120,
     val autoWallpaperStyle: AutoWallpaperStyle = AutoWallpaperStyle.CARBON_CYAN,
-    val carBrandBadge: CarBrandBadge = CarBrandBadge.YOLDOSTU,
-    val carModelLabel: String = "",
+    val carBrandBadge: CarBrandBadge = CarBrandBadge.MAZDA,
+    val carModelLabel: String = "2011 Mazda 3 Sedan • Beyaz",
+    val licensePlate: String = "06 DZH 788",
     val cinemaNightMode: Boolean = false,
     val bestZeroToHundredSec: Float? = null
 )
@@ -143,6 +154,7 @@ class UserPreferencesRepository(private val context: Context) {
         val wallpaperStyle = stringPreferencesKey("auto_wallpaper_style")
         val carBrand = stringPreferencesKey("car_brand_badge")
         val carModel = stringPreferencesKey("car_model_label")
+        val licensePlate = stringPreferencesKey("car_license_plate")
         val cinemaNight = booleanPreferencesKey("cinema_night_mode")
         val bestZeroHundred = doublePreferencesKey("best_zero_to_hundred_sec")
     }
@@ -166,8 +178,8 @@ class UserPreferencesRepository(private val context: Context) {
             AutoWallpaperStyle.valueOf(prefs[Keys.wallpaperStyle] ?: AutoWallpaperStyle.CARBON_CYAN.name)
         }.getOrDefault(AutoWallpaperStyle.CARBON_CYAN)
         val brand = runCatching {
-            CarBrandBadge.valueOf(prefs[Keys.carBrand] ?: CarBrandBadge.YOLDOSTU.name)
-        }.getOrDefault(CarBrandBadge.YOLDOSTU)
+            CarBrandBadge.valueOf(prefs[Keys.carBrand] ?: CarBrandBadge.MAZDA.name)
+        }.getOrDefault(CarBrandBadge.MAZDA)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -212,7 +224,8 @@ class UserPreferencesRepository(private val context: Context) {
             breakReminderMinutes = prefs[Keys.breakMinutes] ?: 120,
             autoWallpaperStyle = wallpaper,
             carBrandBadge = brand,
-            carModelLabel = prefs[Keys.carModel].orEmpty(),
+            carModelLabel = prefs[Keys.carModel] ?: "2011 Mazda 3 Sedan • Beyaz",
+            licensePlate = prefs[Keys.licensePlate] ?: "06 DZH 788",
             cinemaNightMode = prefs[Keys.cinemaNight] ?: false,
             bestZeroToHundredSec = prefs[Keys.bestZeroHundred]?.toFloat()
         )
@@ -288,7 +301,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setCarModelLabel(label: String) {
         context.userPrefsDataStore.edit { prefs ->
-            prefs[Keys.carModel] = label.trim().take(24)
+            prefs[Keys.carModel] = label.trim().take(36)
+        }
+    }
+
+    suspend fun setLicensePlate(plate: String) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.licensePlate] = plate.trim().uppercase(java.util.Locale.forLanguageTag("tr-TR")).take(16)
         }
     }
 

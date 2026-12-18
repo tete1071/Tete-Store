@@ -3,7 +3,9 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -56,12 +58,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.auto.AutoBrandBadgeEmblem
+import com.example.auto.AutoTurkishPlateBadge
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
@@ -95,6 +102,7 @@ fun GarageAndFuelScreen(
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit = {},
     onSelectCarBrandBadge: (CarBrandBadge) -> Unit = {},
+    onSaveCarIdentity: (model: String, plate: String) -> Unit = { _, _ -> },
     onToggleCinemaNightMode: (Boolean) -> Unit = {},
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
@@ -415,6 +423,83 @@ fun GarageAndFuelScreen(
                                         }
                                     }
                                 )
+                            }
+                            item {
+                                var modelDraft by remember(userPreferences.carModelLabel) { mutableStateOf(userPreferences.carModelLabel) }
+                                var plateDraft by remember(userPreferences.licensePlate) { mutableStateOf(userPreferences.licensePlate) }
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                AutoBrandBadgeEmblem(
+                                                    badge = userPreferences.carBrandBadge,
+                                                    accent = accents.cyan,
+                                                    size = 38.dp
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = userPreferences.carBrandBadge.label,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = userPreferences.carModelLabel,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = accents.cyan
+                                                    )
+                                                }
+                                            }
+                                            AutoTurkishPlateBadge(plate = userPreferences.licensePlate)
+                                        }
+                                        if (userPreferences.carBrandBadge == CarBrandBadge.MAZDA) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(148.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.img_mazda3_sedan_white_1797619143433),
+                                                    contentDescription = "2011 Mazda 3 Sedan Beyaz",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = modelDraft,
+                                                onValueChange = { modelDraft = it },
+                                                label = { Text("Araç Modeli") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1.3f)
+                                            )
+                                            OutlinedTextField(
+                                                value = plateDraft,
+                                                onValueChange = { plateDraft = it },
+                                                label = { Text("Plaka") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(0.9f)
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { onSaveCarIdentity(modelDraft, plateDraft) },
+                                            modifier = Modifier.align(Alignment.End)
+                                        ) {
+                                            Text("Araç Bilgisini Kaydet")
+                                        }
+                                    }
+                                }
                             }
                             item {
                                 Card(shape = RoundedCornerShape(16.dp)) {

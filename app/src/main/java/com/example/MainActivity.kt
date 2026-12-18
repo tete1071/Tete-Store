@@ -419,6 +419,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onSelectThemePreset = { viewModel.setThemePreset(it) },
                             onSelectWallpaperStyle = { viewModel.setAutoWallpaperStyle(it) },
                             onSelectCarBrandBadge = { viewModel.setCarBrandBadge(it) },
+                            onSaveCarIdentity = { model, plate ->
+                                viewModel.setCarModelLabel(model)
+                                viewModel.setLicensePlate(plate)
+                            },
                             onToggleCinemaNightMode = { viewModel.setCinemaNightMode(it) },
                             onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
                             onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },

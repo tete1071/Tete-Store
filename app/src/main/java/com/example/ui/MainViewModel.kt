@@ -267,6 +267,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setLicensePlate(plate: String) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setLicensePlate(plate)
+        }
+    }
+
     fun setCinemaNightMode(enabled: Boolean) {
         viewModelScope.launch {
             app.userPreferencesRepository.setCinemaNightMode(enabled)

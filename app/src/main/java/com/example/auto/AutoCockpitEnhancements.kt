@@ -241,7 +241,7 @@ fun AutoBrandBadgeEmblem(
                 brush = Brush.linearGradient(
                     colors = listOf(
                         accent,
-                        Color.White.copy(alpha = 0.75f),
+                        Color.White.copy(alpha = 0.8f),
                         accent.copy(alpha = 0.45f)
                     )
                 ),
@@ -250,18 +250,91 @@ fun AutoBrandBadgeEmblem(
             )
             drawCircle(
                 color = Color.White.copy(alpha = 0.14f),
-                radius = r * 0.76f,
+                radius = r * 0.78f,
                 style = Stroke(width = 1.dp.toPx())
             )
+            if (badge == CarBrandBadge.MAZDA) {
+                // Sleek minimalist winged emblem inside oval ring
+                val cx = center.x
+                val cy = center.y
+                val w = r * 0.66f
+                val wingPath = Path().apply {
+                    moveTo(cx - w, cy - r * 0.08f)
+                    quadraticTo(cx - w * 0.45f, cy - r * 0.25f, cx, cy + r * 0.18f)
+                    quadraticTo(cx + w * 0.45f, cy - r * 0.25f, cx + w, cy - r * 0.08f)
+                }
+                val outerArc = Path().apply {
+                    moveTo(cx - w, cy + r * 0.02f)
+                    quadraticTo(cx - w * 0.65f, cy + r * 0.45f, cx, cy + r * 0.46f)
+                    quadraticTo(cx + w * 0.65f, cy + r * 0.45f, cx + w, cy + r * 0.02f)
+                }
+                val topArc = Path().apply {
+                    moveTo(cx - w, cy - r * 0.08f)
+                    quadraticTo(cx - w * 0.6f, cy - r * 0.48f, cx, cy - r * 0.48f)
+                    quadraticTo(cx + w * 0.6f, cy - r * 0.48f, cx + w, cy - r * 0.08f)
+                }
+                val strokeW = (r * 0.11f).coerceAtLeast(1.4f)
+                drawPath(outerArc, color = Color.White.copy(alpha = 0.92f), style = Stroke(width = strokeW))
+                drawPath(topArc, color = Color.White.copy(alpha = 0.92f), style = Stroke(width = strokeW))
+                drawPath(wingPath, color = accent, style = Stroke(width = strokeW * 1.05f))
+            }
         }
-        Text(
-            text = badge.monogram,
-            color = Color.White,
-            fontFamily = MonoFontFamily,
-            fontWeight = FontWeight.Black,
-            fontSize = (size.value * 0.34f).sp,
-            maxLines = 1
-        )
+        if (badge != CarBrandBadge.MAZDA) {
+            Text(
+                text = badge.monogram,
+                color = Color.White,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = (size.value * 0.34f).sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun AutoTurkishPlateBadge(
+    plate: String,
+    modifier: Modifier = Modifier
+) {
+    if (plate.isBlank()) return
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.5.dp, Color(0xFF1E293B)),
+        color = Color(0xFFF8FAFC),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(30.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.BottomCenter,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(22.dp)
+                    .background(Color(0xFF003399))
+                    .padding(bottom = 3.dp)
+            ) {
+                Text(
+                    text = "TR",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = plate.uppercase(Locale.forLanguageTag("tr-TR")),
+                color = Color(0xFF0F172A),
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        }
     }
 }
 
@@ -270,6 +343,7 @@ fun AutoBrandWelcomeSplash(
     visible: Boolean,
     badge: CarBrandBadge,
     modelLabel: String,
+    licensePlate: String,
     weatherText: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -299,63 +373,104 @@ fun AutoBrandWelcomeSplash(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF03060B).copy(alpha = 0.94f))
+                .background(Color(0xFF03060B).copy(alpha = 0.97f))
                 .clickable(onClick = onDismiss)
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accents.cyan.copy(alpha = 0.22f * pulse),
-                            Color.Transparent
-                        ),
-                        center = center,
-                        radius = size.minDimension * 0.56f
-                    )
+            if (badge == CarBrandBadge.MAZDA) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_mazda3_sedan_white_1797619143433),
+                    contentDescription = "2011 Mazda 3 Sedan Beyaz",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF03060B).copy(alpha = 0.74f),
+                                    Color(0xFF03060B).copy(alpha = 0.25f),
+                                    Color(0xFF03060B).copy(alpha = 0.88f)
+                                )
+                            )
+                        )
+                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accents.cyan.copy(alpha = 0.22f * pulse),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = size.minDimension * 0.56f
+                        )
+                    )
+                }
             }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(24.dp)
+                verticalArrangement = if (badge == CarBrandBadge.MAZDA) Arrangement.SpaceBetween else Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 22.dp)
             ) {
-                AutoBrandBadgeEmblem(
-                    badge = badge,
-                    accent = accents.cyan,
-                    size = 96.dp
-                )
-                Text(
-                    text = badge.label.uppercase(Locale.forLanguageTag("tr-TR")),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 3.sp,
-                    color = Color.White
-                )
-                if (modelLabel.isNotBlank()) {
-                    Text(
-                        text = modelLabel,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = accents.cyan,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Surface(
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.4f)),
-                    shape = CircleShape
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AutoBrandBadgeEmblem(
+                        badge = badge,
+                        accent = accents.cyan,
+                        size = if (badge == CarBrandBadge.MAZDA) 58.dp else 92.dp
+                    )
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text(
+                            text = badge.label.uppercase(Locale.forLanguageTag("tr-TR")),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 3.sp,
+                            color = Color.White
+                        )
+                        if (modelLabel.isNotBlank()) {
+                            Text(
+                                text = modelLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = accents.cyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (licensePlate.isNotBlank()) {
+                        AutoTurkishPlateBadge(plate = licensePlate)
+                    }
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.48f)),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = "$clockText • $weatherText • İyi Sürüşler",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White.copy(alpha = 0.94f),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
                     Text(
-                        text = "$clockText • $weatherText • İyi Sürüşler",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.92f),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        text = "Geçmek için dokunun",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.55f)
                     )
                 }
-                Text(
-                    text = "Geçmek için dokunun",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.45f)
-                )
             }
         }
     }
@@ -894,6 +1009,7 @@ fun AutoStyleCustomizerDialog(
     activeTheme: CockpitThemePreset,
     activeWallpaper: AutoWallpaperStyle,
     activeBrand: CarBrandBadge,
+    licensePlate: String = "",
     cinemaNightMode: Boolean,
     onSelectTheme: (CockpitThemePreset) -> Unit,
     onSelectWallpaper: (AutoWallpaperStyle) -> Unit,
@@ -939,6 +1055,9 @@ fun AutoStyleCustomizerDialog(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        if (licensePlate.isNotBlank()) {
+                            AutoTurkishPlateBadge(plate = licensePlate)
+                        }
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Kapat")

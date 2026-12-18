@@ -429,6 +429,7 @@ fun AutoSurfaceCockpit(
                 activeTheme = userPrefs.themePreset,
                 activeWallpaper = userPrefs.autoWallpaperStyle,
                 activeBrand = userPrefs.carBrandBadge,
+                licensePlate = userPrefs.licensePlate,
                 cinemaNightMode = userPrefs.cinemaNightMode,
                 onSelectTheme = { actions?.onSetThemePreset(it) },
                 onSelectWallpaper = { actions?.onSetWallpaperStyle(it) },
@@ -443,6 +444,7 @@ fun AutoSurfaceCockpit(
             visible = surfaceState.showBrandSplash,
             badge = userPrefs.carBrandBadge,
             modelLabel = userPrefs.carModelLabel,
+            licensePlate = userPrefs.licensePlate,
             weatherText = surfaceState.brandSplashWeatherText,
             onDismiss = { actions?.onDismissBrandSplash() },
             modifier = Modifier.fillMaxSize()
