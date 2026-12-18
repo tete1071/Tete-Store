@@ -77,6 +77,7 @@ import com.example.ui.screens.TripDetailScreen
 import com.example.ui.screens.TripsScreen
 import com.example.ui.screens.WeatherScreen
 import com.example.ui.screens.WorldRadioScreen
+import com.example.ui.screens.YouTubeMediaScreen
 import com.example.ui.theme.YolDostuTheme
 
 class MainActivity : ComponentActivity() {
@@ -124,6 +125,7 @@ private const val ROUTE_HUD = "hud"
 private const val ROUTE_EMERGENCY = "emergency"
 private const val ROUTE_POIS = "pois"
 private const val ROUTE_FULLSCREEN_MAP = "fullscreen_map"
+private const val ROUTE_YOUTUBE_MEDIA = "youtube_media"
 
 private val SECONDARY_ROUTES = setOf(
     ROUTE_TRIP_DETAIL,
@@ -132,7 +134,8 @@ private val SECONDARY_ROUTES = setOf(
     ROUTE_HUD,
     ROUTE_EMERGENCY,
     ROUTE_POIS,
-    ROUTE_FULLSCREEN_MAP
+    ROUTE_FULLSCREEN_MAP,
+    ROUTE_YOUTUBE_MEDIA
 )
 
 @Composable
@@ -346,6 +349,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onOpenPois = { navController.navigate(ROUTE_POIS) },
                             onOpenHud = { navController.navigate(ROUTE_HUD) },
                             onOpenEmergency = { navController.navigate(ROUTE_EMERGENCY) },
+                            onOpenYouTubeMedia = { navController.navigate(ROUTE_YOUTUBE_MEDIA) },
                             onSaveParkedCar = { viewModel.saveManualParkedCar() },
                             onClearParkedCar = { viewModel.clearParkedCar() },
                             onRequestLocationPermission = { requestPermissions() },
@@ -461,6 +465,20 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onToggleHeadingUp = { viewModel.toggleMapFollowHeading() },
                             onDropPin = { cat, lbl -> viewModel.dropRoutePin(cat, lbl) },
                             onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_YOUTUBE_MEDIA) {
+                        YouTubeMediaScreen(
+                            telemetry = telemetry,
+                            passengerConfirmed = passengerConfirmed,
+                            isFullscreen = isAppFullscreen,
+                            onFullscreenChange = { isAppFullscreen = it },
+                            onConfirmPassenger = { viewModel.confirmPassengerOverride() },
+                            onBack = {
+                                isAppFullscreen = false
+                                navController.popBackStack()
+                            }
                         )
                     }
 

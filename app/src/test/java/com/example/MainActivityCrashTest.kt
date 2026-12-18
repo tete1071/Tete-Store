@@ -4,11 +4,13 @@ import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.os.Binder
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.media.AutoMediaLibraryService
@@ -100,5 +102,40 @@ class MainActivityCrashTest {
         // Back to Drive tab
         composeRule.onNodeWithTag("nav_tab_drive").performClick()
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `open youtube and yt music hub switch tabs and return safely`() {
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("quick_tool_youtube").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("youtube_tab_music").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("youtube_tab_apps").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mirror_start_button").assertExists()
+        composeRule.onNodeWithTag("mirror_accessibility_button").assertExists()
+        composeRule.onNodeWithTag("apps_search_input").assertExists()
+        composeRule.onNodeWithTag("apps_lazy_column")
+            .performScrollToNode(hasTestTag("app_shortcut_yt_music"))
+        composeRule.onNodeWithTag("app_shortcut_yt_music").assertExists()
+        composeRule.onNodeWithTag("apps_lazy_column")
+            .performScrollToNode(hasTestTag("app_shortcut_youtube"))
+        composeRule.onNodeWithTag("app_shortcut_youtube").assertExists()
+
+        // Tapping YouTube in Uygulamalar keeps user inside YolDostu rather than external app
+        composeRule.onNodeWithTag("app_shortcut_youtube").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("youtube_search_input").assertExists()
+
+        composeRule.onNodeWithTag("youtube_back_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("quick_tool_youtube").assertExists()
     }
 }

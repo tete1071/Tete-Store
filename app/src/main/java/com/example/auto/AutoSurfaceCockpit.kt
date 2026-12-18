@@ -8,8 +8,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,16 +37,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
@@ -55,6 +65,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -82,13 +94,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -106,6 +125,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.auto.mirror.AutoAccessibilityService
+import com.example.auto.mirror.InstalledAppEntry
+import com.example.auto.mirror.MirrorState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -120,6 +143,7 @@ import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
+import com.example.ui.screens.StrictInAppYouTubeWebView
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
@@ -139,7 +163,8 @@ data class AutoSurfaceState(
     val isPanMode: Boolean = false,
     val isMapFullscreen: Boolean = false,
     val headingUp: Boolean = true,
-    val welcomeBannerText: String? = null
+    val welcomeBannerText: String? = null,
+    val isMirrorViewActive: Boolean = false
 )
 
 interface AutoSurfaceActions {
@@ -159,6 +184,13 @@ interface AutoSurfaceActions {
     fun onToggleHeadingUp()
     fun onDropQuickPin(category: String, label: String)
     fun onDismissWelcomeBanner()
+    fun onLaunchPhoneApp(packageName: String, label: String)
+    fun onToggleMirrorView(showMirror: Boolean)
+    fun onMirrorTap(normX: Float, normY: Float)
+    fun onMirrorSwipe(startNormX: Float, startNormY: Float, endNormX: Float, endNormY: Float)
+    fun onMirrorGlobalAction(actionType: Int)
+    fun onRequestMirrorPermissionFromAuto()
+    fun onRefreshPhoneApps()
 }
 
 @Composable
@@ -281,6 +313,20 @@ fun AutoSurfaceCockpit(
             AutoDashboardScreen.TAB_WEATHER -> {
                 AutoSurfaceWeatherView(
                     weatherState = weatherState,
+                    actions = actions,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            AutoDashboardScreen.TAB_APPS -> {
+                val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
+                val phoneApps by app.phoneAppsRepository.apps.collectAsStateWithLifecycle()
+                val isAccessibilityConnected by AutoAccessibilityService.isConnected.collectAsStateWithLifecycle()
+                AutoSurfacePhoneAppsView(
+                    mirrorState = mirrorState,
+                    phoneApps = phoneApps,
+                    isAccessibilityReady = isAccessibilityConnected || AutoAccessibilityService.isAccessibilityEnabled(app),
+                    preferMirrorView = surfaceState.isMirrorViewActive,
                     actions = actions,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -687,6 +733,37 @@ private fun AutoSurfaceSpeedCockpit(
                             }
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accents.coral.copy(alpha = 0.22f),
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.dp, accents.coral.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = null,
+                                tint = accents.coral,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "YouTube & Telefon Uygulamaları",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
         } else {
@@ -720,6 +797,16 @@ private fun AutoSurfaceSpeedCockpit(
                         accent = accents.emerald,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                Button(
+                    onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("YouTube & Uygulamalar")
                 }
             }
         }
@@ -1682,6 +1769,513 @@ private fun AutoSurfaceTvPlayer(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Kanallar", color = Color.White)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class AutoAppsSubMode {
+    APP_GRID,
+    LIVE_MIRROR,
+    IN_APP_YOUTUBE,
+    IN_APP_YT_MUSIC
+}
+
+@Composable
+private fun AutoSurfacePhoneAppsView(
+    mirrorState: MirrorState,
+    phoneApps: List<InstalledAppEntry>,
+    isAccessibilityReady: Boolean,
+    preferMirrorView: Boolean,
+    actions: AutoSurfaceActions?,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    var subMode by remember(preferMirrorView) {
+        mutableStateOf(
+            if (preferMirrorView && mirrorState.isMirroring) {
+                AutoAppsSubMode.LIVE_MIRROR
+            } else {
+                AutoAppsSubMode.APP_GRID
+            }
+        )
+    }
+    var webViewFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        actions?.onRefreshPhoneApps()
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Left Car-Friendly Control Rail
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, accents.cardBorder),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .width(190.dp)
+                .fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { subMode = AutoAppsSubMode.IN_APP_YOUTUBE },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (subMode == AutoAppsSubMode.IN_APP_YOUTUBE) accents.coral else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("YouTube", maxLines = 1)
+                }
+
+                Button(
+                    onClick = { subMode = AutoAppsSubMode.IN_APP_YT_MUSIC },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (subMode == AutoAppsSubMode.IN_APP_YT_MUSIC) accents.amber else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (subMode == AutoAppsSubMode.IN_APP_YT_MUSIC) Color.Black else Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("YT Music", maxLines = 1)
+                }
+
+                Button(
+                    onClick = {
+                        actions?.onToggleMirrorView(false)
+                        subMode = AutoAppsSubMode.APP_GRID
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (subMode == AutoAppsSubMode.APP_GRID) accents.cyan else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (subMode == AutoAppsSubMode.APP_GRID) Color(0xFF042229) else Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Uygulamalar", maxLines = 1)
+                }
+
+                Button(
+                    onClick = {
+                        actions?.onToggleMirrorView(true)
+                        subMode = AutoAppsSubMode.LIVE_MIRROR
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (subMode == AutoAppsSubMode.LIVE_MIRROR) accents.emerald else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (subMode == AutoAppsSubMode.LIVE_MIRROR) Color.Black else Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(
+                        if (mirrorState.isMirroring) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Canlı Ekran", maxLines = 1)
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Phone Navigation Controls for Mirrored Apps
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilledIconButton(
+                        onClick = { actions?.onMirrorGlobalAction(0) },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
+                    }
+                    FilledIconButton(
+                        onClick = { actions?.onMirrorGlobalAction(1) },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Home, contentDescription = "Ana Ekran")
+                    }
+                    FilledIconButton(
+                        onClick = { actions?.onMirrorGlobalAction(2) },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.ViewCarousel, contentDescription = "Son Uygulamalar")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Kokpit", maxLines = 1)
+                }
+            }
+        }
+
+        // Right Main Stage
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, accents.cardBorder),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        ) {
+            when (subMode) {
+                AutoAppsSubMode.IN_APP_YOUTUBE, AutoAppsSubMode.IN_APP_YT_MUSIC -> {
+                    val isMusic = subMode == AutoAppsSubMode.IN_APP_YT_MUSIC
+                    val targetUrl = if (isMusic) "https://music.youtube.com" else "https://m.youtube.com"
+                    if (webViewFailed) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "Bu araç ünitesi doğrudan web oynatıcıyı desteklemiyor. Telefon uygulamasını yansıtarak kullanabilirsiniz.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = {
+                                    val pkg = if (isMusic) "com.google.android.apps.youtube.music" else "com.google.android.youtube"
+                                    val lbl = if (isMusic) "YT Music" else "YouTube"
+                                    actions?.onLaunchPhoneApp(pkg, lbl)
+                                    subMode = AutoAppsSubMode.LIVE_MIRROR
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Telefon Ekranından Yansıt")
+                            }
+                        }
+                    } else {
+                        StrictInAppYouTubeWebView(
+                            targetUrl = targetUrl,
+                            useDesktopUserAgent = isMusic,
+                            onProgressChanged = {},
+                            onWebViewCreated = {},
+                            onWebViewUnavailable = { webViewFailed = true },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                AutoAppsSubMode.LIVE_MIRROR -> {
+                    AutoInteractiveMirrorPane(
+                        mirrorState = mirrorState,
+                        isAccessibilityReady = isAccessibilityReady,
+                        onTap = { nx, ny -> actions?.onMirrorTap(nx, ny) },
+                        onSwipe = { sx, sy, ex, ey -> actions?.onMirrorSwipe(sx, sy, ex, ey) },
+                        onRequestStart = { actions?.onRequestMirrorPermissionFromAuto() },
+                        onSwitchToApps = { subMode = AutoAppsSubMode.APP_GRID },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                AutoAppsSubMode.APP_GRID -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Telefondaki Uygulamalar (${phoneApps.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (mirrorState.isMirroring) accents.emerald.copy(alpha = 0.16f) else accents.amber.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = if (mirrorState.isMirroring) "Yansıtma Açık" else "Yansıtma Bekliyor",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (mirrorState.isMirroring) accents.emerald else accents.amber,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isAccessibilityReady) accents.emerald.copy(alpha = 0.16f) else accents.coral.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = if (isAccessibilityReady) "Dokunmatik Açık" else "Dokunmatik Kapalı",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isAccessibilityReady) accents.emerald else accents.coral,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (phoneApps.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Telefondaki uygulamalar taranıyor...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 148.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(phoneApps, key = { it.packageName }) { entry ->
+                                    Card(
+                                        onClick = {
+                                            when (entry.packageName) {
+                                                "com.google.android.youtube" -> subMode = AutoAppsSubMode.IN_APP_YOUTUBE
+                                                "com.google.android.apps.youtube.music" -> subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
+                                                else -> {
+                                                    actions?.onLaunchPhoneApp(entry.packageName, entry.label)
+                                                    subMode = AutoAppsSubMode.LIVE_MIRROR
+                                                }
+                                            }
+                                        },
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                        ),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (entry.isFeatured) accents.cyan.copy(alpha = 0.55f) else accents.cardBorder
+                                        ),
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (entry.icon != null) {
+                                                Image(
+                                                    bitmap = entry.icon,
+                                                    contentDescription = entry.label,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                )
+                                            } else {
+                                                Icon(
+                                                    Icons.Rounded.Apps,
+                                                    contentDescription = entry.label,
+                                                    tint = accents.cyan,
+                                                    modifier = Modifier.size(32.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = entry.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoInteractiveMirrorPane(
+    mirrorState: MirrorState,
+    isAccessibilityReady: Boolean,
+    onTap: (normX: Float, normY: Float) -> Unit,
+    onSwipe: (startNormX: Float, startNormY: Float, endNormX: Float, endNormY: Float) -> Unit,
+    onRequestStart: () -> Unit,
+    onSwitchToApps: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val frame = mirrorState.latestFrame
+
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .onSizeChanged { containerSize = it },
+        contentAlignment = Alignment.Center
+    ) {
+        if (mirrorState.isMirroring && frame != null) {
+            var dragStart by remember { mutableStateOf(Offset.Zero) }
+            var dragEnd by remember { mutableStateOf(Offset.Zero) }
+
+            fun toNormalized(offset: Offset): Pair<Float, Float>? {
+                if (containerSize.width <= 0 || containerSize.height <= 0) return null
+                val srcW = frame.width.coerceAtLeast(1).toFloat()
+                val srcH = frame.height.coerceAtLeast(1).toFloat()
+                val dstW = containerSize.width.toFloat()
+                val dstH = containerSize.height.toFloat()
+                val scale = minOf(dstW / srcW, dstH / srcH)
+                val drawnW = srcW * scale
+                val drawnH = srcH * scale
+                val left = (dstW - drawnW) / 2f
+                val top = (dstH - drawnH) / 2f
+                val nx = ((offset.x - left) / drawnW).coerceIn(0f, 1f)
+                val ny = ((offset.y - top) / drawnH).coerceIn(0f, 1f)
+                return nx to ny
+            }
+
+            Image(
+                bitmap = frame,
+                contentDescription = "Yansıtılan Telefon Ekranı",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(frame.width, frame.height, containerSize) {
+                        detectTapGestures { offset ->
+                            toNormalized(offset)?.let { (nx, ny) ->
+                                onTap(nx, ny)
+                            }
+                        }
+                    }
+                    .pointerInput(frame.width, frame.height, containerSize) {
+                        detectDragGestures(
+                            onDragStart = { startOffset ->
+                                dragStart = startOffset
+                                dragEnd = startOffset
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragEnd += dragAmount
+                            },
+                            onDragEnd = {
+                                val s = toNormalized(dragStart)
+                                val e = toNormalized(dragEnd)
+                                if (s != null && e != null) {
+                                    onSwipe(s.first, s.second, e.first, e.second)
+                                }
+                            }
+                        )
+                    }
+            )
+
+            Surface(
+                color = Color.Black.copy(alpha = 0.72f),
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.TouchApp,
+                        contentDescription = null,
+                        tint = if (isAccessibilityReady) accents.emerald else accents.amber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = mirrorState.activeAppLabel ?: if (isAccessibilityReady) "Dokunmatik Aktif" else "Sadece İzleme",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Cast,
+                    contentDescription = null,
+                    tint = accents.cyan,
+                    modifier = Modifier.size(44.dp)
+                )
+                Text(
+                    text = "Telefon Ekranını Android Auto'ya Yansıt",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "1. Aşağıdaki butondan veya telefonunuzdan Ekran Yansıtma iznini başlatın.\n2. Araçtan dokunarak kontrol etmek için telefon Ayarlar > Erişilebilirlik menüsünden 'YolDostu Araç Kontrolü' servisini açın.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    textAlign = TextAlign.Center
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onRequestStart,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Telefondan Yansıtmayı Başlat")
+                    }
+                    OutlinedButton(
+                        onClick = onSwitchToApps,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Uygulama Listesi", color = Color.White)
                     }
                 }
             }

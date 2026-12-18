@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
@@ -145,6 +146,7 @@ fun DriveDashboardScreen(
     onOpenPois: () -> Unit = {},
     onOpenHud: () -> Unit = {},
     onOpenEmergency: () -> Unit = {},
+    onOpenYouTubeMedia: () -> Unit = {},
     onSaveParkedCar: () -> Unit = {},
     onClearParkedCar: () -> Unit = {},
     onRequestLocationPermission: () -> Unit,
@@ -380,6 +382,22 @@ fun DriveDashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenYouTubeMedia,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.PlayCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = accents.coral
+                            )
+                        },
+                        label = { Text("YouTube & Müzik") },
+                        modifier = Modifier.testTag("quick_tool_youtube")
+                    )
+                }
                 item {
                     FilterChip(
                         selected = overdueReminderCount > 0,

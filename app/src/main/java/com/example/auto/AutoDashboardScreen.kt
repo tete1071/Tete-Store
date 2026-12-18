@@ -31,6 +31,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.auto.mirror.AutoAccessibilityService
+import com.example.auto.mirror.MirrorPermissionActivity
 import com.example.data.local.RoutePinEntity
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
@@ -175,6 +177,9 @@ class AutoDashboardScreen(
                 )
             }
             launch {
+                app.phoneAppsRepository.refreshInstalledApps()
+            }
+            launch {
                 val prefs = app.userPreferencesRepository.preferences.first()
                 val weatherText = (app.weatherRepository.weatherState.value as? WeatherUiState.Success)?.info?.let {
                     "${it.temperatureC}°C ${it.conditionText}"
@@ -256,7 +261,8 @@ class AutoDashboardScreen(
                 current.copy(
                     activeTabId = tabId,
                     isTvVideoActive = false,
-                    showTvChannelGrid = false
+                    showTvChannelGrid = false,
+                    isMirrorViewActive = tabId == TAB_APPS && app.screenMirrorHolder.state.value.isMirroring
                 )
             }
         }
@@ -413,6 +419,86 @@ class AutoDashboardScreen(
 
     override fun onDismissWelcomeBanner() {
         surfaceState?.update { it.copy(welcomeBannerText = null) }
+    }
+
+    override fun onLaunchPhoneApp(packageName: String, label: String) {
+        app.screenMirrorHolder.setActiveAppLabel(label)
+        val launched = app.phoneAppsRepository.launchApp(packageName)
+        if (launched) {
+            surfaceState?.update {
+                it.copy(
+                    activeTabId = TAB_APPS,
+                    isMirrorViewActive = true
+                )
+            }
+            CarToast.makeText(carContext, "$label açılıyor", CarToast.LENGTH_SHORT).show()
+        } else {
+            CarToast.makeText(carContext, "$label başlatılamadı", CarToast.LENGTH_SHORT).show()
+        }
+        invalidateSafe()
+    }
+
+    override fun onToggleMirrorView(showMirror: Boolean) {
+        surfaceState?.update { it.copy(isMirrorViewActive = showMirror) }
+    }
+
+    override fun onMirrorTap(normX: Float, normY: Float) {
+        val service = AutoAccessibilityService.instance
+        if (service == null) {
+            CarToast.makeText(
+                carContext,
+                "Dokunmatik kontrol için telefondan Erişilebilirlik iznini açın.",
+                CarToast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        service.dispatchNormalizedTap(normX, normY)
+    }
+
+    override fun onMirrorSwipe(
+        startNormX: Float,
+        startNormY: Float,
+        endNormX: Float,
+        endNormY: Float
+    ) {
+        AutoAccessibilityService.instance?.dispatchNormalizedSwipe(
+            startNormX,
+            startNormY,
+            endNormX,
+            endNormY
+        )
+    }
+
+    override fun onMirrorGlobalAction(actionType: Int) {
+        val service = AutoAccessibilityService.instance
+        if (service == null) {
+            CarToast.makeText(
+                carContext,
+                "Erişilebilirlik servisi etkin değil.",
+                CarToast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        when (actionType) {
+            0 -> service.performGlobalBack()
+            1 -> service.performGlobalHome()
+            else -> service.performGlobalRecents()
+        }
+    }
+
+    override fun onRequestMirrorPermissionFromAuto() {
+        MirrorPermissionActivity.launch(app)
+        CarToast.makeText(
+            carContext,
+            "Telefonda ekran yansıtma iznini onaylayın.",
+            CarToast.LENGTH_LONG
+        ).show()
+    }
+
+    override fun onRefreshPhoneApps() {
+        lifecycleScope.launch {
+            app.phoneAppsRepository.refreshInstalledApps()
+        }
     }
 
     private fun buildFullScreenNavigationTemplate(): Template {
@@ -590,6 +676,17 @@ class AutoDashboardScreen(
                     }
                     .build()
             )
+            .addItem(
+                Row.Builder()
+                    .setImage(tintedIcon(R.drawable.ic_car_play, CarColor.RED), Row.IMAGE_TYPE_ICON)
+                    .setTitle("Telefon Uygulamaları")
+                    .addText("Kurulu uygulamaları telefonda açıp yansıt")
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(AutoDetailScreen(carContext, app, TAB_APPS))
+                    }
+                    .build()
+            )
 
         return ListTemplate.Builder()
             .setTitle("YolDostu")
@@ -722,6 +819,41 @@ class AutoDashboardScreen(
         return builder.build()
     }
 
+    internal fun buildAppsListTemplate(
+        includeHeader: Boolean,
+        title: String = "Telefon Uygulamaları",
+        headerAction: Action = Action.BACK
+    ): ListTemplate {
+        val listBuilder = ItemList.Builder()
+        val apps = app.phoneAppsRepository.apps.value.take(6)
+        if (apps.isEmpty()) {
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("Uygulamalar yükleniyor...")
+                    .addText("Telefon ekranından yansıtma izni verebilirsiniz")
+                    .build()
+            )
+        } else {
+            apps.forEach { entry ->
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle(entry.label)
+                        .addText(entry.packageName)
+                        .setOnClickListener {
+                            app.phoneAppsRepository.launchApp(entry.packageName)
+                            CarToast.makeText(carContext, "${entry.label} açılıyor", CarToast.LENGTH_SHORT).show()
+                        }
+                        .build()
+                )
+            }
+        }
+        val builder = ListTemplate.Builder().setSingleList(listBuilder.build())
+        if (includeHeader) {
+            builder.setTitle(title).setHeaderAction(headerAction)
+        }
+        return builder.build()
+    }
+
     private fun radioCategoryVisual(category: String): Pair<Int, CarColor> = when (category) {
         RadioRepository.CAT_TURKEY -> R.drawable.ic_car_radio to CarColor.RED
         RadioRepository.CAT_NEWS -> R.drawable.ic_car_news to CarColor.BLUE
@@ -786,6 +918,7 @@ class AutoDashboardScreen(
         const val TAB_WEATHER = "tab_weather"
         const val TAB_RADIO = "tab_radio"
         const val TAB_TV = "tab_tv"
+        const val TAB_APPS = "tab_apps"
 
         fun formatDistance(meters: Double): String {
             return if (meters < 1000.0) {
@@ -862,6 +995,7 @@ class AutoDetailScreen(
             AutoDashboardScreen.TAB_WEATHER -> helper.buildWeatherListTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_RADIO -> helper.buildRadioCategoryGridTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_TV -> helper.buildTvGridTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_APPS -> helper.buildAppsListTemplate(includeHeader = true)
             else -> helper.buildSpeedPaneTemplate(includeHeader = true)
         }
     }

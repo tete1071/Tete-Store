@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import androidx.car.app.connection.CarConnection
+import com.example.auto.mirror.PhoneAppsRepository
+import com.example.auto.mirror.ScreenMirrorStateHolder
 import com.example.data.local.GarageRepository
 import com.example.data.local.TripRepository
 import com.example.data.local.UserPreferencesRepository
@@ -41,6 +43,10 @@ class YolDostuApplication : Application() {
         private set
     lateinit var telemetryHolder: TelemetryStateHolder
         private set
+    lateinit var screenMirrorHolder: ScreenMirrorStateHolder
+        private set
+    lateinit var phoneAppsRepository: PhoneAppsRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -62,6 +68,8 @@ class YolDostuApplication : Application() {
             userPreferencesRepository = userPreferencesRepository,
             voiceAlertManager = voiceAlertManager
         )
+        screenMirrorHolder = ScreenMirrorStateHolder()
+        phoneAppsRepository = PhoneAppsRepository(this)
 
         runCatching {
             CarConnection(this).type.observeForever { connectionType ->
@@ -90,10 +98,21 @@ class YolDostuApplication : Application() {
                 setShowBadge(false)
             }
             manager.createNotificationChannel(tripChannel)
+
+            val mirrorChannel = NotificationChannel(
+                CHANNEL_SCREEN_MIRROR,
+                getString(R.string.notif_channel_mirror_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.notif_channel_mirror_desc)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(mirrorChannel)
         }
     }
 
     companion object {
         const val CHANNEL_TRIP_TRACKING = "trip_tracking_channel"
+        const val CHANNEL_SCREEN_MIRROR = "screen_mirror_channel"
     }
 }

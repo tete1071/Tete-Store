@@ -73,4 +73,20 @@
     <string name="notif_channel_trip_desc">Aktif sürüş sırasında GPS hız ve rota kaydı bildirimi</string>
     <string name="notif_trip_title">YolDostu Yol Kaydı Aktif</string>
     <string name="notif_trip_text">Anlık hız, ortalama hız ve rota kaydediliyor.</string>
+
+    <string name="youtube_hub_title">YouTube &amp; YT Music</string>
+    <string name="youtube_tab_video">YouTube</string>
+    <string name="youtube_tab_music">YT Music</string>
+    <string name="youtube_tab_apps">Uygulamalar</string>
+    <string name="youtube_search_hint">Şarkı, video veya kanal ara...</string>
+    <string name="youtube_open_app">Uygulamada Aç</string>
+    <string name="youtube_desktop_mode">Masaüstü</string>
+    <string name="youtube_safety_warning">Güvenli sürüş için araç hareket halindeyken veya Android Auto bağlıyken video oynatımı gizlenir. YT Music ses veya yolcu modunu kullanabilirsiniz.</string>
+    <string name="apps_launcher_notice">Ekran Yansıtma ve Erişilebilirlik Kontrolünü etkinleştirdiğinizde aşağıdaki tüm telefon uygulamalarını Android Auto ekranından açıp dokunmatik olarak yönetebilirsiniz.</string>
+    <string name="accessibility_service_label">YolDostu Araç Kontrolü</string>
+    <string name="accessibility_service_desc">Android Auto ekranındaki dokunma ve kaydırma hareketlerini telefonunuzdaki uygulamalara iletmek için kullanılır.</string>
+    <string name="notif_channel_mirror_name">Android Auto Ekran Yansıtma</string>
+    <string name="notif_channel_mirror_desc">Telefon ekranını ve uygulamaları Android Auto yüzeyine yansıtma servisi</string>
+    <string name="notif_mirror_title">YolDostu Ekran Yansıtma Aktif</string>
+    <string name="notif_mirror_text">Telefon uygulamaları Android Auto ekranına yansıtılıyor.</string>
 </resources>
