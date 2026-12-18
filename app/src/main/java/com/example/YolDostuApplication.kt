@@ -88,11 +88,13 @@ class YolDostuApplication : Application() {
             appContext = this
         )
 
-        runCatching {
-            CarConnection(this).type.observeForever { connectionType ->
-                telemetryHolder.updateAutoConnection(
-                    connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
-                )
+        if (hasCarConnectionProvider(this)) {
+            runCatching {
+                CarConnection(this).type.observeForever { connectionType ->
+                    telemetryHolder.updateAutoConnection(
+                        connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
+                    )
+                }
             }
         }
     }
@@ -132,5 +134,12 @@ class YolDostuApplication : Application() {
     companion object {
         const val CHANNEL_TRIP_TRACKING = "trip_tracking_channel"
         const val CHANNEL_SCREEN_MIRROR = "screen_mirror_channel"
+        private const val CAR_CONNECTION_AUTHORITY = "androidx.car.app.connection"
+
+        fun hasCarConnectionProvider(context: android.content.Context): Boolean {
+            return runCatching {
+                context.packageManager.resolveContentProvider(CAR_CONNECTION_AUTHORITY, 0) != null
+            }.getOrDefault(false)
+        }
     }
 }

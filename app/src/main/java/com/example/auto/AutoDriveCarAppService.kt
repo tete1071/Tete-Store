@@ -194,7 +194,7 @@ class AutoDriveSession(
     }
 
     override fun onStart(owner: LifecycleOwner) {
-        if (!connectionObserverRegistered) {
+        if (!connectionObserverRegistered && YolDostuApplication.hasCarConnectionProvider(carContext)) {
             connectionObserverRegistered = true
             runCatching {
                 CarConnection(carContext).type.observe(this) { connectionType ->

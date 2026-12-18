@@ -93,11 +93,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val app = application as YolDostuApplication
-        runCatching {
-            CarConnection(this).type.observe(this) { connectionType ->
-                app.telemetryHolder.updateAutoConnection(
-                    connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
-                )
+        if (YolDostuApplication.hasCarConnectionProvider(this)) {
+            runCatching {
+                CarConnection(this).type.observe(this) { connectionType ->
+                    app.telemetryHolder.updateAutoConnection(
+                        connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
+                    )
+                }
             }
         }
 
