@@ -61,12 +61,22 @@ class TelemetryStateHolder(
     private var manualStopWhileAutoConnected: Boolean = false
     private var stoppedElapsedSec: Long = 0L
 
+    val launchTimer = LaunchTimerTracker(
+        scope = scope,
+        onNewBest = { bestSec ->
+            scope.launch {
+                userPreferencesRepository?.saveBestZeroToHundredSec(bestSec)
+            }
+        }
+    )
+
     init {
         userPreferencesRepository?.let { repo ->
             scope.launch {
                 repo.preferences.collect { prefs ->
                     latestPrefs = prefs
                     voiceAlertManager?.isEnabled = prefs.voiceAlertsEnabled
+                    launchTimer.syncBest(prefs.bestZeroToHundredSec)
                 }
             }
         }
@@ -433,6 +443,7 @@ class TelemetryStateHolder(
                 )
             }
         }
+        launchTimer.onSpeedSample(effectiveSpeed)
     }
 
     fun updateCarHardwareSpeed(speedKmh: Float?) {
@@ -448,6 +459,17 @@ class TelemetryStateHolder(
                 maxSpeedKmh = updatedMax
             )
         }
+        if (speedKmh != null) {
+            launchTimer.onSpeedSample(speedKmh)
+        }
+    }
+
+    fun armLaunchTimer() {
+        launchTimer.arm(_state.value.currentSpeedKmh)
+    }
+
+    fun resetLaunchTimer() {
+        launchTimer.reset()
     }
 
     fun updateAutoConnection(connected: Boolean) {

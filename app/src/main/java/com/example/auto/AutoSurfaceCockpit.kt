@@ -134,6 +134,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FullscreenExit
+import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.CarBrandBadge
+import com.example.data.local.CockpitThemePreset
+import com.example.data.local.EqualizerPreset
 import com.example.data.local.MapTileStyle
 import com.example.data.local.RoutePinEntity
 import com.example.data.local.UserPreferences
@@ -166,7 +170,11 @@ data class AutoSurfaceState(
     val isMapFullscreen: Boolean = false,
     val headingUp: Boolean = true,
     val welcomeBannerText: String? = null,
-    val isMirrorViewActive: Boolean = false
+    val isMirrorViewActive: Boolean = false,
+    val pipMode: AutoPipMode = AutoPipMode.NONE,
+    val showStyleDialog: Boolean = false,
+    val showBrandSplash: Boolean = false,
+    val brandSplashWeatherText: String = "Hazırlanıyor"
 )
 
 interface AutoSurfaceActions {
@@ -193,6 +201,17 @@ interface AutoSurfaceActions {
     fun onMirrorGlobalAction(actionType: Int)
     fun onRequestMirrorPermissionFromAuto()
     fun onRefreshPhoneApps()
+    fun onSetEqualizerPreset(preset: EqualizerPreset)
+    fun onSetThemePreset(preset: CockpitThemePreset)
+    fun onSetWallpaperStyle(style: AutoWallpaperStyle)
+    fun onSetCarBrandBadge(badge: CarBrandBadge)
+    fun onToggleCinemaNightMode()
+    fun onToggleStyleDialog(show: Boolean)
+    fun onSetPipMode(mode: AutoPipMode)
+    fun onArmLaunchTimer()
+    fun onResetLaunchTimer()
+    fun onResetPeakG()
+    fun onDismissBrandSplash()
 }
 
 @Composable
@@ -247,111 +266,187 @@ fun AutoSurfaceCockpit(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                if (isFullScreenVideo) {
-                    Brush.verticalGradient(listOf(Color.Black, Color.Black))
-                } else {
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF101929),
-                            MaterialTheme.colorScheme.background
-                        )
-                    )
-                }
-            )
-            .padding(
-                start = padHorizontal,
-                top = padTop,
-                end = padHorizontal,
-                bottom = padBottom
-            )
+            .background(Color.Black)
     ) {
-        if (surfaceState.isMapFullscreen) {
-            AutoSurfaceFullscreenMapView(
-                telemetry = telemetry,
-                tileStyle = userPrefs.mapTileStyle,
-                headingUp = surfaceState.headingUp,
-                pois = pois,
-                pins = pins,
-                actions = actions,
+        if (!isFullScreenVideo) {
+            AutoWallpaperBackground(
+                style = userPrefs.autoWallpaperStyle,
+                cinemaNightMode = userPrefs.cinemaNightMode,
                 modifier = Modifier.fillMaxSize()
             )
-            return@Box
         }
 
-        when (surfaceState.activeTabId) {
-            AutoDashboardScreen.TAB_TV -> {
-                val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
-                if (surfaceState.isTvVideoActive && !surfaceState.showTvChannelGrid && activeChannel != null) {
-                    AutoSurfaceTvPlayer(
-                        channel = activeChannel,
-                        channels = tvChannels,
-                        speedKmh = telemetry.currentSpeedKmh,
-                        actions = actions,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    AutoSurfaceTvChannelGrid(
-                        channels = tvChannels,
-                        activeChannelId = activeChannel?.id,
-                        isTvVideoActive = surfaceState.isTvVideoActive,
-                        actions = actions,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            AutoDashboardScreen.TAB_RADIO -> {
-                AutoSurfaceRadioPlayer(
-                    stations = radioStations,
-                    activeStationId = surfaceState.activeRadioStationId,
-                    isPlaying = surfaceState.isRadioPlaying,
-                    isBuffering = surfaceState.isRadioBuffering,
-                    actions = actions,
-                    modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = padHorizontal,
+                    top = padTop,
+                    end = padHorizontal,
+                    bottom = padBottom
                 )
-            }
-
-            AutoDashboardScreen.TAB_WEATHER -> {
-                AutoSurfaceWeatherView(
-                    weatherState = weatherState,
-                    actions = actions,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            AutoDashboardScreen.TAB_APPS -> {
-                val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
-                val phoneApps by app.phoneAppsRepository.apps.collectAsStateWithLifecycle()
-                val isAccessibilityConnected by AutoAccessibilityService.isConnected.collectAsStateWithLifecycle()
-                AutoSurfacePhoneAppsView(
-                    mirrorState = mirrorState,
-                    phoneApps = phoneApps,
-                    isAccessibilityReady = isAccessibilityConnected || AutoAccessibilityService.isAccessibilityEnabled(app),
-                    preferMirrorView = surfaceState.isMirrorViewActive,
-                    actions = actions,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            else -> {
-                val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
-                    ?: radioStations.firstOrNull()
-                AutoSurfaceSpeedCockpit(
+        ) {
+            if (surfaceState.isMapFullscreen) {
+                AutoSurfaceFullscreenMapView(
                     telemetry = telemetry,
-                    weatherState = weatherState,
-                    activeStation = activeStation,
-                    isRadioPlaying = surfaceState.isRadioPlaying,
                     tileStyle = userPrefs.mapTileStyle,
                     headingUp = surfaceState.headingUp,
-                    welcomeBannerText = surfaceState.welcomeBannerText,
                     pois = pois,
                     pins = pins,
                     actions = actions,
                     modifier = Modifier.fillMaxSize()
                 )
+                return@Box
+            }
+
+            when (surfaceState.activeTabId) {
+                AutoDashboardScreen.TAB_SPORT -> {
+                    val motion by app.motionSensorTracker.state.collectAsStateWithLifecycle()
+                    val launchState by app.telemetryHolder.launchTimer.state.collectAsStateWithLifecycle()
+                    AutoSportCockpitView(
+                        speedKmh = telemetry.currentSpeedKmh,
+                        motion = motion,
+                        launchState = launchState,
+                        activeTheme = userPrefs.themePreset,
+                        onArmLaunch = { actions?.onArmLaunchTimer() },
+                        onResetLaunch = { actions?.onResetLaunchTimer() },
+                        onResetPeakG = { actions?.onResetPeakG() },
+                        onSelectTheme = { actions?.onSetThemePreset(it) },
+                        onBackToSpeed = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                AutoDashboardScreen.TAB_TV -> {
+                    val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
+                    if (surfaceState.isTvVideoActive && !surfaceState.showTvChannelGrid && activeChannel != null) {
+                        AutoSurfaceTvPlayer(
+                            channel = activeChannel,
+                            channels = tvChannels,
+                            speedKmh = telemetry.currentSpeedKmh,
+                            actions = actions,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AutoSurfaceTvChannelGrid(
+                            channels = tvChannels,
+                            activeChannelId = activeChannel?.id,
+                            isTvVideoActive = surfaceState.isTvVideoActive,
+                            actions = actions,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                AutoDashboardScreen.TAB_RADIO -> {
+                    AutoSurfaceRadioPlayer(
+                        stations = radioStations,
+                        activeStationId = surfaceState.activeRadioStationId,
+                        isPlaying = surfaceState.isRadioPlaying,
+                        isBuffering = surfaceState.isRadioBuffering,
+                        eqPreset = userPrefs.equalizerPreset,
+                        actions = actions,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                AutoDashboardScreen.TAB_WEATHER -> {
+                    AutoSurfaceWeatherView(
+                        weatherState = weatherState,
+                        actions = actions,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                AutoDashboardScreen.TAB_APPS -> {
+                    val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
+                    val phoneApps by app.phoneAppsRepository.apps.collectAsStateWithLifecycle()
+                    val isAccessibilityConnected by AutoAccessibilityService.isConnected.collectAsStateWithLifecycle()
+                    AutoSurfacePhoneAppsView(
+                        mirrorState = mirrorState,
+                        phoneApps = phoneApps,
+                        isAccessibilityReady = isAccessibilityConnected || AutoAccessibilityService.isAccessibilityEnabled(app),
+                        preferMirrorView = surfaceState.isMirrorViewActive,
+                        actions = actions,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                else -> {
+                    val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
+                        ?: radioStations.firstOrNull()
+                    AutoSurfaceSpeedCockpit(
+                        telemetry = telemetry,
+                        weatherState = weatherState,
+                        activeStation = activeStation,
+                        isRadioPlaying = surfaceState.isRadioPlaying,
+                        tileStyle = userPrefs.mapTileStyle,
+                        headingUp = surfaceState.headingUp,
+                        welcomeBannerText = surfaceState.welcomeBannerText,
+                        carBrandBadge = userPrefs.carBrandBadge,
+                        cinemaNightMode = userPrefs.cinemaNightMode,
+                        pipMode = surfaceState.pipMode,
+                        pois = pois,
+                        pins = pins,
+                        actions = actions,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            if (surfaceState.pipMode != AutoPipMode.NONE && surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED) {
+                val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
+                    ?: radioStations.firstOrNull()
+                val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
+                AutoSplitPipOverlay(
+                    pipMode = surfaceState.pipMode,
+                    activeStation = activeStation,
+                    isRadioPlaying = surfaceState.isRadioPlaying,
+                    isRadioBuffering = surfaceState.isRadioBuffering,
+                    eqPreset = userPrefs.equalizerPreset,
+                    activeChannel = activeChannel,
+                    onToggleRadioPlayPause = { actions?.onToggleRadioPlayPause() },
+                    onStepRadio = { actions?.onStepRadio(it) },
+                    onExpand = {
+                        val targetTab = if (surfaceState.pipMode == AutoPipMode.TV) {
+                            AutoDashboardScreen.TAB_TV
+                        } else {
+                            AutoDashboardScreen.TAB_RADIO
+                        }
+                        actions?.onSetPipMode(AutoPipMode.NONE)
+                        actions?.onSelectTab(targetTab)
+                    },
+                    onClose = { actions?.onSetPipMode(AutoPipMode.NONE) },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 6.dp, bottom = 58.dp)
+                )
             }
         }
+
+        if (surfaceState.showStyleDialog) {
+            AutoStyleCustomizerDialog(
+                activeTheme = userPrefs.themePreset,
+                activeWallpaper = userPrefs.autoWallpaperStyle,
+                activeBrand = userPrefs.carBrandBadge,
+                cinemaNightMode = userPrefs.cinemaNightMode,
+                onSelectTheme = { actions?.onSetThemePreset(it) },
+                onSelectWallpaper = { actions?.onSetWallpaperStyle(it) },
+                onSelectBrand = { actions?.onSetCarBrandBadge(it) },
+                onToggleCinemaNightMode = { actions?.onToggleCinemaNightMode() },
+                onDismiss = { actions?.onToggleStyleDialog(false) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        AutoBrandWelcomeSplash(
+            visible = surfaceState.showBrandSplash,
+            badge = userPrefs.carBrandBadge,
+            modelLabel = userPrefs.carModelLabel,
+            weatherText = surfaceState.brandSplashWeatherText,
+            onDismiss = { actions?.onDismissBrandSplash() },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -464,6 +559,9 @@ private fun AutoSurfaceSpeedCockpit(
     tileStyle: MapTileStyle,
     headingUp: Boolean,
     welcomeBannerText: String?,
+    carBrandBadge: CarBrandBadge,
+    cinemaNightMode: Boolean,
+    pipMode: AutoPipMode,
     pois: List<NearbyPoi>,
     pins: List<RoutePinEntity>,
     actions: AutoSurfaceActions?,
@@ -737,9 +835,83 @@ private fun AutoSurfaceSpeedCockpit(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Surface(
+                            onClick = { actions?.onToggleStyleDialog(true) },
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AutoBrandBadgeEmblem(
+                                    badge = carBrandBadge,
+                                    accent = accents.cyan,
+                                    size = 24.dp
+                                )
+                                Text("Tema", style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPORT) },
+                            border = BorderStroke(1.dp, accents.amber.copy(alpha = 0.7f)),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Speed, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Spor", maxLines = 1, color = accents.amber, fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val nextPip = when (pipMode) {
+                                    AutoPipMode.NONE -> AutoPipMode.RADIO
+                                    AutoPipMode.RADIO -> AutoPipMode.TV
+                                    AutoPipMode.TV -> AutoPipMode.NONE
+                                }
+                                actions?.onSetPipMode(nextPip)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (pipMode != AutoPipMode.NONE) accents.emerald else accents.cardBorder
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(
+                                text = when (pipMode) {
+                                    AutoPipMode.NONE -> "Mini Pencere"
+                                    AutoPipMode.RADIO -> "PiP: Radyo"
+                                    AutoPipMode.TV -> "PiP: TV"
+                                },
+                                maxLines = 1,
+                                color = if (pipMode != AutoPipMode.NONE) accents.emerald else Color.White
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { actions?.onToggleCinemaNightMode() },
+                            border = BorderStroke(
+                                1.dp,
+                                if (cinemaNightMode) accents.cyan else accents.cardBorder
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(
+                                text = if (cinemaNightMode) "Gece: Açık" else "Gece",
+                                maxLines = 1,
+                                color = if (cinemaNightMode) accents.cyan else Color.White
+                            )
+                        }
+
                         Button(
                             onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
                             colors = ButtonDefaults.buttonColors(
@@ -747,9 +919,7 @@ private fun AutoSurfaceSpeedCockpit(
                                 contentColor = Color.White
                             ),
                             border = BorderStroke(1.dp, accents.coral.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
+                            modifier = Modifier.height(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Apps,
@@ -759,9 +929,8 @@ private fun AutoSurfaceSpeedCockpit(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "YouTube & Uygulamalar",
+                                text = "Uygulamalar",
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -826,6 +995,7 @@ private fun AutoSurfaceRadioPlayer(
     activeStationId: String?,
     isPlaying: Boolean,
     isBuffering: Boolean,
+    eqPreset: EqualizerPreset,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
@@ -949,6 +1119,17 @@ private fun AutoSurfaceRadioPlayer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        AutoAudioSpectrumVisualizer(
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            eqPreset = eqPreset,
+                            accentColor = if (isPlaying) accents.emerald else accents.cyan,
+                            barCount = 22,
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .height(36.dp)
+                                .padding(top = 4.dp)
+                        )
                     }
 
                     // Tactile Transport Controls
@@ -1007,6 +1188,11 @@ private fun AutoSurfaceRadioPlayer(
                             )
                         }
                     }
+
+                    AutoEqualizerBar(
+                        activePreset = eqPreset,
+                        onSelect = { actions?.onSetEqualizerPreset(it) }
+                    )
                 }
             }
         }
@@ -1456,7 +1642,7 @@ private fun AutoSurfaceWeatherView(
 }
 
 @Composable
-private fun AutoMiniMetricCard(
+internal fun AutoMiniMetricCard(
     label: String,
     value: String,
     accent: Color,

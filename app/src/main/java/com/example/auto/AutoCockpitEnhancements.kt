@@ -1,0 +1,1231 @@
+package com.example.auto
+
+import android.view.LayoutInflater
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import com.example.R
+import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.CarBrandBadge
+import com.example.data.local.CockpitThemePreset
+import com.example.data.local.EqualizerPreset
+import com.example.data.radio.RadioStation
+import com.example.data.tv.TvChannel
+import com.example.location.LaunchTimerPhase
+import com.example.location.LaunchTimerState
+import com.example.location.MotionTelemetry
+import com.example.ui.theme.LocalCockpitAccents
+import com.example.ui.theme.MonoFontFamily
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+enum class AutoPipMode(val label: String) {
+    NONE("Kapalı"),
+    RADIO("Mini Radyo"),
+    TV("Mini TV")
+}
+
+@Composable
+fun AutoWallpaperBackground(
+    style: AutoWallpaperStyle,
+    cinemaNightMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    Box(modifier = modifier) {
+        when (style) {
+            AutoWallpaperStyle.CARBON_CYAN -> {
+                Image(
+                    painter = painterResource(id = R.drawable.img_bg_carbon_cyan_1797617936564),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            AutoWallpaperStyle.SPORT_CRIMSON -> {
+                Image(
+                    painter = painterResource(id = R.drawable.img_bg_sport_crimson_1797617935790),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            AutoWallpaperStyle.NIGHT_AURORA -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(color = Color(0xFF03070B))
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accents.emerald.copy(alpha = 0.24f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.16f, size.height * 0.18f),
+                            radius = size.maxDimension * 0.65f
+                        )
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accents.cyan.copy(alpha = 0.22f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.85f, size.height * 0.22f),
+                            radius = size.maxDimension * 0.62f
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF020408).copy(alpha = 0.85f)
+                            )
+                        )
+                    )
+                }
+            }
+            AutoWallpaperStyle.NONE -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF101929),
+                                    MaterialTheme.colorScheme.background
+                                )
+                            )
+                        )
+                )
+            }
+        }
+
+        // Dark scrim keeps foreground gauges razor-sharp; Cinema Night Mode deepens dimming for low-glare driving.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    if (cinemaNightMode) {
+                        Color.Black.copy(alpha = 0.72f)
+                    } else {
+                        Color(0xFF04070D).copy(alpha = 0.42f)
+                    }
+                )
+        )
+    }
+}
+
+@Composable
+fun AutoBrandBadgeEmblem(
+    badge: CarBrandBadge,
+    accent: Color,
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(size)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = this.size.minDimension / 2f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.28f),
+                        Color(0xFF0B111C).copy(alpha = 0.94f)
+                    )
+                ),
+                radius = r
+            )
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        accent,
+                        Color.White.copy(alpha = 0.75f),
+                        accent.copy(alpha = 0.45f)
+                    )
+                ),
+                radius = r - 2.dp.toPx(),
+                style = Stroke(width = 2.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.14f),
+                radius = r * 0.76f,
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+        Text(
+            text = badge.monogram,
+            color = Color.White,
+            fontFamily = MonoFontFamily,
+            fontWeight = FontWeight.Black,
+            fontSize = (size.value * 0.34f).sp,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun AutoBrandWelcomeSplash(
+    visible: Boolean,
+    badge: CarBrandBadge,
+    modelLabel: String,
+    weatherText: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val clockText = remember(visible) {
+        SimpleDateFormat("HH:mm", Locale.forLanguageTag("tr-TR")).format(Date())
+    }
+    val transition = rememberInfiniteTransition(label = "brandGlow")
+    val pulse by transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "brandGlowPulse"
+    )
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(260)),
+        exit = fadeOut(tween(420)),
+        modifier = modifier
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF03060B).copy(alpha = 0.94f))
+                .clickable(onClick = onDismiss)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accents.cyan.copy(alpha = 0.22f * pulse),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = size.minDimension * 0.56f
+                    )
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(24.dp)
+            ) {
+                AutoBrandBadgeEmblem(
+                    badge = badge,
+                    accent = accents.cyan,
+                    size = 96.dp
+                )
+                Text(
+                    text = badge.label.uppercase(Locale.forLanguageTag("tr-TR")),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 3.sp,
+                    color = Color.White
+                )
+                if (modelLabel.isNotBlank()) {
+                    Text(
+                        text = modelLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = accents.cyan,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Surface(
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.4f)),
+                    shape = CircleShape
+                ) {
+                    Text(
+                        text = "$clockText • $weatherText • İyi Sürüşler",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+                Text(
+                    text = "Geçmek için dokunun",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.45f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AutoAudioSpectrumVisualizer(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    eqPreset: EqualizerPreset,
+    accentColor: Color,
+    barCount: Int = 20,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "audioSpectrum")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (isPlaying) 1350 else 2800,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "spectrumPhase"
+    )
+
+    Canvas(modifier = modifier) {
+        val gap = 4.dp.toPx()
+        val totalGap = gap * (barCount - 1)
+        val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(2f)
+        val maxH = size.height
+
+        for (i in 0 until barCount) {
+            val normPos = i.toFloat() / (barCount - 1).coerceAtLeast(1)
+            val eqWeight = when (eqPreset) {
+                EqualizerPreset.BASS_BOOST -> if (normPos < 0.35f) 1.15f else 0.72f
+                EqualizerPreset.VOICE -> if (normPos in 0.25f..0.75f) 1.08f else 0.52f
+                EqualizerPreset.NIGHT -> 0.58f
+                EqualizerPreset.NORMAL -> 0.88f
+            }
+
+            val amp = when {
+                isPlaying -> {
+                    val w1 = (sin(phase * 1.4f + i * 0.72f) + 1f) * 0.5f
+                    val w2 = (sin(phase * 2.1f - i * 0.48f) + 1f) * 0.5f
+                    val base = (0.22f + (w1 * 0.52f + w2 * 0.26f) * eqWeight).coerceIn(0.16f, 0.96f)
+                    base
+                }
+                isBuffering -> {
+                    val wave = (sin(phase * 1.6f + i * 0.55f) + 1f) * 0.5f
+                    0.14f + wave * 0.28f
+                }
+                else -> 0.10f
+            }
+
+            val barHeight = (maxH * amp).coerceAtLeast(4.dp.toPx())
+            val x = i * (barWidth + gap)
+            val y = maxH - barHeight
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        if (eqPreset == EqualizerPreset.NIGHT) accentColor.copy(alpha = 0.65f) else accentColor,
+                        accentColor.copy(alpha = 0.22f)
+                    ),
+                    startY = y,
+                    endY = maxH
+                ),
+                topLeft = Offset(x, y),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+fun AutoEqualizerBar(
+    activePreset: EqualizerPreset,
+    onSelect: (EqualizerPreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp)
+    ) {
+        items(EqualizerPreset.entries, key = { it.name }) { preset ->
+            val shortLabel = when (preset) {
+                EqualizerPreset.NORMAL -> "Normal"
+                EqualizerPreset.VOICE -> "Konuşma"
+                EqualizerPreset.BASS_BOOST -> "Bas +"
+                EqualizerPreset.NIGHT -> "Gece EQ"
+            }
+            val selected = activePreset == preset
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(preset) },
+                label = {
+                    Text(
+                        text = shortLabel,
+                        maxLines = 1,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = accents.cyan.copy(alpha = 0.25f),
+                    selectedLabelColor = accents.cyan
+                ),
+                modifier = Modifier.height(48.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun AutoSportCockpitView(
+    speedKmh: Float,
+    motion: MotionTelemetry,
+    launchState: LaunchTimerState,
+    activeTheme: CockpitThemePreset,
+    onArmLaunch: () -> Unit,
+    onResetLaunch: () -> Unit,
+    onResetPeakG: () -> Unit,
+    onSelectTheme: (CockpitThemePreset) -> Unit,
+    onBackToSpeed: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val currentG = hypot(motion.lateralG, motion.longitudinalG)
+
+    Row(
+        modifier = modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Left: Live 2D G-Force Ball Gauge
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+            border = BorderStroke(1.5.dp, accents.cyan.copy(alpha = 0.5f)),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "G-FORCE ÖLÇER",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black,
+                            color = accents.cyan
+                        )
+                        Text(
+                            text = if (motion.hasSensor) "Canlı ivmeölçer" else "Sensör bulunamadı",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onResetPeakG,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Peak", maxLines = 1)
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .aspectRatio(1f)
+                        .padding(6.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val maxR = size.minDimension / 2f - 8.dp.toPx()
+
+                        // Concentric G rings (0.5G, 1.0G, 1.5G)
+                        listOf(0.33f, 0.66f, 1f).forEachIndexed { idx, frac ->
+                            drawCircle(
+                                color = if (idx == 2) accents.coral.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f),
+                                radius = maxR * frac,
+                                center = c,
+                                style = Stroke(width = if (idx == 1) 2.dp.toPx() else 1.2.dp.toPx())
+                            )
+                        }
+                        // Crosshair
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.14f),
+                            start = Offset(c.x - maxR, c.y),
+                            end = Offset(c.x + maxR, c.y),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.14f),
+                            start = Offset(c.x, c.y - maxR),
+                            end = Offset(c.x, c.y + maxR),
+                            strokeWidth = 1.dp.toPx()
+                        )
+
+                        // Peak halo ring
+                        val peakNorm = (motion.peakG / 1.5f).coerceIn(0f, 1f)
+                        if (peakNorm > 0.05f) {
+                            drawCircle(
+                                color = accents.amber.copy(alpha = 0.55f),
+                                radius = maxR * peakNorm,
+                                center = c,
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
+
+                        // Live ball position
+                        val normX = (motion.lateralG / 1.5f).coerceIn(-1f, 1f)
+                        val normY = (motion.longitudinalG / 1.5f).coerceIn(-1f, 1f)
+                        val ball = Offset(c.x + normX * maxR, c.y + normY * maxR)
+
+                        drawLine(
+                            color = accents.cyan.copy(alpha = 0.65f),
+                            start = c,
+                            end = ball,
+                            strokeWidth = 3.dp.toPx()
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(accents.cyan, accents.cyan.copy(alpha = 0.12f)),
+                                center = ball,
+                                radius = 18.dp.toPx()
+                            ),
+                            radius = 18.dp.toPx(),
+                            center = ball
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 7.dp.toPx(),
+                            center = ball
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AutoMiniMetricCard(
+                        label = "Anlık G",
+                        value = String.format(Locale.US, "%.2f G", currentG),
+                        accent = accents.cyan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AutoMiniMetricCard(
+                        label = "Maks (Peak)",
+                        value = String.format(Locale.US, "%.2f G", motion.peakG),
+                        accent = accents.amber,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AutoMiniMetricCard(
+                        label = "Yanal / Boyl.",
+                        value = String.format(Locale.US, "%.1f / %.1f", motion.lateralG, motion.longitudinalG),
+                        accent = accents.emerald,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Right: 0-100 Timer + Tilt Horizon + Quick Theme Switcher
+        Column(
+            modifier = Modifier
+                .weight(1.1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // 0-100 km/h Launch Timer Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                border = BorderStroke(
+                    1.5.dp,
+                    when (launchState.phase) {
+                        LaunchTimerPhase.RUNNING -> accents.emerald
+                        LaunchTimerPhase.ARMED -> accents.amber
+                        LaunchTimerPhase.FINISHED -> accents.cyan
+                        LaunchTimerPhase.IDLE -> accents.cardBorder
+                    }
+                ),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = accents.amber, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = "0–100 KM/S KRONOMETRE",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                color = Color.White
+                            )
+                        }
+                        Surface(
+                            color = when (launchState.phase) {
+                                LaunchTimerPhase.RUNNING -> accents.emerald.copy(alpha = 0.2f)
+                                LaunchTimerPhase.ARMED -> accents.amber.copy(alpha = 0.22f)
+                                LaunchTimerPhase.FINISHED -> accents.cyan.copy(alpha = 0.22f)
+                                LaunchTimerPhase.IDLE -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                text = launchState.phase.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = when (launchState.phase) {
+                                    LaunchTimerPhase.RUNNING -> accents.emerald
+                                    LaunchTimerPhase.ARMED -> accents.amber
+                                    LaunchTimerPhase.FINISHED -> accents.cyan
+                                    LaunchTimerPhase.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%.2f s", launchState.elapsedSec),
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 36.sp,
+                            color = Color.White
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "Hız: ${speedKmh.roundToInt()} km/s",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accents.cyan
+                            )
+                            Text(
+                                text = "0–60: ${launchState.split0To60Sec?.let { String.format(Locale.US, "%.2f s", it) } ?: "--"} • En İyi: ${launchState.bestResultSec?.let { String.format(Locale.US, "%.2f s", it) } ?: "--"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accents.amber
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onArmLaunch,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accents.emerald,
+                                contentColor = Color(0xFF042218)
+                            ),
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (launchState.phase == LaunchTimerPhase.ARMED) "Hazır • Kalkış Yap" else "Ölçümü Hazırla",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onResetLaunch,
+                            modifier = Modifier
+                                .weight(0.9f)
+                                .height(48.dp)
+                        ) {
+                            Text("Sıfırla", maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            // Pitch & Roll Artificial Horizon Tilt Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                border = BorderStroke(1.dp, accents.cardBorder),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f)
+                    ) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val r = size.minDimension / 2f - 4.dp.toPx()
+                        drawCircle(color = Color(0xFF0B1322), radius = r, center = c)
+                        rotate(degrees = -motion.rollDeg.coerceIn(-35f, 35f), pivot = c) {
+                            val pitchOffset = (motion.pitchDeg.coerceIn(-30f, 30f) / 30f) * (r * 0.6f)
+                            drawLine(
+                                color = accents.cyan,
+                                start = Offset(c.x - r * 0.78f, c.y + pitchOffset),
+                                end = Offset(c.x + r * 0.78f, c.y + pitchOffset),
+                                strokeWidth = 3.dp.toPx()
+                            )
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.35f),
+                                start = Offset(c.x - r * 0.35f, c.y + pitchOffset - r * 0.25f),
+                                end = Offset(c.x + r * 0.35f, c.y + pitchOffset - r * 0.25f),
+                                strokeWidth = 1.5.dp.toPx()
+                            )
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.35f),
+                                start = Offset(c.x - r * 0.35f, c.y + pitchOffset + r * 0.25f),
+                                end = Offset(c.x + r * 0.35f, c.y + pitchOffset + r * 0.25f),
+                                strokeWidth = 1.5.dp.toPx()
+                            )
+                        }
+                        // Center car silhouette chevron
+                        val p = Path().apply {
+                            moveTo(c.x - 16.dp.toPx(), c.y + 4.dp.toPx())
+                            lineTo(c.x, c.y - 4.dp.toPx())
+                            lineTo(c.x + 16.dp.toPx(), c.y + 4.dp.toPx())
+                        }
+                        drawPath(path = p, color = accents.amber, style = Stroke(width = 2.5.dp.toPx()))
+                        drawCircle(
+                            color = accents.cyan.copy(alpha = 0.55f),
+                            radius = r,
+                            center = c,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "EĞİM & YAN YATMA",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Ön/Arka Eğim: ${String.format(Locale.US, "%+.0f°", motion.pitchDeg)}",
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (abs(motion.pitchDeg) > 15f) accents.amber else accents.cyan
+                        )
+                        Text(
+                            text = "Yanal Yatış: ${String.format(Locale.US, "%+.0f°", motion.rollDeg)}",
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (abs(motion.rollDeg) > 15f) accents.coral else accents.emerald
+                        )
+                    }
+                }
+            }
+
+            // Quick Theme Switcher + Back
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onBackToSpeed,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Kokpit", maxLines = 1)
+                }
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(CockpitThemePreset.entries, key = { it.name }) { preset ->
+                        FilterChip(
+                            selected = activeTheme == preset,
+                            onClick = { onSelectTheme(preset) },
+                            label = { Text(preset.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accents.cyan.copy(alpha = 0.25f),
+                                selectedLabelColor = accents.cyan
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AutoStyleCustomizerDialog(
+    activeTheme: CockpitThemePreset,
+    activeWallpaper: AutoWallpaperStyle,
+    activeBrand: CarBrandBadge,
+    cinemaNightMode: Boolean,
+    onSelectTheme: (CockpitThemePreset) -> Unit,
+    onSelectWallpaper: (AutoWallpaperStyle) -> Unit,
+    onSelectBrand: (CarBrandBadge) -> Unit,
+    onToggleCinemaNightMode: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(onClick = onDismiss)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.5.dp, accents.cyan.copy(alpha = 0.65f)),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, tint = accents.cyan)
+                        Text(
+                            text = "Kokpit Görünümü & Marka",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Kapat")
+                    }
+                }
+
+                // Cinema Night Mode row
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = accents.amber)
+                            Column {
+                                Text("Gece Sinema Modu", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Göz yormayan ultra koyu sürüş görünümü",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = cinemaNightMode,
+                            onCheckedChange = { onToggleCinemaNightMode() }
+                        )
+                    }
+                }
+
+                // Wallpaper selector
+                Text("Duvar Kağıdı", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AutoWallpaperStyle.entries, key = { it.name }) { style ->
+                        FilterChip(
+                            selected = activeWallpaper == style,
+                            onClick = { onSelectWallpaper(style) },
+                            label = { Text(style.label, maxLines = 1) },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+
+                // Accent Theme selector
+                Text("Renk Teması", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CockpitThemePreset.entries, key = { it.name }) { preset ->
+                        FilterChip(
+                            selected = activeTheme == preset,
+                            onClick = { onSelectTheme(preset) },
+                            label = { Text(preset.label, maxLines = 1) },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+
+                // Car Brand Badge selector
+                Text("Araç Markası Logosu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CarBrandBadge.entries, key = { it.name }) { badge ->
+                        FilterChip(
+                            selected = activeBrand == badge,
+                            onClick = { onSelectBrand(badge) },
+                            leadingIcon = {
+                                AutoBrandBadgeEmblem(
+                                    badge = badge,
+                                    accent = if (activeBrand == badge) accents.cyan else Color.Gray,
+                                    size = 24.dp
+                                )
+                            },
+                            label = { Text(badge.label, maxLines = 1) },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun AutoSplitPipOverlay(
+    pipMode: AutoPipMode,
+    activeStation: RadioStation?,
+    isRadioPlaying: Boolean,
+    isRadioBuffering: Boolean,
+    eqPreset: EqualizerPreset,
+    activeChannel: TvChannel?,
+    onToggleRadioPlayPause: () -> Unit,
+    onStepRadio: (Int) -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (pipMode == AutoPipMode.NONE) return
+    val accents = LocalCockpitAccents.current
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF060A12).copy(alpha = 0.94f)),
+        border = BorderStroke(1.5.dp, if (pipMode == AutoPipMode.TV) accents.coral else accents.emerald),
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier
+            .width(268.dp)
+    ) {
+        when (pipMode) {
+            AutoPipMode.RADIO -> {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (isRadioPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                                contentDescription = null,
+                                tint = accents.emerald,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = activeStation?.name ?: "Canlı Radyo",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row {
+                            IconButton(onClick = onExpand) {
+                                Icon(Icons.Rounded.OpenInFull, contentDescription = "Büyüt", tint = accents.cyan, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = onClose) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    AutoAudioSpectrumVisualizer(
+                        isPlaying = isRadioPlaying,
+                        isBuffering = isRadioBuffering,
+                        eqPreset = eqPreset,
+                        accentColor = if (isRadioPlaying) accents.emerald else accents.cyan,
+                        barCount = 16,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onToggleRadioPlayPause,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accents.emerald,
+                                contentColor = Color(0xFF042218)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (isRadioPlaying) "Duraklat" else "Oynat", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onStepRadio(1) },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+            AutoPipMode.TV -> {
+                val context = LocalContext.current
+                val streamUrl = activeChannel?.streamUrl
+                val miniPlayer = remember(context) {
+                    ExoPlayer.Builder(context)
+                        .setMediaSourceFactory(
+                            DefaultMediaSourceFactory(
+                                DefaultHttpDataSource.Factory()
+                                    .setUserAgent("YolDostu/1.0")
+                                    .setAllowCrossProtocolRedirects(true)
+                            )
+                        )
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(C.USAGE_MEDIA)
+                                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                                .build(),
+                            true
+                        )
+                        .build()
+                }
+                LaunchedEffect(streamUrl) {
+                    if (!streamUrl.isNullOrBlank()) {
+                        val item = MediaItem.Builder()
+                            .setUri(streamUrl)
+                            .setMimeType(if (streamUrl.contains(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
+                            .build()
+                        miniPlayer.setMediaItem(item)
+                        miniPlayer.prepare()
+                        miniPlayer.playWhenReady = true
+                    }
+                }
+                DisposableEffect(miniPlayer) {
+                    onDispose { miniPlayer.release() }
+                }
+
+                Column(modifier = Modifier.padding(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black)
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                (LayoutInflater.from(ctx).inflate(R.layout.view_auto_player_texture, null, false) as PlayerView).apply {
+                                    useController = false
+                                    player = miniPlayer
+                                }
+                            },
+                            update = { it.player = miniPlayer },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = accents.coral, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = activeChannel?.name ?: "Canlı TV",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row {
+                                IconButton(onClick = onExpand) {
+                                    Icon(Icons.Rounded.OpenInFull, contentDescription = "Tam Ekran", tint = accents.cyan, modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(onClick = onClose) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            AutoPipMode.NONE -> Unit
+        }
+    }
+}

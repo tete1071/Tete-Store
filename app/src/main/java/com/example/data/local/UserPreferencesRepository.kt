@@ -45,6 +45,28 @@ enum class EqualizerPreset(val label: String) {
     NIGHT("Gece Modu")
 }
 
+enum class AutoWallpaperStyle(val label: String) {
+    NONE("Klasik Koyu"),
+    CARBON_CYAN("Karbon Neon"),
+    SPORT_CRIMSON("Spor Kırmızı"),
+    NIGHT_AURORA("Gece Aurora")
+}
+
+enum class CarBrandBadge(val label: String, val monogram: String) {
+    YOLDOSTU("YolDostu", "YD"),
+    TOGG("Togg", "T"),
+    VOLKSWAGEN("Volkswagen", "VW"),
+    BMW("BMW", "B"),
+    MERCEDES("Mercedes", "M"),
+    AUDI("Audi", "A"),
+    RENAULT("Renault", "R"),
+    FIAT("Fiat", "F"),
+    FORD("Ford", "FD"),
+    TOYOTA("Toyota", "TY"),
+    HYUNDAI("Hyundai", "H"),
+    PEUGEOT("Peugeot", "P")
+}
+
 data class VehicleProfile(
     val fuelType: FuelType = FuelType.GASOLINE,
     val consumptionPer100Km: Double = FuelType.GASOLINE.defaultConsumption,
@@ -85,7 +107,12 @@ data class UserPreferences(
     val equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
     val lastRadioStationId: String? = null,
     val autoResumeRadio: Boolean = true,
-    val breakReminderMinutes: Int = 120
+    val breakReminderMinutes: Int = 120,
+    val autoWallpaperStyle: AutoWallpaperStyle = AutoWallpaperStyle.CARBON_CYAN,
+    val carBrandBadge: CarBrandBadge = CarBrandBadge.YOLDOSTU,
+    val carModelLabel: String = "",
+    val cinemaNightMode: Boolean = false,
+    val bestZeroToHundredSec: Float? = null
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -113,6 +140,11 @@ class UserPreferencesRepository(private val context: Context) {
         val lastRadioId = stringPreferencesKey("last_radio_station_id")
         val autoResumeRadio = booleanPreferencesKey("auto_resume_radio")
         val breakMinutes = intPreferencesKey("break_reminder_minutes")
+        val wallpaperStyle = stringPreferencesKey("auto_wallpaper_style")
+        val carBrand = stringPreferencesKey("car_brand_badge")
+        val carModel = stringPreferencesKey("car_model_label")
+        val cinemaNight = booleanPreferencesKey("cinema_night_mode")
+        val bestZeroHundred = doublePreferencesKey("best_zero_to_hundred_sec")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -130,6 +162,12 @@ class UserPreferencesRepository(private val context: Context) {
         val eq = runCatching {
             EqualizerPreset.valueOf(prefs[Keys.eqPreset] ?: EqualizerPreset.NORMAL.name)
         }.getOrDefault(EqualizerPreset.NORMAL)
+        val wallpaper = runCatching {
+            AutoWallpaperStyle.valueOf(prefs[Keys.wallpaperStyle] ?: AutoWallpaperStyle.CARBON_CYAN.name)
+        }.getOrDefault(AutoWallpaperStyle.CARBON_CYAN)
+        val brand = runCatching {
+            CarBrandBadge.valueOf(prefs[Keys.carBrand] ?: CarBrandBadge.YOLDOSTU.name)
+        }.getOrDefault(CarBrandBadge.YOLDOSTU)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -171,7 +209,12 @@ class UserPreferencesRepository(private val context: Context) {
             equalizerPreset = eq,
             lastRadioStationId = prefs[Keys.lastRadioId],
             autoResumeRadio = prefs[Keys.autoResumeRadio] ?: true,
-            breakReminderMinutes = prefs[Keys.breakMinutes] ?: 120
+            breakReminderMinutes = prefs[Keys.breakMinutes] ?: 120,
+            autoWallpaperStyle = wallpaper,
+            carBrandBadge = brand,
+            carModelLabel = prefs[Keys.carModel].orEmpty(),
+            cinemaNightMode = prefs[Keys.cinemaNight] ?: false,
+            bestZeroToHundredSec = prefs[Keys.bestZeroHundred]?.toFloat()
         )
     }
 
@@ -228,6 +271,40 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setBreakReminderMinutes(minutes: Int) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.breakMinutes] = minutes.coerceIn(30, 240)
+        }
+    }
+
+    suspend fun setAutoWallpaperStyle(style: AutoWallpaperStyle) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.wallpaperStyle] = style.name
+        }
+    }
+
+    suspend fun setCarBrandBadge(badge: CarBrandBadge) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.carBrand] = badge.name
+        }
+    }
+
+    suspend fun setCarModelLabel(label: String) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.carModel] = label.trim().take(24)
+        }
+    }
+
+    suspend fun setCinemaNightMode(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.cinemaNight] = enabled
+        }
+    }
+
+    suspend fun saveBestZeroToHundredSec(seconds: Float) {
+        if (seconds <= 0f) return
+        context.userPrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.bestZeroHundred]
+            if (current == null || seconds < current) {
+                prefs[Keys.bestZeroHundred] = seconds.toDouble()
+            }
         }
     }
 

@@ -417,6 +417,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onSaveWorkHere = { viewModel.saveWorkHere() },
                             onClearWork = { viewModel.clearWork() },
                             onSelectThemePreset = { viewModel.setThemePreset(it) },
+                            onSelectWallpaperStyle = { viewModel.setAutoWallpaperStyle(it) },
+                            onSelectCarBrandBadge = { viewModel.setCarBrandBadge(it) },
+                            onToggleCinemaNightMode = { viewModel.setCinemaNightMode(it) },
                             onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
                             onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
                             onBack = { navController.popBackStack() }

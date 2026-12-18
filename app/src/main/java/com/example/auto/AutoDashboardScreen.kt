@@ -34,6 +34,10 @@ import com.example.R
 import com.example.YolDostuApplication
 import com.example.auto.mirror.AutoAccessibilityService
 import com.example.auto.mirror.MirrorPermissionActivity
+import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.CarBrandBadge
+import com.example.data.local.CockpitThemePreset
+import com.example.data.local.EqualizerPreset
 import com.example.data.local.RoutePinEntity
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
@@ -73,6 +77,7 @@ class AutoDashboardScreen(
     private var pendingInvalidateJob: Job? = null
     private var lastInvalidationTime: Long = 0L
     private var autoResumeAttempted: Boolean = false
+    private var hasShownBrandSplash: Boolean = false
 
     private val mediaListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -191,19 +196,31 @@ class AutoDashboardScreen(
                 val weatherText = (app.weatherRepository.weatherState.value as? WeatherUiState.Success)?.info?.let {
                     "${it.temperatureC}°C ${it.conditionText}"
                 } ?: "Hava hazırlanıyor"
+                val shouldShowSplash = !hasShownBrandSplash
+                hasShownBrandSplash = true
                 surfaceState?.update {
                     it.copy(
                         headingUp = prefs.mapFollowHeading,
-                        welcomeBannerText = "Hoş geldiniz • $weatherText"
+                        welcomeBannerText = "Hoş geldiniz • $weatherText",
+                        showBrandSplash = shouldShowSplash,
+                        brandSplashWeatherText = weatherText
                     )
                 }
-                delay(9000L)
+                if (shouldShowSplash) {
+                    delay(3400L)
+                    surfaceState?.update { it.copy(showBrandSplash = false) }
+                }
+                delay(7000L)
                 surfaceState?.update { it.copy(welcomeBannerText = null) }
             }
+        }
+        if (activeTabId == TAB_SPORT) {
+            app.motionSensorTracker.start()
         }
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        app.motionSensorTracker.stop()
         pendingInvalidateJob?.cancel()
         pendingInvalidateJob = null
         collectJob?.cancel()
@@ -272,6 +289,11 @@ class AutoDashboardScreen(
 
     override fun onSelectTab(tabId: String) {
         activeTabId = tabId
+        if (tabId == TAB_SPORT) {
+            app.motionSensorTracker.start()
+        } else {
+            app.motionSensorTracker.stop()
+        }
         surfaceState?.update { current ->
             if (tabId == TAB_TV) {
                 mediaController?.pause()
@@ -280,13 +302,21 @@ class AutoDashboardScreen(
                     activeTabId = TAB_TV,
                     tvVideoChannel = channel,
                     isTvVideoActive = channel != null,
-                    showTvChannelGrid = channel == null
+                    showTvChannelGrid = channel == null,
+                    pipMode = AutoPipMode.NONE,
+                    showStyleDialog = false
                 )
             } else {
                 current.copy(
                     activeTabId = tabId,
                     isTvVideoActive = false,
                     showTvChannelGrid = false,
+                    showStyleDialog = false,
+                    pipMode = if (tabId == TAB_RADIO && current.pipMode == AutoPipMode.RADIO) {
+                        AutoPipMode.NONE
+                    } else {
+                        current.pipMode
+                    },
                     isMirrorViewActive = tabId == TAB_APPS && app.screenMirrorHolder.state.value.isMirroring
                 )
             }
@@ -532,6 +562,88 @@ class AutoDashboardScreen(
         }
     }
 
+    override fun onSetEqualizerPreset(preset: EqualizerPreset) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setEqualizerPreset(preset)
+        }
+        CarToast.makeText(carContext, "EQ: ${preset.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onSetThemePreset(preset: CockpitThemePreset) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setThemePreset(preset)
+        }
+        CarToast.makeText(carContext, "Tema: ${preset.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onSetWallpaperStyle(style: AutoWallpaperStyle) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setAutoWallpaperStyle(style)
+        }
+        CarToast.makeText(carContext, "Duvar kağıdı: ${style.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onSetCarBrandBadge(badge: CarBrandBadge) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setCarBrandBadge(badge)
+        }
+        CarToast.makeText(carContext, "Marka: ${badge.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onToggleCinemaNightMode() {
+        lifecycleScope.launch {
+            val current = app.userPreferencesRepository.preferences.first().cinemaNightMode
+            val next = !current
+            app.userPreferencesRepository.setCinemaNightMode(next)
+            CarToast.makeText(
+                carContext,
+                if (next) "Gece Sinema Modu açıldı" else "Gece Sinema Modu kapatıldı",
+                CarToast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    override fun onToggleStyleDialog(show: Boolean) {
+        surfaceState?.update { it.copy(showStyleDialog = show) }
+    }
+
+    override fun onSetPipMode(mode: AutoPipMode) {
+        if (mode == AutoPipMode.TV) {
+            mediaController?.pause()
+            val fallbackChannel = surfaceState?.value?.tvVideoChannel ?: channels.firstOrNull()
+            if (fallbackChannel == null) {
+                CarToast.makeText(carContext, "TV kanalı bulunamadı", CarToast.LENGTH_SHORT).show()
+                return
+            }
+            surfaceState?.update {
+                it.copy(
+                    pipMode = AutoPipMode.TV,
+                    tvVideoChannel = fallbackChannel
+                )
+            }
+        } else {
+            surfaceState?.update { it.copy(pipMode = mode) }
+        }
+    }
+
+    override fun onArmLaunchTimer() {
+        app.telemetryHolder.armLaunchTimer()
+        CarToast.makeText(carContext, "0–100 km/s ölçümü hazır! Kalkış yapabilirsiniz.", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onResetLaunchTimer() {
+        app.telemetryHolder.resetLaunchTimer()
+    }
+
+    override fun onResetPeakG() {
+        app.motionSensorTracker.resetPeak()
+        CarToast.makeText(carContext, "Peak G sıfırlandı", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onDismissBrandSplash() {
+        surfaceState?.update { it.copy(showBrandSplash = false) }
+    }
+
     private fun buildFullScreenNavigationTemplate(): Template {
         // Car App Library allows at most 1 label button on an ActionStrip; keep active tab labeled and others crisp tinted icons so all 4 tabs stay visible.
         val speedActionBuilder = Action.Builder()
@@ -704,6 +816,17 @@ class AutoDashboardScreen(
                     .setBrowsable(true)
                     .setOnClickListener {
                         screenManager.push(AutoDetailScreen(carContext, app, TAB_TV))
+                    }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setImage(tintedIcon(R.drawable.ic_car_speed, CarColor.YELLOW), Row.IMAGE_TYPE_ICON)
+                    .setTitle("Spor Kokpit & 0–100")
+                    .addText("G-Force ölçer, eğim ve hızlanma kronometresi")
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(AutoDetailScreen(carContext, app, TAB_SPORT))
                     }
                     .build()
             )
@@ -947,6 +1070,7 @@ class AutoDashboardScreen(
     companion object {
         private const val MIN_INVALIDATE_INTERVAL_MS = 1200L
         const val TAB_SPEED = "tab_speed"
+        const val TAB_SPORT = "tab_sport"
         const val TAB_WEATHER = "tab_weather"
         const val TAB_RADIO = "tab_radio"
         const val TAB_TV = "tab_tv"
@@ -1028,6 +1152,7 @@ class AutoDetailScreen(
             AutoDashboardScreen.TAB_RADIO -> helper.buildRadioCategoryGridTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_TV -> helper.buildTvGridTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_APPS -> helper.buildAppsListTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_SPORT -> helper.buildSpeedPaneTemplate(includeHeader = true, title = "Spor Kokpit")
             else -> helper.buildSpeedPaneTemplate(includeHeader = true)
         }
     }

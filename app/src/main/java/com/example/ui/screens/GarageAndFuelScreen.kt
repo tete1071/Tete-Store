@@ -61,6 +61,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.auto.AutoBrandBadgeEmblem
+import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.FuelLogEntity
 import com.example.data.local.MaintenanceReminderEntity
@@ -90,6 +93,9 @@ fun GarageAndFuelScreen(
     onSaveWorkHere: () -> Unit,
     onClearWork: () -> Unit,
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
+    onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit = {},
+    onSelectCarBrandBadge: (CarBrandBadge) -> Unit = {},
+    onToggleCinemaNightMode: (Boolean) -> Unit = {},
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
     onBack: () -> Unit
@@ -412,7 +418,7 @@ fun GarageAndFuelScreen(
                             }
                             item {
                                 Card(shape = RoundedCornerShape(16.dp)) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text("Kokpit & Gösterge Teması", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             CockpitThemePreset.entries.forEach { preset ->
@@ -422,6 +428,47 @@ fun GarageAndFuelScreen(
                                                     label = { Text(preset.label) }
                                                 )
                                             }
+                                        }
+                                        Text("Android Auto Duvar Kağıdı", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            AutoWallpaperStyle.entries.forEach { style ->
+                                                FilterChip(
+                                                    selected = userPreferences.autoWallpaperStyle == style,
+                                                    onClick = { onSelectWallpaperStyle(style) },
+                                                    label = { Text(style.label) }
+                                                )
+                                            }
+                                        }
+                                        Text("Araç Markası Logosu (Açılış)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CarBrandBadge.entries.forEach { badge ->
+                                                FilterChip(
+                                                    selected = userPreferences.carBrandBadge == badge,
+                                                    onClick = { onSelectCarBrandBadge(badge) },
+                                                    leadingIcon = {
+                                                        AutoBrandBadgeEmblem(
+                                                            badge = badge,
+                                                            accent = if (userPreferences.carBrandBadge == badge) accents.cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            size = 20.dp
+                                                        )
+                                                    },
+                                                    label = { Text(badge.label) }
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Gece Sinema Modu", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                                Text("Araç ekranında göz yormayan koyu mod", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Switch(
+                                                checked = userPreferences.cinemaNightMode,
+                                                onCheckedChange = onToggleCinemaNightMode
+                                            )
                                         }
                                     }
                                 }

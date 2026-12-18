@@ -14,6 +14,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.YolDostuApplication
+import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
 import com.example.data.local.FuelLogEntity
@@ -244,6 +246,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemePreset(preset: CockpitThemePreset) {
         viewModelScope.launch {
             app.userPreferencesRepository.setThemePreset(preset)
+        }
+    }
+
+    fun setAutoWallpaperStyle(style: AutoWallpaperStyle) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setAutoWallpaperStyle(style)
+        }
+    }
+
+    fun setCarBrandBadge(badge: CarBrandBadge) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setCarBrandBadge(badge)
+        }
+    }
+
+    fun setCarModelLabel(label: String) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setCarModelLabel(label)
+        }
+    }
+
+    fun setCinemaNightMode(enabled: Boolean) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setCinemaNightMode(enabled)
         }
     }
 
