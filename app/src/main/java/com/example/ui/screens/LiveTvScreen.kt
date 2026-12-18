@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -100,6 +102,7 @@ fun LiveTvScreen(
     isFullscreen: Boolean = false,
     onFullscreenChange: (Boolean) -> Unit = {},
     onSelectChannel: (TvChannel) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onAddCustomChannel: (name: String, category: String, url: String) -> Unit,
     onRemoveCustomChannel: (String) -> Unit,
     onConfirmPassenger: () -> Unit,
@@ -117,9 +120,13 @@ fun LiveTvScreen(
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showFullscreenHud by remember { mutableStateOf(true) }
 
-    val categories = remember(channels) { listOf("Tümü") + channels.map { it.category }.distinct() }
+    val categories = remember(channels) { listOf("Tümü", "Favoriler") + channels.map { it.category }.distinct() }
     val filteredChannels = remember(channels, selectedCategory) {
-        if (selectedCategory == "Tümü") channels else channels.filter { it.category == selectedCategory }
+        when (selectedCategory) {
+            "Tümü" -> channels
+            "Favoriler" -> channels.filter { it.isFavorite }
+            else -> channels.filter { it.category == selectedCategory }
+        }
     }
 
     val drivingBlocked = false
@@ -622,6 +629,16 @@ fun LiveTvScreen(
                                     text = channel.category,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleFavorite(channel.id) },
+                                modifier = Modifier.testTag("tv_favorite_button_${channel.id}")
+                            ) {
+                                Icon(
+                                    imageVector = if (channel.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    contentDescription = if (channel.isFavorite) "Favoriden çıkar" else "Favoriye ekle",
+                                    tint = if (channel.isFavorite) accents.amber else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (channel.isCustom) {

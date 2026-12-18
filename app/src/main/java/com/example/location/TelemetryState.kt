@@ -19,5 +19,9 @@ data class TelemetryState(
     val accuracyMeters: Float? = null,
     val speedLimitKmh: Int = 90,
     val isAutoConnected: Boolean = false,
-    val carHardwareSpeedKmh: Float? = null
+    val carHardwareSpeedKmh: Float? = null,
+    val liveDrivingScore: Int = 100,
+    val liveMovingSeconds: Long = 0L,
+    val liveIdleSeconds: Long = 0L,
+    val liveEstimatedCost: Double = 0.0
 )

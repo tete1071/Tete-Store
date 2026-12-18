@@ -14,11 +14,15 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.YolDostuApplication
+import com.example.data.local.FuelType
+import com.example.data.local.MapTileStyle
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
+import com.example.data.local.UserPreferences
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
+import com.example.location.GeocoderHelper
 import com.example.location.TelemetryState
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
@@ -46,6 +50,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val telemetryState: StateFlow<TelemetryState> = app.telemetryHolder.state
     val weatherState: StateFlow<WeatherUiState> = app.weatherRepository.weatherState
+    val userPreferences: StateFlow<UserPreferences> = app.userPreferencesRepository.preferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
     val trips: StateFlow<List<TripEntity>> = app.tripRepository.allTrips
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val tvChannels: StateFlow<List<TvChannel>> = app.tvChannelRepository.channels
@@ -139,6 +145,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleVoiceAlerts() {
+        val next = !userPreferences.value.voiceAlertsEnabled
+        viewModelScope.launch {
+            app.userPreferencesRepository.setVoiceAlertsEnabled(next)
+        }
+    }
+
+    fun updateVehicleProfile(fuelType: FuelType, consumptionPer100Km: Double, pricePerUnit: Double) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.updateVehicleProfile(fuelType, consumptionPer100Km, pricePerUnit)
+        }
+    }
+
+    fun setMapTileStyle(style: MapTileStyle) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setMapTileStyle(style)
+        }
+    }
+
+    fun saveManualParkedCar() {
+        app.telemetryHolder.saveManualParkedCar()
+    }
+
+    fun clearParkedCar() {
+        viewModelScope.launch {
+            app.userPreferencesRepository.clearParkedCar()
+        }
+    }
+
+    fun backfillTripAddresses(trip: TripEntity, points: List<TrackPointEntity>) {
+        if (points.isEmpty()) return
+        viewModelScope.launch {
+            val first = points.first()
+            val last = points.last()
+            val startAddr = trip.startAddress ?: GeocoderHelper.reverseGeocodeLabel(app, first.latitude, first.longitude)
+            val endAddr = trip.endAddress ?: GeocoderHelper.reverseGeocodeLabel(app, last.latitude, last.longitude)
+            if (startAddr != null || endAddr != null) {
+                app.tripRepository.updateTripAddresses(trip.id, startAddr, endAddr)
+            }
+        }
+    }
+
     fun refreshWeather(useGpsIfAvailable: Boolean = true) {
         viewModelScope.launch {
             val state = telemetryState.value
@@ -147,6 +195,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 app.weatherRepository.refreshForLocation()
             }
+            checkWeatherHazardAlert()
+        }
+    }
+
+    private fun checkWeatherHazardAlert() {
+        val info = (weatherState.value as? WeatherUiState.Success)?.info ?: return
+        val hazardousCode = info.weatherCode in setOf(45, 48, 51, 53, 55, 61, 63, 65, 71, 73, 75, 80, 81, 82, 95, 96, 99)
+        if (hazardousCode || info.temperatureC <= 2 || info.windSpeedKmh >= 45) {
+            app.voiceAlertManager.announceWeatherHazard(info.drivingAdvice)
         }
     }
 
@@ -168,6 +225,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedChannelId.value = channel.id
     }
 
+    fun toggleTvFavorite(channelId: String) {
+        viewModelScope.launch {
+            app.tvChannelRepository.toggleFavorite(channelId)
+        }
+    }
+
     fun addCustomChannel(name: String, category: String, url: String) {
         viewModelScope.launch {
             app.tvChannelRepository.addCustomChannel(name, category, url)
@@ -177,6 +240,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeCustomChannel(id: String) {
         viewModelScope.launch {
             app.tvChannelRepository.removeCustomChannel(id)
+        }
+    }
+
+    fun toggleRadioFavorite(stationId: String) {
+        viewModelScope.launch {
+            app.radioRepository.toggleFavorite(stationId)
         }
     }
 

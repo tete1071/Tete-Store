@@ -7,5 +7,6 @@ data class RadioStation(
     val country: String,
     val genre: String,
     val streamUrl: String,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val isFavorite: Boolean = false
 )

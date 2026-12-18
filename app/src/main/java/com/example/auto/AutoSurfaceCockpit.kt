@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -105,6 +106,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.data.local.MapTileStyle
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
@@ -435,13 +437,18 @@ private fun AutoSurfaceSpeedCockpit(
                         ) {
                             RoutePathCanvas(
                                 points = telemetry.livePoints,
+                                tileStyle = MapTileStyle.DARK,
+                                speedLimitKmh = telemetry.speedLimitKmh,
+                                currentLat = telemetry.lastLatitude,
+                                currentLon = telemetry.lastLongitude,
+                                bearingDegrees = telemetry.bearingDegrees,
                                 modifier = Modifier.fillMaxSize()
                             )
                             Text(
                                 text = if (telemetry.isTracking) {
-                                    "Canlı Rota (${telemetry.pointCount} nokta)"
+                                    "Canlı Harita (${telemetry.pointCount} nokta • ${telemetry.liveDrivingScore}p)"
                                 } else {
-                                    "Canlı Rota İzi"
+                                    "Canlı Harita & Rota"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = accents.cyan,
@@ -553,9 +560,13 @@ private fun AutoSurfaceRadioPlayer(
 ) {
     val accents = LocalCockpitAccents.current
     var selectedCategory by remember { mutableStateOf("Tümü") }
-    val categories = remember(stations) { listOf("Tümü") + stations.map { it.category }.distinct() }
+    val categories = remember(stations) { listOf("Tümü", "Favoriler") + stations.map { it.category }.distinct() }
     val filteredStations = remember(stations, selectedCategory) {
-        if (selectedCategory == "Tümü") stations else stations.filter { it.category == selectedCategory }
+        when (selectedCategory) {
+            "Tümü" -> stations
+            "Favoriler" -> stations.filter { it.isFavorite }
+            else -> stations.filter { it.category == selectedCategory }
+        }
     }
     val activeStation = stations.firstOrNull { it.id == activeStationId } ?: stations.firstOrNull()
 
@@ -825,9 +836,13 @@ private fun AutoSurfaceTvChannelGrid(
 ) {
     val accents = LocalCockpitAccents.current
     var selectedCategory by remember { mutableStateOf("Tümü") }
-    val categories = remember(channels) { listOf("Tümü") + channels.map { it.category }.distinct() }
+    val categories = remember(channels) { listOf("Tümü", "Favoriler") + channels.map { it.category }.distinct() }
     val filteredChannels = remember(channels, selectedCategory) {
-        if (selectedCategory == "Tümü") channels else channels.filter { it.category == selectedCategory }
+        when (selectedCategory) {
+            "Tümü" -> channels
+            "Favoriler" -> channels.filter { it.isFavorite }
+            else -> channels.filter { it.category == selectedCategory }
+        }
     }
     Column(
         modifier = modifier,

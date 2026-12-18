@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,18 +23,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
@@ -40,8 +48,10 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.VoiceOverOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -54,29 +64,47 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auto.AutoDashboardScreen
 import com.example.auto.formatCompass
+import com.example.data.local.FuelType
+import com.example.data.local.MapTileStyle
+import com.example.data.local.ParkedCarLocation
+import com.example.data.local.UserPreferences
+import com.example.data.local.VehicleProfile
 import com.example.data.radio.RadioStation
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
+import com.example.location.TripAnalyticsCalculator
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val SpeedLimitPresets = listOf(0, 50, 80, 90, 110, 130)
@@ -85,11 +113,17 @@ private val SpeedLimitPresets = listOf(0, 50, 80, 90, 110, 130)
 fun DriveDashboardScreen(
     telemetry: TelemetryState,
     weatherState: WeatherUiState,
+    userPreferences: UserPreferences,
     hasLocationPermission: Boolean,
     activeRadioStation: RadioStation?,
     isRadioPlaying: Boolean,
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
+    onToggleVoiceAlerts: () -> Unit = {},
+    onSaveVehicleProfile: (FuelType, Double, Double) -> Unit = { _, _, _ -> },
+    onSetMapStyle: (MapTileStyle) -> Unit = {},
+    onSaveParkedCar: () -> Unit = {},
+    onClearParkedCar: () -> Unit = {},
     onRequestLocationPermission: () -> Unit,
     onToggleTrip: () -> Unit,
     onResetMetrics: () -> Unit,
@@ -103,6 +137,7 @@ fun DriveDashboardScreen(
     val accents = LocalCockpitAccents.current
     val scrollState = rememberScrollState()
     val isOverLimit = telemetry.speedLimitKmh > 0 && telemetry.currentSpeedKmh > telemetry.speedLimitKmh
+    var showFuelDialog by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -128,13 +163,13 @@ fun DriveDashboardScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Status Row: Brand + Android Auto Status + Mini Weather Pill
+            // Top Status Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium,
@@ -158,14 +193,16 @@ fun DriveDashboardScreen(
                                 stringResource(R.string.auto_standby)
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (telemetry.isAutoConnected) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (telemetry.isAutoConnected) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     // Weather quick pill
                     Surface(
@@ -177,19 +214,19 @@ fun DriveDashboardScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.WbSunny,
                                 contentDescription = stringResource(R.string.weather_title),
                                 tint = accents.amber,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             val weatherLabel = when (weatherState) {
                                 WeatherUiState.Loading -> "..."
                                 is WeatherUiState.Error -> weatherState.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
-                                is WeatherUiState.Success -> "${weatherState.info.temperatureC}°C • ${weatherState.info.locationName}"
+                                is WeatherUiState.Success -> "${weatherState.info.temperatureC}°C"
                             }
                             Text(
                                 text = weatherLabel,
@@ -197,6 +234,32 @@ fun DriveDashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                    }
+
+                    IconButton(
+                        onClick = onToggleVoiceAlerts,
+                        modifier = Modifier.testTag("drive_voice_alert_button")
+                    ) {
+                        Icon(
+                            imageVector = if (userPreferences.voiceAlertsEnabled) {
+                                Icons.Rounded.RecordVoiceOver
+                            } else {
+                                Icons.Rounded.VoiceOverOff
+                            },
+                            contentDescription = "Sesli Uyarılar",
+                            tint = if (userPreferences.voiceAlertsEnabled) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showFuelDialog = true },
+                        modifier = Modifier.testTag("drive_fuel_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalGasStation,
+                            contentDescription = "Yakıt Ayarları",
+                            tint = accents.amber
+                        )
                     }
 
                     IconButton(
@@ -275,6 +338,13 @@ fun DriveDashboardScreen(
                             onResetMetrics = onResetMetrics,
                             onSelectSpeedLimit = onSelectSpeedLimit
                         )
+                        ParkedCarCard(
+                            parkedCar = userPreferences.parkedCar,
+                            currentLat = telemetry.lastLatitude,
+                            currentLon = telemetry.lastLongitude,
+                            onSaveParkedCar = onSaveParkedCar,
+                            onClearParkedCar = onClearParkedCar
+                        )
                     }
                     Column(
                         modifier = Modifier.weight(1f),
@@ -288,7 +358,11 @@ fun DriveDashboardScreen(
                             onNext = onNextRadio,
                             onOpenRadio = onOpenRadio
                         )
-                        LiveRouteCanvasCard(telemetry = telemetry)
+                        LiveRouteCanvasCard(
+                            telemetry = telemetry,
+                            userPreferences = userPreferences,
+                            onSetMapStyle = onSetMapStyle
+                        )
                     }
                 }
             } else {
@@ -302,6 +376,13 @@ fun DriveDashboardScreen(
                     onSelectSpeedLimit = onSelectSpeedLimit
                 )
                 TelemetryMetricsSection(telemetry = telemetry)
+                ParkedCarCard(
+                    parkedCar = userPreferences.parkedCar,
+                    currentLat = telemetry.lastLatitude,
+                    currentLon = telemetry.lastLongitude,
+                    onSaveParkedCar = onSaveParkedCar,
+                    onClearParkedCar = onClearParkedCar
+                )
                 MiniRadioControlCard(
                     station = activeRadioStation,
                     isPlaying = isRadioPlaying,
@@ -309,7 +390,166 @@ fun DriveDashboardScreen(
                     onNext = onNextRadio,
                     onOpenRadio = onOpenRadio
                 )
-                LiveRouteCanvasCard(telemetry = telemetry)
+                LiveRouteCanvasCard(
+                    telemetry = telemetry,
+                    userPreferences = userPreferences,
+                    onSetMapStyle = onSetMapStyle
+                )
+            }
+        }
+    }
+
+    if (showFuelDialog) {
+        VehicleFuelSettingsDialog(
+            initialProfile = userPreferences.vehicleProfile,
+            onDismiss = { showFuelDialog = false },
+            onSave = { fuelType, consumption, price ->
+                onSaveVehicleProfile(fuelType, consumption, price)
+                showFuelDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ParkedCarCard(
+    parkedCar: ParkedCarLocation?,
+    currentLat: Double?,
+    currentLon: Double?,
+    onSaveParkedCar: () -> Unit,
+    onClearParkedCar: () -> Unit
+) {
+    val context = LocalContext.current
+    val accents = LocalCockpitAccents.current
+    val timeFmt = remember { SimpleDateFormat("dd MMM • HH:mm", Locale.forLanguageTag("tr-TR")) }
+
+    if (parkedCar == null) {
+        if (currentLat != null && currentLon != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, accents.cardBorder),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalParking,
+                            contentDescription = null,
+                            tint = accents.emerald
+                        )
+                        Column {
+                            Text(
+                                text = "Aracım Burada",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Android Auto kesilince otomatik veya buradan manuel kaydedilir",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onSaveParkedCar,
+                        modifier = Modifier.testTag("save_parked_car_button")
+                    ) {
+                        Text("Kaydet")
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val distanceText = if (currentLat != null && currentLon != null) {
+        val dist = TripAnalyticsCalculator.haversineMeters(currentLat, currentLon, parkedCar.latitude, parkedCar.longitude)
+        val bearing = TripAnalyticsCalculator.bearingDegrees(currentLat, currentLon, parkedCar.latitude, parkedCar.longitude)
+        "${AutoDashboardScreen.formatDistance(dist)} • ${formatCompass(bearing)}"
+    } else {
+        "Konum kaydedildi"
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = accents.emerald.copy(alpha = 0.1f)),
+        border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.55f)),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.testTag("parked_car_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = accents.emerald.copy(alpha = 0.2f),
+                shape = CircleShape,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalParking,
+                        contentDescription = null,
+                        tint = accents.emerald
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Aracım Burada • $distanceText",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accents.emerald
+                )
+                Text(
+                    text = buildString {
+                        append(parkedCar.address ?: "${String.format(Locale.US, "%.4f, %.4f", parkedCar.latitude, parkedCar.longitude)}")
+                        append(" • ")
+                        append(timeFmt.format(Date(parkedCar.savedAtMillis)))
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledIconButton(
+                onClick = {
+                    val uri = Uri.parse(
+                        "geo:${parkedCar.latitude},${parkedCar.longitude}?q=${parkedCar.latitude},${parkedCar.longitude}(Aracım)"
+                    )
+                    val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(mapIntent) }
+                },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = accents.emerald,
+                    contentColor = Color(0xFF042219)
+                ),
+                modifier = Modifier.testTag("navigate_parked_car_button")
+            ) {
+                Icon(Icons.Rounded.DirectionsWalk, contentDescription = "Araca Yürü")
+            }
+            IconButton(
+                onClick = onClearParkedCar,
+                modifier = Modifier.testTag("clear_parked_car_button")
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Park Yerini Temizle")
             }
         }
     }
@@ -475,7 +715,6 @@ private fun SpeedGaugeSection(
 private fun TelemetryMetricsSection(telemetry: TelemetryState) {
     val accents = LocalCockpitAccents.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Primary Trip Computer Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -506,7 +745,6 @@ private fun TelemetryMetricsSection(telemetry: TelemetryState) {
             )
         }
 
-        // Secondary Sensor Telemetry Row: Compass Heading, Altitude, GPS Precision
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -626,7 +864,11 @@ private fun MiniRadioControlCard(
 }
 
 @Composable
-private fun LiveRouteCanvasCard(telemetry: TelemetryState) {
+private fun LiveRouteCanvasCard(
+    telemetry: TelemetryState,
+    userPreferences: UserPreferences,
+    onSetMapStyle: (MapTileStyle) -> Unit
+) {
     val accents = LocalCockpitAccents.current
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -639,23 +881,53 @@ private fun LiveRouteCanvasCard(telemetry: TelemetryState) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Canlı Rota İzi",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column {
+                    Text(
+                        text = "Canlı Harita & Rota İzi",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (telemetry.isTracking) {
+                        Text(
+                            text = "Puan: ${telemetry.liveDrivingScore} • ~${String.format(Locale.forLanguageTag("tr-TR"), "%.1f ₺", telemetry.liveEstimatedCost)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accents.emerald
+                        )
+                    }
+                }
                 Text(
                     text = "${telemetry.pointCount} ${stringResource(R.string.points_label)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = accents.cyan
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(MapTileStyle.entries) { style ->
+                    FilterChip(
+                        selected = userPreferences.mapTileStyle == style,
+                        onClick = { onSetMapStyle(style) },
+                        label = { Text(style.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accents.cyan.copy(alpha = 0.2f),
+                            selectedLabelColor = accents.cyan
+                        )
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             RoutePathCanvas(
                 points = telemetry.livePoints,
+                tileStyle = userPreferences.mapTileStyle,
+                interactive = true,
+                speedLimitKmh = telemetry.speedLimitKmh,
+                parkedCar = userPreferences.parkedCar,
+                currentLat = telemetry.lastLatitude,
+                currentLon = telemetry.lastLongitude,
+                bearingDegrees = telemetry.bearingDegrees,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(170.dp)
+                    .height(210.dp)
                     .background(
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
                         shape = MaterialTheme.shapes.small
@@ -663,6 +935,73 @@ private fun LiveRouteCanvasCard(telemetry: TelemetryState) {
             )
         }
     }
+}
+
+@Composable
+private fun VehicleFuelSettingsDialog(
+    initialProfile: VehicleProfile,
+    onDismiss: () -> Unit,
+    onSave: (FuelType, Double, Double) -> Unit
+) {
+    var selectedFuel by remember { mutableStateOf(initialProfile.fuelType) }
+    var consumptionText by remember { mutableStateOf(initialProfile.consumptionPer100Km.toString()) }
+    var priceText by remember { mutableStateOf(initialProfile.pricePerUnit.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Yakıt / Enerji Profili") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(FuelType.entries) { type ->
+                        FilterChip(
+                            selected = selectedFuel == type,
+                            onClick = {
+                                selectedFuel = type
+                                consumptionText = type.defaultConsumption.toString()
+                                priceText = type.defaultPricePerUnit.toString()
+                            },
+                            label = { Text(type.label) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = consumptionText,
+                    onValueChange = { consumptionText = it },
+                    label = { Text("Tüketim (${selectedFuel.unitLabel} / 100 km)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it },
+                    label = { Text("Birim Fiyat (₺ / ${selectedFuel.unitLabel})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cons = consumptionText.replace(",", ".").toDoubleOrNull()
+                        ?: selectedFuel.defaultConsumption
+                    val price = priceText.replace(",", ".").toDoubleOrNull()
+                        ?: selectedFuel.defaultPricePerUnit
+                    onSave(selectedFuel, cons, price)
+                }
+            ) {
+                Text(stringResource(R.string.tv_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tv_cancel))
+            }
+        }
+    )
 }
 
 @Composable

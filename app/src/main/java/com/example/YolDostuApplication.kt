@@ -6,11 +6,13 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.car.app.connection.CarConnection
 import com.example.data.local.TripRepository
+import com.example.data.local.UserPreferencesRepository
 import com.example.data.local.YolDostuDatabase
 import com.example.data.radio.RadioRepository
 import com.example.data.tv.TvChannelRepository
 import com.example.data.weather.WeatherRepository
 import com.example.location.TelemetryStateHolder
+import com.example.location.VoiceAlertManager
 
 class YolDostuApplication : Application() {
 
@@ -18,11 +20,15 @@ class YolDostuApplication : Application() {
         private set
     lateinit var tripRepository: TripRepository
         private set
+    lateinit var userPreferencesRepository: UserPreferencesRepository
+        private set
     lateinit var weatherRepository: WeatherRepository
         private set
     lateinit var tvChannelRepository: TvChannelRepository
         private set
     lateinit var radioRepository: RadioRepository
+        private set
+    lateinit var voiceAlertManager: VoiceAlertManager
         private set
     lateinit var telemetryHolder: TelemetryStateHolder
         private set
@@ -33,10 +39,17 @@ class YolDostuApplication : Application() {
 
         database = YolDostuDatabase.getInstance(this)
         tripRepository = TripRepository(database.tripDao())
+        userPreferencesRepository = UserPreferencesRepository(this)
         weatherRepository = WeatherRepository(this)
         tvChannelRepository = TvChannelRepository(this)
         radioRepository = RadioRepository(this)
-        telemetryHolder = TelemetryStateHolder(this, tripRepository)
+        voiceAlertManager = VoiceAlertManager(this)
+        telemetryHolder = TelemetryStateHolder(
+            context = this,
+            tripRepository = tripRepository,
+            userPreferencesRepository = userPreferencesRepository,
+            voiceAlertManager = voiceAlertManager
+        )
 
         runCatching {
             CarConnection(this).type.observeForever { connectionType ->
@@ -45,6 +58,11 @@ class YolDostuApplication : Application() {
                 )
             }
         }
+    }
+
+    override fun onTerminate() {
+        voiceAlertManager.shutdown()
+        super.onTerminate()
     }
 
     private fun createNotificationChannels() {

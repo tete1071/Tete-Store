@@ -3,6 +3,7 @@ package com.example.data.radio
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -14,6 +15,7 @@ private val Context.radioDataStore by preferencesDataStore(name = "world_radio_p
 class RadioRepository(private val context: Context) {
 
     private val customRadiosKey = stringPreferencesKey("custom_radios_json")
+    private val favoriteRadiosKey = stringSetPreferencesKey("favorite_radio_ids")
 
     val builtInStations: List<RadioStation> = listOf(
         // Türkiye
@@ -377,8 +379,19 @@ class RadioRepository(private val context: Context) {
 
     val stations: Flow<List<RadioStation>> = context.radioDataStore.data.map { prefs ->
         val rawJson = prefs[customRadiosKey].orEmpty()
+        val favIds = prefs[favoriteRadiosKey].orEmpty()
         val customList = parseCustomStations(rawJson)
-        builtInStations + customList
+        (builtInStations + customList)
+            .map { it.copy(isFavorite = it.id in favIds) }
+            .sortedByDescending { it.isFavorite }
+    }
+
+    suspend fun toggleFavorite(id: String) {
+        context.radioDataStore.edit { prefs ->
+            val current = prefs[favoriteRadiosKey].orEmpty().toMutableSet()
+            if (id in current) current.remove(id) else current.add(id)
+            prefs[favoriteRadiosKey] = current
+        }
     }
 
     suspend fun addCustomStation(
@@ -413,6 +426,10 @@ class RadioRepository(private val context: Context) {
             val current = parseCustomStations(prefs[customRadiosKey].orEmpty())
                 .filterNot { it.id == id }
             prefs[customRadiosKey] = encodeCustomStations(current)
+            val favs = prefs[favoriteRadiosKey].orEmpty().toMutableSet()
+            if (favs.remove(id)) {
+                prefs[favoriteRadiosKey] = favs
+            }
         }
     }
 

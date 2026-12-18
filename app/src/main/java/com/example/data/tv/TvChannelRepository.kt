@@ -3,6 +3,7 @@ package com.example.data.tv
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -14,6 +15,7 @@ private val Context.tvDataStore by preferencesDataStore(name = "tv_channels_pref
 class TvChannelRepository(private val context: Context) {
 
     private val customChannelsKey = stringPreferencesKey("custom_channels_json")
+    private val favoriteChannelsKey = stringSetPreferencesKey("favorite_tv_ids")
 
     val builtInChannels: List<TvChannel> = listOf(
         // Genel & Ulusal
@@ -153,8 +155,19 @@ class TvChannelRepository(private val context: Context) {
 
     val channels: Flow<List<TvChannel>> = context.tvDataStore.data.map { prefs ->
         val rawJson = prefs[customChannelsKey].orEmpty()
+        val favIds = prefs[favoriteChannelsKey].orEmpty()
         val customList = parseCustomChannels(rawJson)
-        builtInChannels + customList
+        (builtInChannels + customList)
+            .map { it.copy(isFavorite = it.id in favIds) }
+            .sortedByDescending { it.isFavorite }
+    }
+
+    suspend fun toggleFavorite(id: String) {
+        context.tvDataStore.edit { prefs ->
+            val current = prefs[favoriteChannelsKey].orEmpty().toMutableSet()
+            if (id in current) current.remove(id) else current.add(id)
+            prefs[favoriteChannelsKey] = current
+        }
     }
 
     suspend fun addCustomChannel(name: String, category: String, streamUrl: String) {
@@ -182,6 +195,10 @@ class TvChannelRepository(private val context: Context) {
             val current = parseCustomChannels(prefs[customChannelsKey].orEmpty())
                 .filterNot { it.id == id }
             prefs[customChannelsKey] = encodeCustomChannels(current)
+            val favs = prefs[favoriteChannelsKey].orEmpty().toMutableSet()
+            if (favs.remove(id)) {
+                prefs[favoriteChannelsKey] = favs
+            }
         }
     }
 

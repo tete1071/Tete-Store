@@ -9,6 +9,8 @@ import androidx.core.content.ContextCompat
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
 import com.example.data.local.TripRepository
+import com.example.data.local.UserPreferences
+import com.example.data.local.UserPreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,20 +26,29 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 class TelemetryStateHolder(
     private val context: Context,
-    private val tripRepository: TripRepository
+    private val tripRepository: TripRepository,
+    private val userPreferencesRepository: UserPreferencesRepository? = null,
+    private val voiceAlertManager: VoiceAlertManager? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(TelemetryState())
     val state: StateFlow<TelemetryState> = _state.asStateFlow()
 
+    @Volatile
+    private var latestPrefs: UserPreferences = UserPreferences()
+
     private var timerJob: Job? = null
     private var tripStartMillis: Long = 0L
     private var lastRecordedLocation: Location? = null
     private var lastLocationTimeMillis: Long = 0L
+    private var startAddressLabel: String? = null
+    private var startLat: Double? = null
+    private var startLon: Double? = null
 
     @Volatile
     private var isStartingTrip: Boolean = false
@@ -45,6 +56,17 @@ class TelemetryStateHolder(
     private var isAutoStartedTrip: Boolean = false
     @Volatile
     private var manualStopWhileAutoConnected: Boolean = false
+
+    init {
+        userPreferencesRepository?.let { repo ->
+            scope.launch {
+                repo.preferences.collect { prefs ->
+                    latestPrefs = prefs
+                    voiceAlertManager?.isEnabled = prefs.voiceAlertsEnabled
+                }
+            }
+        }
+    }
 
     fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -80,17 +102,29 @@ class TelemetryStateHolder(
         tripStartMillis = now
         lastRecordedLocation = null
         lastLocationTimeMillis = 0L
+        startAddressLabel = null
+        startLat = _state.value.lastLatitude
+        startLon = _state.value.lastLongitude
 
         val formatter = SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.forLanguageTag("tr-TR"))
         val title = "${formatter.format(Date(now))} Sürüşü"
 
         scope.launch {
             try {
+                val initLat = startLat
+                val initLon = startLon
+                if (initLat != null && initLon != null) {
+                    startAddressLabel = GeocoderHelper.reverseGeocodeLabel(context, initLat, initLon)
+                }
+
                 val newId = tripRepository.createTrip(
                     TripEntity(
                         title = title,
                         startTimeMillis = now,
-                        endTimeMillis = now
+                        endTimeMillis = now,
+                        startAddress = startAddressLabel,
+                        startLat = initLat,
+                        startLon = initLon
                     )
                 )
                 _state.update {
@@ -102,10 +136,17 @@ class TelemetryStateHolder(
                         distanceMeters = 0.0,
                         elapsedSeconds = 0L,
                         pointCount = 0,
-                        livePoints = emptyList()
+                        livePoints = emptyList(),
+                        liveDrivingScore = 100,
+                        liveMovingSeconds = 0L,
+                        liveIdleSeconds = 0L,
+                        liveEstimatedCost = 0.0
                     )
                 }
                 startTimer()
+                if (isAutoTriggered) {
+                    voiceAlertManager?.announceAutoTripStarted()
+                }
             } finally {
                 isStartingTrip = false
             }
@@ -126,12 +167,33 @@ class TelemetryStateHolder(
 
         val tripId = current.activeTripId
         val endTime = System.currentTimeMillis()
+        val endLat = current.lastLatitude
+        val endLon = current.lastLongitude
+
         if (tripId != null) {
             scope.launch {
+                val allPoints = tripRepository.getTrackPointsOnce(tripId).ifEmpty { current.livePoints }
+                val analysis = TripAnalyticsCalculator.analyze(allPoints, current.speedLimitKmh)
+                val firstPt = allPoints.firstOrNull()
+                val lastPt = allPoints.lastOrNull()
+                val sLat = startLat ?: firstPt?.latitude
+                val sLon = startLon ?: firstPt?.longitude
+                val eLat = endLat ?: lastPt?.latitude
+                val eLon = endLon ?: lastPt?.longitude
+
+                if (startAddressLabel == null && sLat != null && sLon != null) {
+                    startAddressLabel = GeocoderHelper.reverseGeocodeLabel(context, sLat, sLon)
+                }
+                val endAddress = if (eLat != null && eLon != null) {
+                    GeocoderHelper.reverseGeocodeLabel(context, eLat, eLon)
+                } else null
+
+                val cost = latestPrefs.vehicleProfile.estimateCost(current.distanceMeters)
                 val existingTitle = SimpleDateFormat(
                     "dd MMM yyyy • HH:mm",
                     Locale.forLanguageTag("tr-TR")
                 ).format(Date(tripStartMillis)) + " Sürüşü"
+
                 tripRepository.updateTrip(
                     TripEntity(
                         id = tripId,
@@ -142,9 +204,28 @@ class TelemetryStateHolder(
                         distanceMeters = current.distanceMeters,
                         avgSpeedKmh = current.avgSpeedKmh,
                         maxSpeedKmh = current.maxSpeedKmh,
-                        pointCount = current.pointCount
+                        pointCount = max(current.pointCount, allPoints.size),
+                        startAddress = startAddressLabel,
+                        endAddress = endAddress,
+                        startLat = sLat,
+                        startLon = sLon,
+                        endLat = eLat,
+                        endLon = eLon,
+                        drivingScore = analysis.drivingScore,
+                        harshBrakingCount = analysis.harshBrakingCount,
+                        rapidAccelCount = analysis.rapidAccelCount,
+                        speedLimitExceedCount = analysis.speedLimitExceedCount,
+                        idleSeconds = analysis.idleSeconds,
+                        movingSeconds = analysis.movingSeconds,
+                        elevationGainMeters = analysis.elevationGainMeters,
+                        estimatedFuelCost = cost
                     )
                 )
+
+                if (!manual && eLat != null && eLon != null) {
+                    userPreferencesRepository?.saveParkedCar(eLat, eLon, endAddress)
+                    voiceAlertManager?.announceParkedCarSaved()
+                }
             }
         }
 
@@ -197,6 +278,11 @@ class TelemetryStateHolder(
         val bearing = if (location.hasBearing()) location.bearing else _state.value.bearingDegrees
         val accuracy = if (location.hasAccuracy()) location.accuracy else _state.value.accuracyMeters
 
+        val limit = _state.value.speedLimitKmh
+        if (limit > 0 && effectiveSpeed > limit + 2f) {
+            voiceAlertManager?.announceSpeedLimitExceeded(effectiveSpeed.roundToInt(), limit)
+        }
+
         val current = _state.value
         if (!current.isTracking) {
             _state.update {
@@ -242,6 +328,22 @@ class TelemetryStateHolder(
             lastRecordedLocation = location
             lastLocationTimeMillis = now
 
+            if (startLat == null) {
+                startLat = location.latitude
+                startLon = location.longitude
+                scope.launch {
+                    startAddressLabel = GeocoderHelper.reverseGeocodeLabel(
+                        context,
+                        location.latitude,
+                        location.longitude
+                    )
+                }
+            }
+
+            val updatedLivePoints = (current.livePoints + point).takeLast(500)
+            val liveAnalysis = TripAnalyticsCalculator.analyze(updatedLivePoints, current.speedLimitKmh)
+            val liveCost = latestPrefs.vehicleProfile.estimateCost(newDistance)
+
             scope.launch {
                 tripRepository.addTrackPoint(point)
                 tripRepository.updateTrip(
@@ -257,7 +359,20 @@ class TelemetryStateHolder(
                         distanceMeters = newDistance,
                         avgSpeedKmh = newAvg,
                         maxSpeedKmh = newMax,
-                        pointCount = current.pointCount + 1
+                        pointCount = current.pointCount + 1,
+                        startAddress = startAddressLabel,
+                        startLat = startLat,
+                        startLon = startLon,
+                        endLat = location.latitude,
+                        endLon = location.longitude,
+                        drivingScore = liveAnalysis.drivingScore,
+                        harshBrakingCount = liveAnalysis.harshBrakingCount,
+                        rapidAccelCount = liveAnalysis.rapidAccelCount,
+                        speedLimitExceedCount = liveAnalysis.speedLimitExceedCount,
+                        idleSeconds = liveAnalysis.idleSeconds,
+                        movingSeconds = liveAnalysis.movingSeconds,
+                        elevationGainMeters = liveAnalysis.elevationGainMeters,
+                        estimatedFuelCost = liveCost
                     )
                 )
             }
@@ -270,12 +385,16 @@ class TelemetryStateHolder(
                     distanceMeters = newDistance,
                     elapsedSeconds = elapsed,
                     pointCount = it.pointCount + 1,
-                    livePoints = (it.livePoints + point).takeLast(500),
+                    livePoints = updatedLivePoints,
                     lastLatitude = location.latitude,
                     lastLongitude = location.longitude,
                     lastAltitudeMeters = location.altitude,
                     bearingDegrees = bearing,
-                    accuracyMeters = accuracy
+                    accuracyMeters = accuracy,
+                    liveDrivingScore = liveAnalysis.drivingScore,
+                    liveMovingSeconds = liveAnalysis.movingSeconds,
+                    liveIdleSeconds = liveAnalysis.idleSeconds,
+                    liveEstimatedCost = liveCost
                 )
             }
         } else {
@@ -290,7 +409,8 @@ class TelemetryStateHolder(
                     lastLongitude = location.longitude,
                     lastAltitudeMeters = location.altitude,
                     bearingDegrees = bearing,
-                    accuracyMeters = accuracy
+                    accuracyMeters = accuracy,
+                    liveEstimatedCost = latestPrefs.vehicleProfile.estimateCost(newDistance)
                 )
             }
         }
@@ -300,6 +420,9 @@ class TelemetryStateHolder(
         _state.update { state ->
             val updatedCurrent = speedKmh ?: state.currentSpeedKmh
             val updatedMax = if (state.isTracking) max(state.maxSpeedKmh, updatedCurrent) else state.maxSpeedKmh
+            if (state.speedLimitKmh > 0 && updatedCurrent > state.speedLimitKmh + 2f) {
+                voiceAlertManager?.announceSpeedLimitExceeded(updatedCurrent.roundToInt(), state.speedLimitKmh)
+            }
             state.copy(
                 carHardwareSpeedKmh = speedKmh,
                 currentSpeedKmh = updatedCurrent,
@@ -327,7 +450,25 @@ class TelemetryStateHolder(
             manualStopWhileAutoConnected = false
             if (_state.value.isTracking && isAutoStartedTrip) {
                 stopTripRecording(manual = false)
+            } else {
+                val lat = _state.value.lastLatitude
+                val lon = _state.value.lastLongitude
+                if (lat != null && lon != null) {
+                    scope.launch {
+                        val addr = GeocoderHelper.reverseGeocodeLabel(context, lat, lon)
+                        userPreferencesRepository?.saveParkedCar(lat, lon, addr)
+                    }
+                }
             }
+        }
+    }
+
+    fun saveManualParkedCar() {
+        val lat = _state.value.lastLatitude ?: return
+        val lon = _state.value.lastLongitude ?: return
+        scope.launch {
+            val addr = GeocoderHelper.reverseGeocodeLabel(context, lat, lon)
+            userPreferencesRepository?.saveParkedCar(lat, lon, addr)
         }
     }
 
@@ -353,7 +494,11 @@ class TelemetryStateHolder(
                 distanceMeters = 0.0,
                 elapsedSeconds = 0L,
                 pointCount = 0,
-                livePoints = emptyList()
+                livePoints = emptyList(),
+                liveDrivingScore = 100,
+                liveMovingSeconds = 0L,
+                liveIdleSeconds = 0L,
+                liveEstimatedCost = 0.0
             )
         }
     }

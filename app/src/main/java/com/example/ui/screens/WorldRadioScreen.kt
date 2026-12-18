@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,12 +92,14 @@ fun WorldRadioScreen(
     onTogglePlayPause: () -> Unit,
     onNextStation: (List<RadioStation>) -> Unit,
     onPrevStation: (List<RadioStation>) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onAddCustomStation: (name: String, category: String, country: String, url: String) -> Unit,
     onRemoveCustomStation: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
     val allLabel = stringResource(R.string.radio_all_categories)
+    val favLabel = "Favoriler"
 
     var selectedCategory by rememberSaveable { mutableStateOf(allLabel) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -107,7 +111,7 @@ fun WorldRadioScreen(
 
     val categories by remember(stations, allLabel) {
         derivedStateOf {
-            listOf(allLabel) + stations.map { it.category }.distinct()
+            listOf(allLabel, favLabel) + stations.map { it.category }.distinct()
         }
     }
 
@@ -115,7 +119,11 @@ fun WorldRadioScreen(
         derivedStateOf {
             val q = searchQuery.trim().lowercase()
             stations.filter { station ->
-                val matchesCat = selectedCategory == allLabel || station.category == selectedCategory
+                val matchesCat = when (selectedCategory) {
+                    allLabel -> true
+                    favLabel -> station.isFavorite
+                    else -> station.category == selectedCategory
+                }
                 val matchesQuery = q.isEmpty() ||
                     station.name.lowercase().contains(q) ||
                     station.country.lowercase().contains(q) ||
@@ -563,6 +571,16 @@ fun WorldRadioScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onToggleFavorite(station.id) },
+                                        modifier = Modifier.testTag("radio_favorite_button_${station.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (station.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                            contentDescription = if (station.isFavorite) "Favoriden çıkar" else "Favoriye ekle",
+                                            tint = if (station.isFavorite) accents.amber else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     if (station.isCustom) {

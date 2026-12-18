@@ -135,6 +135,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     }
 
     val telemetry by viewModel.telemetryState.collectAsStateWithLifecycle()
+    val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val trips by viewModel.trips.collectAsStateWithLifecycle()
     val weatherState by viewModel.weatherState.collectAsStateWithLifecycle()
     val citySearchError by viewModel.citySearchError.collectAsStateWithLifecycle()
@@ -272,11 +273,19 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         DriveDashboardScreen(
                             telemetry = telemetry,
                             weatherState = weatherState,
+                            userPreferences = userPreferences,
                             hasLocationPermission = hasLocationPermission,
                             activeRadioStation = activeRadio,
                             isRadioPlaying = isRadioPlaying,
                             isFullscreen = isAppFullscreen,
                             onToggleFullscreen = { isAppFullscreen = !isAppFullscreen },
+                            onToggleVoiceAlerts = { viewModel.toggleVoiceAlerts() },
+                            onSaveVehicleProfile = { fuel, cons, price ->
+                                viewModel.updateVehicleProfile(fuel, cons, price)
+                            },
+                            onSetMapStyle = { viewModel.setMapTileStyle(it) },
+                            onSaveParkedCar = { viewModel.saveManualParkedCar() },
+                            onClearParkedCar = { viewModel.clearParkedCar() },
                             onRequestLocationPermission = { requestPermissions() },
                             onToggleTrip = { viewModel.toggleTripRecording() },
                             onResetMetrics = { viewModel.resetTripMetrics() },
@@ -291,6 +300,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                     composable(ROUTE_ROUTES) {
                         TripsScreen(
                             trips = trips,
+                            userPreferences = userPreferences,
+                            observeTripPoints = { tripId -> viewModel.observeTripPoints(tripId) },
                             onOpenTrip = { tripId ->
                                 navController.navigate("trip_detail/$tripId")
                             },
@@ -308,6 +319,12 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         TripDetailScreen(
                             trip = trip,
                             points = points,
+                            allTrips = trips,
+                            speedLimitKmh = telemetry.speedLimitKmh,
+                            userPreferences = userPreferences,
+                            observeTripPoints = { id -> viewModel.observeTripPoints(id) },
+                            onSetMapStyle = { viewModel.setMapTileStyle(it) },
+                            onBackfillAddresses = { t, pts -> viewModel.backfillTripAddresses(t, pts) },
                             onBack = { navController.popBackStack() },
                             onDeleteTrip = { id -> viewModel.deleteTrip(id) }
                         )
@@ -339,6 +356,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onTogglePlayPause = { viewModel.toggleRadioPlayPause() },
                             onNextStation = { list -> viewModel.playAdjacentRadio(list, step = 1) },
                             onPrevStation = { list -> viewModel.playAdjacentRadio(list, step = -1) },
+                            onToggleFavorite = { viewModel.toggleRadioFavorite(it) },
                             onAddCustomStation = { name, cat, country, url ->
                                 viewModel.addCustomRadio(name, cat, country, url)
                             },
@@ -355,6 +373,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             isFullscreen = isAppFullscreen,
                             onFullscreenChange = { isAppFullscreen = it },
                             onSelectChannel = { viewModel.selectChannel(it) },
+                            onToggleFavorite = { viewModel.toggleTvFavorite(it) },
                             onAddCustomChannel = { name, cat, url ->
                                 viewModel.addCustomChannel(name, cat, url)
                             },
