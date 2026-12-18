@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
 import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
@@ -68,6 +69,7 @@ class AutoDriveSession(
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var composeViewRef: ComposeView? = null
+    private var connectionObserverRegistered: Boolean = false
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
@@ -119,6 +121,9 @@ class AutoDriveSession(
                 pres.setContentView(composeView)
                 pres.show()
                 presentation = pres
+            }.onFailure { error ->
+                Log.e(TAG, "Failed to create Android Auto surface presentation", error)
+                releasePresentation()
             }
         }
 
@@ -182,16 +187,24 @@ class AutoDriveSession(
     override fun onCreateScreen(intent: Intent): Screen {
         runCatching {
             carContext.getCarService(AppManager::class.java).setSurfaceCallback(surfaceCallback)
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to register Android Auto SurfaceCallback", error)
         }
         return AutoDashboardScreen(carContext, app, surfaceState, actionsState)
     }
 
     override fun onStart(owner: LifecycleOwner) {
-        runCatching {
-            CarConnection(carContext).type.observe(this) { connectionType ->
-                app.telemetryHolder.updateAutoConnection(
-                    connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
-                )
+        if (!connectionObserverRegistered) {
+            connectionObserverRegistered = true
+            runCatching {
+                CarConnection(carContext).type.observe(this) { connectionType ->
+                    app.telemetryHolder.updateAutoConnection(
+                        connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
+                    )
+                }
+            }.onFailure { error ->
+                connectionObserverRegistered = false
+                Log.w(TAG, "Failed to observe CarConnection type", error)
             }
         }
         app.telemetryHolder.updateAutoConnection(true)
@@ -241,10 +254,16 @@ class AutoDriveSession(
     }
 
     private fun releasePresentation() {
+        val composeView = composeViewRef
         composeViewRef = null
+        runCatching { composeView?.disposeComposition() }
         runCatching { presentation?.dismiss() }
         presentation = null
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
+    }
+
+    companion object {
+        private const val TAG = "AutoDriveSession"
     }
 }

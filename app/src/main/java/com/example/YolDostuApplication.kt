@@ -79,7 +79,7 @@ class YolDostuApplication : Application() {
         )
         screenMirrorHolder = ScreenMirrorStateHolder()
         phoneAppsRepository = PhoneAppsRepository(this)
-        drivingAiRepository = DrivingAiAssistantRepository()
+        drivingAiRepository = DrivingAiAssistantRepository(this)
         voiceChatController = VoiceChatController(this)
         aiAssistantStateHolder = AiAssistantStateHolder(
             repository = drivingAiRepository,

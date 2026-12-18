@@ -143,8 +143,13 @@ class AiAssistantStateHolder(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI assistant request failed", e)
-            val friendly = e.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Asistana ulaşılamadı. Bağlantınızı kontrol edin."
+            val rawMessage = e.localizedMessage.orEmpty()
+            val friendly = when {
+                rawMessage.contains("Default FirebaseApp is not initialized", ignoreCase = true) ->
+                    "Firebase bu kurulu APK'da başlatılamadı. Güncel sürümü yeniden derleyip yükleyin."
+                rawMessage.isNotBlank() -> rawMessage
+                else -> "Asistana ulaşılamadı. Bağlantınızı kontrol edin."
+            }
             _uiState.value = AiUiState.Error(friendly)
         }
     }

@@ -26,10 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(UnstableApi::class)
 class AutoMediaLibraryService : MediaLibraryService() {
@@ -39,6 +36,10 @@ class AutoMediaLibraryService : MediaLibraryService() {
     private val audioEnhancer = MediaAudioEnhancer()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var latestEqPreset: EqualizerPreset = EqualizerPreset.NORMAL
+    @Volatile
+    private var cachedChannels: List<TvChannel> = emptyList()
+    @Volatile
+    private var cachedStations: List<RadioStation> = emptyList()
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(
@@ -191,6 +192,18 @@ class AutoMediaLibraryService : MediaLibraryService() {
             .build()
 
         val app = application as YolDostuApplication
+        cachedChannels = app.tvChannelRepository.builtInChannels
+        cachedStations = app.radioRepository.builtInStations
+        serviceScope.launch {
+            app.tvChannelRepository.channels.collect { list ->
+                cachedChannels = list
+            }
+        }
+        serviceScope.launch {
+            app.radioRepository.stations.collect { list ->
+                cachedStations = list
+            }
+        }
         serviceScope.launch {
             app.userPreferencesRepository.preferences.collect { prefs ->
                 latestEqPreset = prefs.equalizerPreset
@@ -225,23 +238,21 @@ class AutoMediaLibraryService : MediaLibraryService() {
     }
 
     private fun loadChannelsSync(): List<TvChannel> {
-        val app = application as YolDostuApplication
-        return runCatching {
-            runBlocking {
-                withTimeoutOrNull(2500L) { app.tvChannelRepository.channels.first() }
-                    ?: app.tvChannelRepository.builtInChannels
-            }
-        }.getOrDefault(app.tvChannelRepository.builtInChannels)
+        val current = cachedChannels
+        return if (current.isNotEmpty()) {
+            current
+        } else {
+            (application as YolDostuApplication).tvChannelRepository.builtInChannels
+        }
     }
 
     private fun loadStationsSync(): List<RadioStation> {
-        val app = application as YolDostuApplication
-        return runCatching {
-            runBlocking {
-                withTimeoutOrNull(2500L) { app.radioRepository.stations.first() }
-                    ?: app.radioRepository.builtInStations
-            }
-        }.getOrDefault(app.radioRepository.builtInStations)
+        val current = cachedStations
+        return if (current.isNotEmpty()) {
+            current
+        } else {
+            (application as YolDostuApplication).radioRepository.builtInStations
+        }
     }
 
     companion object {

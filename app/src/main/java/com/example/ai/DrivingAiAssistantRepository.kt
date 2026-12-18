@@ -1,7 +1,9 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -61,7 +63,9 @@ data class DrivingContextSnapshot(
     val nearbyPoiSummary: String
 )
 
-class DrivingAiAssistantRepository {
+class DrivingAiAssistantRepository(
+    private val appContext: Context? = null
+) {
 
     private val assistantSchema = Schema.obj(
         properties = mapOf(
@@ -101,8 +105,21 @@ class DrivingAiAssistantRepository {
         }
     }
 
-    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
+    private fun ensureFirebaseInitialized() {
+        val ctx = appContext ?: return
+        if (FirebaseApp.getApps(ctx).isEmpty()) {
+            val initialized = FirebaseApp.initializeApp(ctx)
+            if (initialized == null && FirebaseApp.getApps(ctx).isEmpty()) {
+                val resId = ctx.resources.getIdentifier("google_app_id", "string", ctx.packageName)
+                Log.e(TAG, "FirebaseApp initialization returned null (google_app_id resId=$resId)")
+                throw IllegalStateException(FIREBASE_MISSING_CONFIG_MESSAGE)
+            }
+        }
+    }
+
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
+        ensureFirebaseInitialized()
+        return Firebase.ai.generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
@@ -114,6 +131,7 @@ class DrivingAiAssistantRepository {
             },
             systemInstruction = systemPromptContent
         )
+    }
 
     private val primaryModel by lazy {
         createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
@@ -227,6 +245,8 @@ class DrivingAiAssistantRepository {
 
     companion object {
         private const val TAG = "DrivingAiRepo"
+        private const val FIREBASE_MISSING_CONFIG_MESSAGE =
+            "Firebase yapılandırması bu kurulu APK'da eksik görünüyor. Güncel sürümü yeniden derleyip yükleyin."
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
 

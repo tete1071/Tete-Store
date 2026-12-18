@@ -23,6 +23,7 @@ import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
@@ -45,7 +46,6 @@ import com.example.location.TelemetryState
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,13 +73,14 @@ class AutoDashboardScreen(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var collectJob: Job? = null
+    private var pendingInvalidateJob: Job? = null
     private var lastInvalidationTime: Long = 0L
     private var autoResumeAttempted: Boolean = false
 
     private val mediaListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             syncMediaStateToSurface()
-            invalidateSafe()
+            throttledInvalidate()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -93,7 +94,7 @@ class AutoDashboardScreen(
                 activeRadioStationId = id
             }
             syncMediaStateToSurface()
-            invalidateSafe()
+            throttledInvalidate()
         }
     }
 
@@ -112,6 +113,9 @@ class AutoDashboardScreen(
             val future = MediaController.Builder(carContext, sessionToken).buildAsync()
             controllerFuture = future
             future.addListener({
+                if (controllerFuture !== future || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    return@addListener
+                }
                 runCatching {
                     val controller = future.get()
                     mediaController = controller
@@ -138,9 +142,9 @@ class AutoDashboardScreen(
                         }
                     }
                     syncMediaStateToSurface()
-                    invalidateSafe()
+                    throttledInvalidate()
                 }
-            }, MoreExecutors.directExecutor())
+            }, ContextCompat.getMainExecutor(carContext))
         }
 
         collectJob?.cancel()
@@ -154,13 +158,13 @@ class AutoDashboardScreen(
             launch {
                 app.weatherRepository.weatherState.collect { state ->
                     weatherState = state
-                    invalidateSafe()
+                    throttledInvalidate()
                 }
             }
             launch {
                 app.tvChannelRepository.channels.collect { list ->
                     channels = list
-                    invalidateSafe()
+                    throttledInvalidate()
                 }
             }
             launch {
@@ -170,7 +174,7 @@ class AutoDashboardScreen(
                         activeRadioStationId = list.firstOrNull()?.id
                         syncMediaStateToSurface()
                     }
-                    invalidateSafe()
+                    throttledInvalidate()
                 }
             }
             launch {
@@ -180,7 +184,10 @@ class AutoDashboardScreen(
                 )
             }
             launch {
-                app.phoneAppsRepository.refreshInstalledApps()
+                delay(4000L)
+                if (app.phoneAppsRepository.apps.value.isEmpty()) {
+                    app.phoneAppsRepository.refreshInstalledApps()
+                }
             }
             launch {
                 val prefs = app.userPreferencesRepository.preferences.first()
@@ -200,6 +207,8 @@ class AutoDashboardScreen(
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        pendingInvalidateJob?.cancel()
+        pendingInvalidateJob = null
         collectJob?.cancel()
         collectJob = null
         mediaController?.removeListener(mediaListener)
@@ -220,14 +229,30 @@ class AutoDashboardScreen(
     }
 
     private fun throttledInvalidate() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) return
         val now = System.currentTimeMillis()
-        if (now - lastInvalidationTime >= 1500L) {
+        val elapsed = now - lastInvalidationTime
+        if (elapsed >= MIN_INVALIDATE_INTERVAL_MS) {
+            pendingInvalidateJob?.cancel()
+            pendingInvalidateJob = null
             lastInvalidationTime = now
             invalidate()
+        } else if (pendingInvalidateJob?.isActive != true) {
+            val waitMs = (MIN_INVALIDATE_INTERVAL_MS - elapsed).coerceAtLeast(100L)
+            pendingInvalidateJob = lifecycleScope.launch {
+                delay(waitMs)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+                    lastInvalidationTime = System.currentTimeMillis()
+                    invalidate()
+                }
+            }
         }
     }
 
     private fun invalidateSafe() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) return
+        pendingInvalidateJob?.cancel()
+        pendingInvalidateJob = null
         lastInvalidationTime = System.currentTimeMillis()
         invalidate()
     }
@@ -267,6 +292,12 @@ class AutoDashboardScreen(
                     showTvChannelGrid = false,
                     isMirrorViewActive = tabId == TAB_APPS && app.screenMirrorHolder.state.value.isMirroring
                 )
+            }
+        }
+        if (tabId == TAB_APPS && app.phoneAppsRepository.apps.value.isEmpty()) {
+            lifecycleScope.launch {
+                app.phoneAppsRepository.refreshInstalledApps()
+                throttledInvalidate()
             }
         }
         invalidateSafe()
@@ -1108,6 +1139,7 @@ class AutoDashboardScreen(
     }
 
     companion object {
+        private const val MIN_INVALIDATE_INTERVAL_MS = 1200L
         const val TAB_SPEED = "tab_speed"
         const val TAB_WEATHER = "tab_weather"
         const val TAB_RADIO = "tab_radio"

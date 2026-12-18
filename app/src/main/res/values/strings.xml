@@ -90,8 +90,8 @@
     <string name="notif_mirror_title">YolDostu Ekran Yansıtma Aktif</string>
     <string name="notif_mirror_text">Telefon uygulamaları Android Auto ekranına yansıtılıyor.</string>
 
-    <string name="ai_assistant_title">YolDostu AI Asistan</string>
-    <string name="ai_assistant_subtitle">Sohbet edin veya sesli sürüş komutu verin</string>
+    <string name="ai_assistant_title">AI Asistan</string>
+    <string name="ai_assistant_subtitle">Sohbet ve sesli sürüş komutu</string>
     <string name="ai_input_hint">Mesaj yazın veya mikrofona dokunun...</string>
     <string name="ai_speak_button">Konuş / Dinle</string>
     <string name="ai_listening_label">Dinliyorum...</string>
