@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
@@ -78,9 +81,13 @@ import com.example.R
 import com.example.data.local.EqualizerPreset
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
+import com.example.media.M3uTargetMode
+import com.example.ui.M3uImportUiState
+import com.example.ui.components.M3uImportDialog
 import com.example.ui.theme.LocalCockpitAccents
 import java.util.Locale
 
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorldRadioScreen(
     stations: List<RadioStation>,
@@ -91,6 +98,7 @@ fun WorldRadioScreen(
     equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
     sleepTimerRemainingSec: Int? = null,
     isFullscreen: Boolean = false,
+    m3uImportState: M3uImportUiState = M3uImportUiState.Idle,
     onFullscreenChange: (Boolean) -> Unit = {},
     onSelectEqualizer: (EqualizerPreset) -> Unit = {},
     onSelectSleepTimer: (Int?) -> Unit = {},
@@ -102,6 +110,10 @@ fun WorldRadioScreen(
     onToggleFavorite: (String) -> Unit = {},
     onAddCustomStation: (name: String, category: String, country: String, url: String) -> Unit,
     onRemoveCustomStation: (String) -> Unit,
+    onImportM3uUrl: (url: String, mode: M3uTargetMode) -> Unit = { _, _ -> },
+    onImportM3uContent: (rawText: String, mode: M3uTargetMode) -> Unit = { _, _ -> },
+    onClearCustomStations: () -> Unit = {},
+    onClearM3uState: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
@@ -111,6 +123,8 @@ fun WorldRadioScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(allLabel) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var showM3uDialog by rememberSaveable { mutableStateOf(false) }
+    val customStationsCount = remember(stations) { stations.count { it.isCustom } }
 
     LaunchedEffect(Unit) {
         onConnectController()
@@ -182,10 +196,10 @@ fun WorldRadioScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -200,7 +214,9 @@ fun WorldRadioScreen(
                     Text(
                         text = stringResource(R.string.radio_title),
                         style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -220,8 +236,25 @@ fun WorldRadioScreen(
                     }
 
                     OutlinedButton(
+                        onClick = {
+                            onClearM3uState()
+                            showM3uDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("radio_import_m3u_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.m3u_button_label))
+                    }
+
+                    OutlinedButton(
                         onClick = { showAddDialog = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("radio_add_station_button")
                     ) {
                         Icon(
@@ -690,6 +723,22 @@ fun WorldRadioScreen(
                             .fillMaxWidth()
                             .testTag("radio_add_url_input")
                     )
+                    TextButton(
+                        onClick = {
+                            showAddDialog = false
+                            onClearM3uState()
+                            showM3uDialog = true
+                        },
+                        modifier = Modifier.testTag("radio_switch_to_m3u_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Toplu M3U / M3U8 Liste Ekle")
+                    }
                 }
             },
             confirmButton = {
@@ -710,6 +759,20 @@ fun WorldRadioScreen(
                     Text(stringResource(R.string.tv_cancel))
                 }
             }
+        )
+    }
+
+    if (showM3uDialog) {
+        M3uImportDialog(
+            defaultTargetMode = M3uTargetMode.RADIO_ONLY,
+            importState = m3uImportState,
+            customCount = customStationsCount,
+            customItemsLabel = "Radyoları",
+            onImportUrl = onImportM3uUrl,
+            onImportContent = onImportM3uContent,
+            onClearCustomItems = onClearCustomStations,
+            onClearStatus = onClearM3uState,
+            onDismiss = { showM3uDialog = false }
         )
     }
 }

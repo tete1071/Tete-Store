@@ -33,6 +33,9 @@ import com.example.location.MotionTelemetry
 import com.example.location.TelemetryState
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
+import com.example.media.M3uBatchResult
+import com.example.media.M3uParser
+import com.example.media.M3uTargetMode
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -41,6 +44,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +55,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface M3uImportUiState {
+    data object Idle : M3uImportUiState
+    data object Loading : M3uImportUiState
+    data class Success(val message: String, val tvAdded: Int, val radioAdded: Int) : M3uImportUiState
+    data class Error(val message: String) : M3uImportUiState
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -108,6 +120,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _sleepTimerRemainingSec = MutableStateFlow<Int?>(null)
     val sleepTimerRemainingSec: StateFlow<Int?> = _sleepTimerRemainingSec.asStateFlow()
+
+    private val _m3uImportState = MutableStateFlow<M3uImportUiState>(M3uImportUiState.Idle)
+    val m3uImportState: StateFlow<M3uImportUiState> = _m3uImportState.asStateFlow()
 
     private var sleepTimerJob: Job? = null
     private var passiveCallback: LocationCallback? = null
@@ -450,6 +465,107 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearCustomTvChannels() {
+        viewModelScope.launch {
+            app.tvChannelRepository.clearCustomChannels()
+        }
+    }
+
+    fun importM3uFromUrl(url: String, mode: M3uTargetMode) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            _m3uImportState.value = M3uImportUiState.Error("Lütfen bir M3U veya M3U8 adresi girin.")
+            return
+        }
+        viewModelScope.launch {
+            _m3uImportState.value = M3uImportUiState.Loading
+            val fetched = M3uParser.fetchM3uFromUrl(trimmed)
+            fetched.onSuccess { text ->
+                processAndSaveM3u(text, mode)
+            }.onFailure { err ->
+                _m3uImportState.value = M3uImportUiState.Error(
+                    err.message ?: "M3U listesi indirilemedi."
+                )
+            }
+        }
+    }
+
+    fun importM3uFromContent(rawText: String, mode: M3uTargetMode) {
+        if (rawText.isBlank()) {
+            _m3uImportState.value = M3uImportUiState.Error("M3U içeriği boş. Dosya seçin veya metin yapıştırın.")
+            return
+        }
+        viewModelScope.launch {
+            _m3uImportState.value = M3uImportUiState.Loading
+            processAndSaveM3u(rawText, mode)
+        }
+    }
+
+    fun clearM3uImportState() {
+        _m3uImportState.value = M3uImportUiState.Idle
+    }
+
+    private suspend fun processAndSaveM3u(rawText: String, mode: M3uTargetMode) {
+        val entries = withContext(Dispatchers.Default) {
+            M3uParser.parseM3uContent(rawText)
+        }
+        if (entries.isEmpty()) {
+            _m3uImportState.value = M3uImportUiState.Error(
+                "Geçerli bir TV veya FM radyo akışı bulunamadı. Bağlantıların http/https olduğundan emin olun."
+            )
+            return
+        }
+
+        var tvResult = M3uBatchResult(0, 0)
+        var radioResult = M3uBatchResult(0, 0)
+
+        when (mode) {
+            M3uTargetMode.TV_ONLY -> {
+                tvResult = app.tvChannelRepository.addCustomChannelsBatch(entries)
+            }
+            M3uTargetMode.RADIO_ONLY -> {
+                radioResult = app.radioRepository.addCustomStationsBatch(entries)
+            }
+            M3uTargetMode.AUTO -> {
+                val (radioEntries, tvEntries) = entries.partition { it.isLikelyRadio }
+                if (tvEntries.isNotEmpty()) {
+                    tvResult = app.tvChannelRepository.addCustomChannelsBatch(tvEntries)
+                }
+                if (radioEntries.isNotEmpty()) {
+                    radioResult = app.radioRepository.addCustomStationsBatch(radioEntries)
+                }
+            }
+        }
+
+        val totalAdded = tvResult.addedCount + radioResult.addedCount
+        val totalSkipped = tvResult.skippedDuplicates + radioResult.skippedDuplicates
+
+        if (totalAdded == 0 && totalSkipped > 0) {
+            _m3uImportState.value = M3uImportUiState.Success(
+                message = "Listedeki tüm kanallar ($totalSkipped adet) zaten ekli.",
+                tvAdded = 0,
+                radioAdded = 0
+            )
+            return
+        }
+
+        val parts = buildList {
+            if (tvResult.addedCount > 0) add("${tvResult.addedCount} TV kanalı")
+            if (radioResult.addedCount > 0) add("${radioResult.addedCount} FM radyo")
+        }
+        val baseMsg = "${parts.joinToString(" ve ")} eklendi."
+        val finalMsg = if (totalSkipped > 0) {
+            "$baseMsg ($totalSkipped tekrar atlandı)"
+        } else {
+            baseMsg
+        }
+        _m3uImportState.value = M3uImportUiState.Success(
+            message = finalMsg,
+            tvAdded = tvResult.addedCount,
+            radioAdded = radioResult.addedCount
+        )
+    }
+
     fun toggleRadioFavorite(stationId: String) {
         viewModelScope.launch {
             app.radioRepository.toggleFavorite(stationId)
@@ -519,6 +635,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeCustomRadio(id: String) {
         viewModelScope.launch {
             app.radioRepository.removeCustomStation(id)
+        }
+    }
+
+    fun clearCustomRadioStations() {
+        viewModelScope.launch {
+            app.radioRepository.clearCustomStations()
         }
     }
 

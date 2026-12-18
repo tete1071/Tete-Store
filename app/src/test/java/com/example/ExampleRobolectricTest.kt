@@ -243,4 +243,69 @@ class ExampleRobolectricTest {
             )
         )
     }
+
+    @Test
+    fun `m3u parser classifies tv and radio entries and extracts metadata`() {
+        val sampleM3u = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="trt1" tvg-name="TRT 1 HD" group-title="Ulusal",TRT 1
+            https://tv-trt1.medya.trt.com.tr/master.m3u8
+            #EXTINF:-1 group-title="Haber, Ekonomi",Bloomberght
+            https://example.com/bloomberg.m3u8
+            #EXTINF:-1 radio="true" tvg-country="Türkiye" group-title="Pop",Radyo Test
+            https://stream.example.com/radyo.aac
+            #EXTGRP:Rock FM
+            #EXTINF:-1,Slow Rock 99 FM
+            https://icecast.example.com/rock.mp3
+            # invalid line should be ignored
+            not_a_url
+        """.trimIndent()
+
+        val parsed = com.example.media.M3uParser.parseM3uContent(sampleM3u)
+        assertEquals(4, parsed.size)
+
+        assertEquals("TRT 1", parsed[0].name)
+        assertEquals("Ulusal", parsed[0].group)
+        assertFalse(parsed[0].isLikelyRadio)
+
+        assertEquals("Bloomberght", parsed[1].name)
+        assertEquals("Haber, Ekonomi", parsed[1].group)
+        assertFalse(parsed[1].isLikelyRadio)
+
+        assertEquals("Radyo Test", parsed[2].name)
+        assertEquals("Türkiye", parsed[2].country)
+        assertTrue(parsed[2].isLikelyRadio)
+
+        assertEquals("Slow Rock 99 FM", parsed[3].name)
+        assertEquals("Rock FM", parsed[3].group)
+        assertTrue(parsed[3].isLikelyRadio)
+    }
+
+    @Test
+    fun `tv and radio batch m3u import deduplicates and persists cleanly`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<YolDostuApplication>()
+        val tvEntries = listOf(
+            com.example.media.M3uEntry("Özel TV 1", "Spor", "https://example.com/tv1.m3u8", false),
+            com.example.media.M3uEntry("TRT 1 Tekrar", "Genel", "https://tv-trt1.medya.trt.com.tr/master.m3u8", false),
+            com.example.media.M3uEntry("Özel TV 2", "Belgesel", "https://example.com/tv2.m3u8", false)
+        )
+        val tvBatch = app.tvChannelRepository.addCustomChannelsBatch(tvEntries)
+        assertEquals(2, tvBatch.addedCount)
+        assertEquals(1, tvBatch.skippedDuplicates)
+        val channelsAfter = app.tvChannelRepository.channels.first()
+        assertTrue(channelsAfter.any { it.name == "Özel TV 1" && it.isCustom })
+
+        val radioEntries = listOf(
+            com.example.media.M3uEntry("Özel FM 1", "Pop", "https://example.com/fm1.mp3", true, "Türkiye"),
+            com.example.media.M3uEntry("Özel FM 1 Tekrar", "Pop", "https://example.com/fm1.mp3", true, "Türkiye")
+        )
+        val radioBatch = app.radioRepository.addCustomStationsBatch(radioEntries)
+        assertEquals(1, radioBatch.addedCount)
+        assertEquals(1, radioBatch.skippedDuplicates)
+
+        app.tvChannelRepository.clearCustomChannels()
+        app.radioRepository.clearCustomStations()
+        assertFalse(app.tvChannelRepository.channels.first().any { it.isCustom })
+        assertFalse(app.radioRepository.stations.first().any { it.isCustom })
+    }
 }

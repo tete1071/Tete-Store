@@ -61,6 +61,14 @@
     <string name="tv_passenger_confirm">Yolcuyum / Park Halindeyim</string>
     <string name="tv_retry">Tekrar Dene</string>
 
+    <string name="m3u_button_label">M3U Liste</string>
+    <string name="m3u_import_title">M3U Liste Ekle</string>
+    <string name="m3u_import_subtitle">.m3u veya .m3u8 listenizdeki TV ve FM radyo kanallarını tek seferde içe aktarın.</string>
+    <string name="m3u_url_hint">M3U / M3U8 Bağlantısı</string>
+    <string name="m3u_pick_file">.m3u / .m3u8 Dosyası Seç</string>
+    <string name="m3u_paste_hint">M3U Metnini Yapıştır</string>
+    <string name="m3u_import_action">Listeyi Ekle</string>
+
     <string name="notif_channel_trip_name">Yol Kaydı Takibi</string>
     <string name="notif_channel_trip_desc">Aktif sürüş sırasında GPS hız ve rota kaydı bildirimi</string>
     <string name="notif_trip_title">YolDostu Yol Kaydı Aktif</string>

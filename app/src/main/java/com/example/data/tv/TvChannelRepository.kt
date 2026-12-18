@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.media.M3uBatchResult
+import com.example.media.M3uEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -187,6 +189,58 @@ class TvChannelRepository(private val context: Context) {
                 )
             )
             prefs[customChannelsKey] = encodeCustomChannels(current)
+        }
+    }
+
+    suspend fun addCustomChannelsBatch(entries: List<M3uEntry>): M3uBatchResult {
+        if (entries.isEmpty()) return M3uBatchResult(addedCount = 0, skippedDuplicates = 0)
+        var added = 0
+        var skipped = 0
+        val now = System.currentTimeMillis()
+
+        context.tvDataStore.edit { prefs ->
+            val current = parseCustomChannels(prefs[customChannelsKey].orEmpty()).toMutableList()
+            val existingUrls = (builtInChannels + current)
+                .map { it.streamUrl.trim().lowercase() }
+                .toMutableSet()
+
+            entries.forEachIndexed { index, entry ->
+                val trimmedUrl = entry.url.trim()
+                val trimmedName = entry.name.trim()
+                val key = trimmedUrl.lowercase()
+                if (trimmedUrl.isEmpty() || trimmedName.isEmpty()) return@forEachIndexed
+                if (!existingUrls.add(key)) {
+                    skipped++
+                    return@forEachIndexed
+                }
+                current.add(
+                    TvChannel(
+                        id = "m3u_tv_${now}_$index",
+                        name = trimmedName,
+                        category = entry.group.trim().ifBlank { "M3U Liste" },
+                        streamUrl = trimmedUrl,
+                        isCustom = true
+                    )
+                )
+                added++
+            }
+            if (added > 0) {
+                prefs[customChannelsKey] = encodeCustomChannels(current)
+            }
+        }
+        return M3uBatchResult(addedCount = added, skippedDuplicates = skipped)
+    }
+
+    suspend fun clearCustomChannels() {
+        context.tvDataStore.edit { prefs ->
+            val customIds = parseCustomChannels(prefs[customChannelsKey].orEmpty()).map { it.id }.toSet()
+            prefs.remove(customChannelsKey)
+            if (customIds.isNotEmpty()) {
+                val favs = prefs[favoriteChannelsKey].orEmpty().toMutableSet()
+                if (favs.removeAll(customIds)) {
+                    prefs[favoriteChannelsKey] = favs
+                }
+            }
         }
     }
 

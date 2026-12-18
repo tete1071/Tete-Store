@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -92,11 +95,15 @@ import com.example.R
 import com.example.data.local.EqualizerPreset
 import com.example.data.tv.TvChannel
 import com.example.location.TelemetryState
+import com.example.media.M3uTargetMode
 import com.example.media.MediaAudioEnhancer
+import com.example.ui.M3uImportUiState
+import com.example.ui.components.M3uImportDialog
 import com.example.ui.theme.LocalCockpitAccents
 import java.util.Locale
 
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveTvScreen(
     channels: List<TvChannel>,
@@ -106,6 +113,7 @@ fun LiveTvScreen(
     equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
     sleepTimerRemainingSec: Int? = null,
     isFullscreen: Boolean = false,
+    m3uImportState: M3uImportUiState = M3uImportUiState.Idle,
     onFullscreenChange: (Boolean) -> Unit = {},
     onSelectEqualizer: (EqualizerPreset) -> Unit = {},
     onSelectSleepTimer: (Int?) -> Unit = {},
@@ -113,6 +121,10 @@ fun LiveTvScreen(
     onToggleFavorite: (String) -> Unit = {},
     onAddCustomChannel: (name: String, category: String, url: String) -> Unit,
     onRemoveCustomChannel: (String) -> Unit,
+    onImportM3uUrl: (url: String, mode: M3uTargetMode) -> Unit = { _, _ -> },
+    onImportM3uContent: (rawText: String, mode: M3uTargetMode) -> Unit = { _, _ -> },
+    onClearCustomChannels: () -> Unit = {},
+    onClearM3uState: () -> Unit = {},
     onConfirmPassenger: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -123,10 +135,12 @@ fun LiveTvScreen(
     val activeChannel = channels.firstOrNull { it.id == selectedChannelId } ?: channels.firstOrNull()
     var audioOnlyMode by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var showM3uDialog by rememberSaveable { mutableStateOf(false) }
     var selectedCategory by rememberSaveable { mutableStateOf("Tümü") }
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showFullscreenHud by remember { mutableStateOf(true) }
+    val customChannelsCount = remember(channels) { channels.count { it.isCustom } }
 
     val categories = remember(channels) { listOf("Tümü", "Favoriler") + channels.map { it.category }.distinct() }
     val filteredChannels = remember(channels, selectedCategory) {
@@ -394,19 +408,19 @@ fun LiveTvScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.tv_title),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(
                         onClick = {
@@ -435,8 +449,24 @@ fun LiveTvScreen(
                         modifier = Modifier.testTag("tv_audio_only_chip")
                     )
                     OutlinedButton(
+                        onClick = {
+                            onClearM3uState()
+                            showM3uDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("tv_import_m3u_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.m3u_button_label))
+                    }
+                    OutlinedButton(
                         onClick = { showAddDialog = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("tv_add_channel_button")
                     ) {
                         Icon(
@@ -747,6 +777,22 @@ fun LiveTvScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("tv_add_url_input")
                     )
+                    TextButton(
+                        onClick = {
+                            showAddDialog = false
+                            onClearM3uState()
+                            showM3uDialog = true
+                        },
+                        modifier = Modifier.testTag("tv_switch_to_m3u_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Toplu M3U / M3U8 Liste Ekle")
+                    }
                 }
             },
             confirmButton = {
@@ -767,6 +813,20 @@ fun LiveTvScreen(
                     Text(stringResource(R.string.tv_cancel))
                 }
             }
+        )
+    }
+
+    if (showM3uDialog) {
+        M3uImportDialog(
+            defaultTargetMode = M3uTargetMode.TV_ONLY,
+            importState = m3uImportState,
+            customCount = customChannelsCount,
+            customItemsLabel = "Kanalları",
+            onImportUrl = onImportM3uUrl,
+            onImportContent = onImportM3uContent,
+            onClearCustomItems = onClearCustomChannels,
+            onClearStatus = onClearM3uState,
+            onDismiss = { showM3uDialog = false }
         )
     }
 }

@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.media.M3uBatchResult
+import com.example.media.M3uEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -418,6 +420,60 @@ class RadioRepository(private val context: Context) {
                 )
             )
             prefs[customRadiosKey] = encodeCustomStations(current)
+        }
+    }
+
+    suspend fun addCustomStationsBatch(entries: List<M3uEntry>): M3uBatchResult {
+        if (entries.isEmpty()) return M3uBatchResult(addedCount = 0, skippedDuplicates = 0)
+        var added = 0
+        var skipped = 0
+        val now = System.currentTimeMillis()
+
+        context.radioDataStore.edit { prefs ->
+            val current = parseCustomStations(prefs[customRadiosKey].orEmpty()).toMutableList()
+            val existingUrls = (builtInStations + current)
+                .map { it.streamUrl.trim().lowercase() }
+                .toMutableSet()
+
+            entries.forEachIndexed { index, entry ->
+                val trimmedUrl = entry.url.trim()
+                val trimmedName = entry.name.trim()
+                val key = trimmedUrl.lowercase()
+                if (trimmedUrl.isEmpty() || trimmedName.isEmpty()) return@forEachIndexed
+                if (!existingUrls.add(key)) {
+                    skipped++
+                    return@forEachIndexed
+                }
+                current.add(
+                    RadioStation(
+                        id = "m3u_radio_${now}_$index",
+                        name = trimmedName,
+                        category = entry.group.trim().ifBlank { CAT_CUSTOM },
+                        country = entry.country.trim().ifBlank { "M3U Liste" },
+                        genre = "M3U / FM",
+                        streamUrl = trimmedUrl,
+                        isCustom = true
+                    )
+                )
+                added++
+            }
+            if (added > 0) {
+                prefs[customRadiosKey] = encodeCustomStations(current)
+            }
+        }
+        return M3uBatchResult(addedCount = added, skippedDuplicates = skipped)
+    }
+
+    suspend fun clearCustomStations() {
+        context.radioDataStore.edit { prefs ->
+            val customIds = parseCustomStations(prefs[customRadiosKey].orEmpty()).map { it.id }.toSet()
+            prefs.remove(customRadiosKey)
+            if (customIds.isNotEmpty()) {
+                val favs = prefs[favoriteRadiosKey].orEmpty().toMutableSet()
+                if (favs.removeAll(customIds)) {
+                    prefs[favoriteRadiosKey] = favs
+                }
+            }
         }
     }
 

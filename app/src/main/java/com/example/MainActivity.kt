@@ -179,6 +179,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val radioError by viewModel.radioError.collectAsStateWithLifecycle()
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
     val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
+    val m3uImportState by viewModel.m3uImportState.collectAsStateWithLifecycle()
 
     val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val overdueCount = remember(reminders, userPreferences.odometerKm) {
@@ -483,6 +484,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             equalizerPreset = userPreferences.equalizerPreset,
                             sleepTimerRemainingSec = sleepTimerRemainingSec,
                             isFullscreen = isAppFullscreen,
+                            m3uImportState = m3uImportState,
                             onFullscreenChange = { isAppFullscreen = it },
                             onSelectEqualizer = { viewModel.setEqualizerPreset(it) },
                             onSelectSleepTimer = { viewModel.setSleepTimer(it) },
@@ -495,7 +497,11 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onAddCustomStation = { name, cat, country, url ->
                                 viewModel.addCustomRadio(name, cat, country, url)
                             },
-                            onRemoveCustomStation = { viewModel.removeCustomRadio(it) }
+                            onRemoveCustomStation = { viewModel.removeCustomRadio(it) },
+                            onImportM3uUrl = { url, mode -> viewModel.importM3uFromUrl(url, mode) },
+                            onImportM3uContent = { content, mode -> viewModel.importM3uFromContent(content, mode) },
+                            onClearCustomStations = { viewModel.clearCustomRadioStations() },
+                            onClearM3uState = { viewModel.clearM3uImportState() }
                         )
                     }
 
@@ -508,6 +514,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             equalizerPreset = userPreferences.equalizerPreset,
                             sleepTimerRemainingSec = sleepTimerRemainingSec,
                             isFullscreen = isAppFullscreen,
+                            m3uImportState = m3uImportState,
                             onFullscreenChange = { isAppFullscreen = it },
                             onSelectEqualizer = { viewModel.setEqualizerPreset(it) },
                             onSelectSleepTimer = { viewModel.setSleepTimer(it) },
@@ -517,6 +524,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                                 viewModel.addCustomChannel(name, cat, url)
                             },
                             onRemoveCustomChannel = { viewModel.removeCustomChannel(it) },
+                            onImportM3uUrl = { url, mode -> viewModel.importM3uFromUrl(url, mode) },
+                            onImportM3uContent = { content, mode -> viewModel.importM3uFromContent(content, mode) },
+                            onClearCustomChannels = { viewModel.clearCustomTvChannels() },
+                            onClearM3uState = { viewModel.clearM3uImportState() },
                             onConfirmPassenger = { viewModel.confirmPassengerOverride() }
                         )
                     }
