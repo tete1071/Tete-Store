@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -179,12 +181,13 @@ fun RoutePathCanvas(
             // Subtle cockpit radar grid as base / offline fallback
             drawRadarGrid(gridColor)
 
-            // OpenStreetMap / Dark Matter tiles when available
+            // OpenStreetMap tiles (with automotive dark night-mode ColorMatrix when DARK style is selected)
             if (camera != null && tileStyle != MapTileStyle.RADAR) {
                 val tileSizeOnScreen = 256f * 2f.pow(camera.zoomFloat - camera.tileZoom)
                 val worldScale = 256.0 * 2.0.pow(camera.zoomFloat.toDouble())
                 val centerWorldX = lonToNormX(camera.centerLon) * worldScale
                 val centerWorldY = latToNormY(camera.centerLat) * worldScale
+                val tileFilter = if (tileStyle == MapTileStyle.DARK) DarkNightMapColorFilter else null
 
                 visibleTiles.forEach { tile ->
                     val bmp = loadedTiles[tile] ?: return@forEach
@@ -196,7 +199,8 @@ fun RoutePathCanvas(
                     drawImage(
                         image = bmp.asImageBitmap(),
                         dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                        dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1)
+                        dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
+                        colorFilter = tileFilter
                     )
                 }
             }
@@ -495,12 +499,12 @@ private fun computeMercatorCamera(
     val xSpan = abs(lonToNormX(maxLon) - lonToNormX(minLon)).coerceAtLeast(0.00001)
     val ySpan = abs(latToNormY(minLat) - latToNormY(maxLonLatSafe(maxLat))).coerceAtLeast(0.00001)
 
-    val fitZoom = if (coords.size == 1) {
-        15.5f
+    val fitZoom = if (coords.size == 1 || (xSpan < 0.000025 && ySpan < 0.000025)) {
+        15.6f
     } else {
         val zx = ln((widthPx * 0.72) / (256.0 * xSpan)) / ln(2.0)
         val zy = ln((heightPx * 0.72) / (256.0 * ySpan)) / ln(2.0)
-        min(zx, zy).toFloat().coerceIn(4f, 17.5f)
+        min(zx, zy).toFloat().coerceIn(4f, 16.5f)
     }
 
     val finalZoom = (fitZoom + zoomOffset).coerceIn(3f, 18f)
@@ -549,6 +553,20 @@ private fun computeVisibleTiles(
         }
     }
     return result
+}
+
+private val DarkNightMapColorFilter: ColorFilter by lazy {
+    val desat = ColorMatrix().apply { setToSaturation(0.24f) }
+    val invertCool = ColorMatrix(
+        floatArrayOf(
+            -0.86f, 0f, 0f, 0f, 232f,
+            0f, -0.83f, 0f, 0f, 236f,
+            0f, 0f, -0.78f, 0f, 246f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    invertCool *= desat
+    ColorFilter.colorMatrix(invertCool)
 }
 
 private fun speedSegmentColor(

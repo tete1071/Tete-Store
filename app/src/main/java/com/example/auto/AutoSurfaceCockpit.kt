@@ -430,11 +430,7 @@ private fun AutoSurfaceSpeedCockpit(
                             .fillMaxWidth()
                             .weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(10.dp)
-                        ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             RoutePathCanvas(
                                 points = telemetry.livePoints,
                                 tileStyle = MapTileStyle.DARK,
@@ -444,16 +440,24 @@ private fun AutoSurfaceSpeedCockpit(
                                 bearingDegrees = telemetry.bearingDegrees,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            Text(
-                                text = if (telemetry.isTracking) {
-                                    "Canlı Harita (${telemetry.pointCount} nokta • ${telemetry.liveDrivingScore}p)"
-                                } else {
-                                    "Canlı Harita & Rota"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accents.cyan,
-                                modifier = Modifier.align(Alignment.TopStart)
-                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.65f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = if (telemetry.isTracking) {
+                                        "Canlı Harita • ${telemetry.pointCount} nokta • ${telemetry.liveDrivingScore}p"
+                                    } else {
+                                        "Canlı Harita & Rota"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accents.cyan,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
 

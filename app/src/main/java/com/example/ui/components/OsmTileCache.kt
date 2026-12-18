@@ -15,18 +15,20 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 object OsmTileCache {
-    private val memoryCache = object : LruCache<String, Bitmap>(110) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(128) {}
     private val inFlightMutex = Mutex()
     private val failedKeys = mutableSetOf<String>()
+    @Volatile
+    private var legacyPurged = false
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
     fun getCachedBitmap(style: MapTileStyle, z: Int, x: Int, y: Int): Bitmap? {
         if (style == MapTileStyle.RADAR) return null
-        val key = "${style.name}/$z/$x/$y"
+        val key = "osm_v2/$z/$x/$y"
         return memoryCache.get(key)
     }
 
@@ -41,13 +43,18 @@ object OsmTileCache {
         val maxTile = (1 shl z)
         if (y < 0 || y >= maxTile) return null
         val wrappedX = ((x % maxTile) + maxTile) % maxTile
-        val key = "${style.name}/$z/$wrappedX/$y"
+        val key = "osm_v2/$z/$wrappedX/$y"
 
         memoryCache.get(key)?.let { return it }
         if (key in failedKeys) return null
 
         return withContext(Dispatchers.IO) {
-            val cacheFile = File(context.cacheDir, "osm_tiles/$key.png")
+            if (!legacyPurged) {
+                legacyPurged = true
+                runCatching { File(context.cacheDir, "osm_tiles").deleteRecursively() }
+            }
+
+            val cacheFile = File(context.cacheDir, "osm_tiles_v2/$z/$wrappedX/$y.png")
             if (cacheFile.exists() && cacheFile.length() > 0L) {
                 val decoded = runCatching { BitmapFactory.decodeFile(cacheFile.absolutePath) }.getOrNull()
                 if (decoded != null) {
@@ -60,15 +67,11 @@ object OsmTileCache {
                 memoryCache.get(key)?.let { return@withContext it }
                 if (key in failedKeys) return@withContext null
 
-                val url = when (style) {
-                    MapTileStyle.DARK -> "https://basemaps.cartocdn.com/dark_all/$z/$wrappedX/$y.png"
-                    MapTileStyle.STANDARD -> "https://tile.openstreetmap.org/$z/$wrappedX/$y.png"
-                    MapTileStyle.RADAR -> return@withContext null
-                }
-
+                val url = "https://tile.openstreetmap.org/$z/$wrappedX/$y.png"
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "YolDostu/1.0 (Android Driving Companion)")
+                    .header("User-Agent", "YolDostu/1.0 (Android; +https://github.com/tete1071/Tete-Store)")
+                    .header("Accept", "image/png,image/*;q=0.9")
                     .build()
 
                 val bytes = runCatching {
