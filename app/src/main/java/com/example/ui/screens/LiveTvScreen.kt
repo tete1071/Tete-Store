@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -111,9 +112,15 @@ fun LiveTvScreen(
     val activeChannel = channels.firstOrNull { it.id == selectedChannelId } ?: channels.firstOrNull()
     var audioOnlyMode by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedCategory by rememberSaveable { mutableStateOf("Tümü") }
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showFullscreenHud by remember { mutableStateOf(true) }
+
+    val categories = remember(channels) { listOf("Tümü") + channels.map { it.category }.distinct() }
+    val filteredChannels = remember(channels, selectedCategory) {
+        if (selectedCategory == "Tümü") channels else channels.filter { it.category == selectedCategory }
+    }
 
     val drivingBlocked = false
 
@@ -549,12 +556,30 @@ fun LiveTvScreen(
                 }
             }
 
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 2.dp)
+            ) {
+                items(categories, key = { it }) { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accents.cyan.copy(alpha = 0.22f),
+                            selectedLabelColor = accents.cyan
+                        ),
+                        modifier = Modifier.testTag("tv_category_chip_$cat")
+                    )
+                }
+            }
+
             // Channel List
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(channels, key = { it.id }) { channel ->
+                items(filteredChannels, key = { it.id }) { channel ->
                     val isSelected = channel.id == activeChannel?.id
                     Card(
                         onClick = { onSelectChannel(channel) },

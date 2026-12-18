@@ -16,12 +16,7 @@ class TvChannelRepository(private val context: Context) {
     private val customChannelsKey = stringPreferencesKey("custom_channels_json")
 
     val builtInChannels: List<TvChannel> = listOf(
-        TvChannel(
-            id = "trt_haber",
-            name = "TRT Haber",
-            category = "Haber",
-            streamUrl = "https://tv-trthaber.medya.trt.com.tr/master.m3u8"
-        ),
+        // Genel & Ulusal
         TvChannel(
             id = "trt_1",
             name = "TRT 1",
@@ -29,11 +24,95 @@ class TvChannelRepository(private val context: Context) {
             streamUrl = "https://tv-trt1.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
+            id = "kanal_d",
+            name = "Kanal D",
+            category = "Genel",
+            streamUrl = "https://demiroren.daioncdn.net/kanald/kanald.m3u8?app=kanald_web&ce=3"
+        ),
+        TvChannel(
+            id = "show_tv",
+            name = "Show TV",
+            category = "Genel",
+            streamUrl = "https://ciner-live.daioncdn.net/showtv/showtv.m3u8"
+        ),
+        TvChannel(
+            id = "star_tv",
+            name = "Star TV",
+            category = "Genel",
+            streamUrl = "https://dogus-live.daioncdn.net/startv/playlist.m3u8"
+        ),
+        TvChannel(
+            id = "tv8",
+            name = "TV8",
+            category = "Genel",
+            streamUrl = "https://tv8.daioncdn.net/tv8/tv8.m3u8"
+        ),
+        TvChannel(
+            id = "trt_turk",
+            name = "TRT Türk",
+            category = "Genel",
+            streamUrl = "https://tv-trtturk.medya.trt.com.tr/master.m3u8"
+        ),
+
+        // Haber
+        TvChannel(
+            id = "trt_haber",
+            name = "TRT Haber",
+            category = "Haber",
+            streamUrl = "https://tv-trthaber.medya.trt.com.tr/master.m3u8"
+        ),
+        TvChannel(
+            id = "ntv",
+            name = "NTV",
+            category = "Haber",
+            streamUrl = "https://dogus-live.daioncdn.net/ntv/playlist.m3u8"
+        ),
+        TvChannel(
+            id = "cnn_turk",
+            name = "CNN Türk",
+            category = "Haber",
+            streamUrl = "https://live.duhnet.tv/S2/HLS_LIVE/cnnturknp/track_4_1000/playlist.m3u8"
+        ),
+        TvChannel(
+            id = "haberturk",
+            name = "Habertürk TV",
+            category = "Haber",
+            streamUrl = "https://ciner-live.daioncdn.net/haberturktv/haberturktv.m3u8"
+        ),
+        TvChannel(
+            id = "halk_tv",
+            name = "Halk TV",
+            category = "Haber",
+            streamUrl = "https://halktv-live.daioncdn.net/halktv/halktv.m3u8"
+        ),
+        TvChannel(
+            id = "a_haber",
+            name = "A Haber",
+            category = "Haber",
+            streamUrl = "https://trkvz-live.ercdn.net/ahaberhd/ahaberhd.m3u8"
+        ),
+        TvChannel(
+            id = "tele1",
+            name = "Tele1",
+            category = "Haber",
+            streamUrl = "https://tele1-live.ercdn.net/tele1/tele1.m3u8"
+        ),
+
+        // Spor
+        TvChannel(
             id = "trt_spor",
             name = "TRT Spor",
             category = "Spor",
             streamUrl = "https://tv-trtspor.medya.trt.com.tr/master.m3u8"
         ),
+        TvChannel(
+            id = "trt_spor_yildiz",
+            name = "TRT Spor Yıldız",
+            category = "Spor",
+            streamUrl = "https://tv-trtspor2.medya.trt.com.tr/master.m3u8"
+        ),
+
+        // Belgesel, Kültür, Müzik & Çocuk
         TvChannel(
             id = "trt_belgesel",
             name = "TRT Belgesel",
@@ -41,10 +120,28 @@ class TvChannelRepository(private val context: Context) {
             streamUrl = "https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
+            id = "trt_2",
+            name = "TRT 2",
+            category = "Kültür",
+            streamUrl = "https://tv-trt2.medya.trt.com.tr/master.m3u8"
+        ),
+        TvChannel(
             id = "trt_muzik",
             name = "TRT Müzik",
             category = "Müzik",
             streamUrl = "https://tv-trtmuzik.medya.trt.com.tr/master.m3u8"
+        ),
+        TvChannel(
+            id = "trt_cocuk",
+            name = "TRT Çocuk",
+            category = "Çocuk",
+            streamUrl = "https://tv-trtcocuk.medya.trt.com.tr/master.m3u8"
+        ),
+        TvChannel(
+            id = "trt_avaz",
+            name = "TRT Avaz",
+            category = "Uluslararası",
+            streamUrl = "https://tv-trtavaz.medya.trt.com.tr/master.m3u8"
         ),
         TvChannel(
             id = "trt_world",

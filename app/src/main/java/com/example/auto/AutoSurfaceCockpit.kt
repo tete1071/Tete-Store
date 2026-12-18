@@ -824,6 +824,11 @@ private fun AutoSurfaceTvChannelGrid(
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
+    var selectedCategory by remember { mutableStateOf("Tümü") }
+    val categories = remember(channels) { listOf("Tümü") + channels.map { it.category }.distinct() }
+    val filteredChannels = remember(channels, selectedCategory) {
+        if (selectedCategory == "Tümü") channels else channels.filter { it.category == selectedCategory }
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -844,7 +849,7 @@ private fun AutoSurfaceTvChannelGrid(
                     modifier = Modifier.size(26.dp)
                 )
                 Text(
-                    text = "Canlı TV Kanalları",
+                    text = "Canlı TV Kanalları (${filteredChannels.size})",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -864,6 +869,23 @@ private fun AutoSurfaceTvChannelGrid(
             }
         }
 
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
+        ) {
+            items(categories, key = { it }) { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                    label = { Text(cat, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = accents.cyan.copy(alpha = 0.24f),
+                        selectedLabelColor = accents.cyan
+                    )
+                )
+            }
+        }
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -872,7 +894,7 @@ private fun AutoSurfaceTvChannelGrid(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            items(channels, key = { it.id }) { channel ->
+            items(filteredChannels, key = { it.id }) { channel ->
                 val isSelected = channel.id == activeChannelId
                 Card(
                     onClick = { actions?.onSelectTvChannel(channel) },

@@ -26,12 +26,100 @@ class RadioRepository(private val context: Context) {
             streamUrl = "https://radio-trtfm.live.trt.com.tr/master.m3u8"
         ),
         RadioStation(
+            id = "powerturk",
+            name = "PowerTürk",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Türkçe Pop",
+            streamUrl = "https://listen.powerapp.com.tr/powerturk/abr/powerturk/128/playlist.m3u8"
+        ),
+        RadioStation(
+            id = "power_fm",
+            name = "Power FM",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Yabancı Hit & Dans",
+            streamUrl = "http://powerfm.listenpowerapp.com/powerfm/mpeg/icecast.audio"
+        ),
+        RadioStation(
+            id = "radyo_fenomen",
+            name = "Radyo Fenomen",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Pop & Club Hit",
+            streamUrl = "https://listen.radyofenomen.com/fenomen/128/icecast.audio"
+        ),
+        RadioStation(
+            id = "fenomen_turk",
+            name = "Fenomen Türk",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Türkçe Hit",
+            streamUrl = "https://listen.radyofenomen.com/fenomenturk/128/icecast.audio"
+        ),
+        RadioStation(
+            id = "kral_pop",
+            name = "Kral Pop",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Türkçe Pop",
+            streamUrl = "https://dygedge.radyotvonline.net/kralpop/playlist.m3u8"
+        ),
+        RadioStation(
+            id = "kral_fm",
+            name = "Kral FM",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Arabesk & Fantezi",
+            streamUrl = "http://46.20.3.204:80/"
+        ),
+        RadioStation(
+            id = "metro_fm",
+            name = "Metro FM",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Yabancı Pop",
+            streamUrl = "http://27753.live.streamtheworld.com/METRO_FMAAC_SC"
+        ),
+        RadioStation(
+            id = "super_fm",
+            name = "Süper FM",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Türkçe Pop & Hit",
+            streamUrl = "http://playerservices.streamtheworld.com/api/livestream-redirect/SUPER_FM128AAC.aac"
+        ),
+        RadioStation(
+            id = "joy_turk",
+            name = "JoyTürk",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Türkçe Slow",
+            streamUrl = "http://playerservices.streamtheworld.com/api/livestream-redirect/JOY_TURK128AAC.aac"
+        ),
+        RadioStation(
+            id = "alem_fm",
+            name = "Alem FM",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "Türkçe Pop & Sohbet",
+            streamUrl = "http://turkmedya.radyotvonline.com/turkmedya/alemfm.stream/playlist.m3u8"
+        ),
+        RadioStation(
             id = "trt_radyo1",
             name = "TRT Radyo 1",
             category = CAT_TURKEY,
             country = "Türkiye",
             genre = "Haber, Kültür & Sohbet",
             streamUrl = "https://radio-trtradyo1.live.trt.com.tr/master.m3u8"
+        ),
+        RadioStation(
+            id = "trt_radyo_haber",
+            name = "TRT Radyo Haber",
+            category = CAT_TURKEY,
+            country = "Türkiye",
+            genre = "24 Saat Haber",
+            streamUrl = "https://radio-trtradyohaber.live.trt.com.tr/master.m3u8"
         ),
         RadioStation(
             id = "trt_nagme",
@@ -83,6 +171,22 @@ class RadioRepository(private val context: Context) {
             genre = "Haber & Kültür",
             streamUrl = "https://stream.radiofrance.fr/franceinter/franceinter_hifi.m3u8"
         ),
+        RadioStation(
+            id = "france_info",
+            name = "France Info",
+            category = CAT_NEWS,
+            country = "Fransa",
+            genre = "Canlı Haber",
+            streamUrl = "https://stream.radiofrance.fr/franceinfo/franceinfo_hifi.m3u8"
+        ),
+        RadioStation(
+            id = "france_culture",
+            name = "France Culture",
+            category = CAT_NEWS,
+            country = "Fransa",
+            genre = "Kültür, Tarih & Sanat",
+            streamUrl = "https://stream.radiofrance.fr/franceculture/franceculture_hifi.m3u8"
+        ),
 
         // Caz & Blues
         RadioStation(
@@ -101,6 +205,22 @@ class RadioRepository(private val context: Context) {
             genre = "24 Saat Caz",
             streamUrl = "https://knkx-live-a.edge.audiocdn.com/6285_128k"
         ),
+        RadioStation(
+            id = "fip_jazz",
+            name = "FIP Jazz",
+            category = CAT_JAZZ,
+            country = "Fransa",
+            genre = "Modern & Klasik Caz",
+            streamUrl = "https://stream.radiofrance.fr/fipjazz/fipjazz_hifi.m3u8"
+        ),
+        RadioStation(
+            id = "soma_sonic",
+            name = "SomaFM Sonic Universe",
+            category = CAT_JAZZ,
+            country = "ABD",
+            genre = "Nu-Jazz & Avant-Garde",
+            streamUrl = "http://ice.somafm.com/sonicuniverse"
+        ),
 
         // Chill & Elektronik
         RadioStation(
@@ -110,6 +230,14 @@ class RadioRepository(private val context: Context) {
             country = "Fransa",
             genre = "Eklektik & Lounge",
             streamUrl = "https://stream.radiofrance.fr/fip/fip_hifi.m3u8"
+        ),
+        RadioStation(
+            id = "fip_electro",
+            name = "FIP Electro",
+            category = CAT_CHILL,
+            country = "Fransa",
+            genre = "Elektronik & Deep",
+            streamUrl = "https://stream.radiofrance.fr/fipelectro/fipelectro_hifi.m3u8"
         ),
         RadioStation(
             id = "soma_groove",
@@ -126,6 +254,14 @@ class RadioRepository(private val context: Context) {
             country = "ABD",
             genre = "Dream Pop & Chill",
             streamUrl = "http://ice.somafm.com/lush"
+        ),
+        RadioStation(
+            id = "soma_beatblender",
+            name = "SomaFM Beat Blender",
+            category = CAT_CHILL,
+            country = "ABD",
+            genre = "Deep House & Chill",
+            streamUrl = "http://ice.somafm.com/beatblender"
         ),
         RadioStation(
             id = "rp_mellow",
@@ -162,6 +298,14 @@ class RadioRepository(private val context: Context) {
             streamUrl = "http://stream.radioparadise.com/rock-mp3-320"
         ),
         RadioStation(
+            id = "fip_rock",
+            name = "FIP Rock",
+            category = CAT_ROCK,
+            country = "Fransa",
+            genre = "Alternatif & Klasik Rock",
+            streamUrl = "https://stream.radiofrance.fr/fiprock/fiprock_hifi.m3u8"
+        ),
+        RadioStation(
             id = "soma_defcon",
             name = "SomaFM DEF CON",
             category = CAT_ROCK,
@@ -178,6 +322,14 @@ class RadioRepository(private val context: Context) {
             country = "İsviçre",
             genre = "Klasik & Senfoni",
             streamUrl = "https://stream.srg-ssr.ch/srgssr/rsc_de/mp3/128"
+        ),
+        RadioStation(
+            id = "france_musique",
+            name = "France Musique",
+            category = CAT_CLASSICAL,
+            country = "Fransa",
+            genre = "Senfoni & Konser",
+            streamUrl = "https://stream.radiofrance.fr/francemusique/francemusique_hifi.m3u8"
         ),
         RadioStation(
             id = "wrti_classical",
@@ -204,6 +356,22 @@ class RadioRepository(private val context: Context) {
             country = "İsviçre",
             genre = "Uluslararası Pop",
             streamUrl = "https://stream.srg-ssr.ch/srgssr/rsp/mp3/128"
+        ),
+        RadioStation(
+            id = "fip_pop",
+            name = "FIP Pop",
+            category = CAT_POP,
+            country = "Fransa",
+            genre = "Dünya Pop & Indie",
+            streamUrl = "https://stream.radiofrance.fr/fippop/fippop_hifi.m3u8"
+        ),
+        RadioStation(
+            id = "radiofrance_mouv",
+            name = "Mouv'",
+            category = CAT_POP,
+            country = "Fransa",
+            genre = "Hip-Hop, R&B & Pop",
+            streamUrl = "https://stream.radiofrance.fr/mouv/mouv_hifi.m3u8"
         )
     )
 
