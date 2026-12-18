@@ -15,6 +15,10 @@ class VoiceAlertManager(context: Context) {
     private var isReady: Boolean = false
     @Volatile
     var isEnabled: Boolean = true
+    @Volatile
+    private var pendingWelcomeText: String? = null
+    @Volatile
+    private var hasSpokenSessionWelcome: Boolean = false
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -50,6 +54,13 @@ class VoiceAlertManager(context: Context) {
                             _isSpeaking.value = false
                         }
                     })
+
+                    val queued = pendingWelcomeText
+                    if (isReady && isEnabled && !queued.isNullOrBlank() && !hasSpokenSessionWelcome) {
+                        hasSpokenSessionWelcome = true
+                        pendingWelcomeText = null
+                        speak(queued, flush = false)
+                    }
                 }
             }
         }
@@ -93,13 +104,14 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceWelcomeBack(summary: String) {
-        if (!isEnabled || !isReady || summary.isBlank()) return
-        speak(summary, flush = false)
-    }
-
-    fun speakAssistantReply(reply: String) {
-        if (!isReady || reply.isBlank()) return
-        speak(reply, flush = true)
+        if (!isEnabled || summary.isBlank() || hasSpokenSessionWelcome) return
+        if (isReady) {
+            hasSpokenSessionWelcome = true
+            pendingWelcomeText = null
+            speak(summary, flush = false)
+        } else {
+            pendingWelcomeText = summary
+        }
     }
 
     fun stopSpeaking() {
@@ -119,6 +131,7 @@ class VoiceAlertManager(context: Context) {
             tts?.stop()
             tts?.shutdown()
         }
+        pendingWelcomeText = null
         _isSpeaking.value = false
         tts = null
         isReady = false

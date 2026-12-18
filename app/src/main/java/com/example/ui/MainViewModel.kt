@@ -14,10 +14,6 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.YolDostuApplication
-import com.example.ai.AiChatMessage
-import com.example.ai.AiUiState
-import com.example.ai.AssistantAction
-import com.example.ai.VoiceListenState
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
 import com.example.data.local.FuelLogEntity
@@ -52,17 +48,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface M3uImportUiState {
     data object Idle : M3uImportUiState
@@ -159,45 +154,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    val aiMessages: StateFlow<List<AiChatMessage>> = app.aiAssistantStateHolder.messages
-    val aiUiState: StateFlow<AiUiState> = app.aiAssistantStateHolder.uiState
-    val aiVoiceListenState: StateFlow<VoiceListenState> = app.aiAssistantStateHolder.voiceListenState
-    val isAiSpeaking: StateFlow<Boolean> = app.aiAssistantStateHolder.isSpeaking
-    val aiAutoSpeakReplies: StateFlow<Boolean> = app.aiAssistantStateHolder.autoSpeakReplies
-    val aiHandsFreeMode: StateFlow<Boolean> = app.aiAssistantStateHolder.handsFreeMode
-
-    private val _aiNavigationEvents = MutableSharedFlow<AssistantAction>(extraBufferCapacity = 4)
-    val aiNavigationEvents: SharedFlow<AssistantAction> = _aiNavigationEvents.asSharedFlow()
-
-    private var lastAiPrompt: String? = null
-    private var wasSpeakingForHandsFree = false
-
     init {
         refreshWeather()
+        triggerStartupRoadGreeting()
+    }
+
+    private fun triggerStartupRoadGreeting() {
         viewModelScope.launch {
-            isAiSpeaking.collect { speaking ->
-                val justFinished = wasSpeakingForHandsFree && !speaking
-                wasSpeakingForHandsFree = speaking
-                if (justFinished &&
-                    aiHandsFreeMode.value &&
-                    aiUiState.value is AiUiState.Idle &&
-                    aiVoiceListenState.value !is VoiceListenState.Listening
-                ) {
-                    val hasMic = ContextCompat.checkSelfPermission(
-                        app,
-                        Manifest.permission.RECORD_AUDIO
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (hasMic) {
-                        delay(380L)
-                        if (aiHandsFreeMode.value &&
-                            !isAiSpeaking.value &&
-                            aiUiState.value is AiUiState.Idle
-                        ) {
-                            startAiVoiceListening()
-                        }
-                    }
-                }
+            val prefs = app.userPreferencesRepository.preferences.first()
+            app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
+            if (!prefs.voiceAlertsEnabled) return@launch
+            val weatherSuccess = withTimeoutOrNull(3_500L) {
+                weatherState.first { it is WeatherUiState.Success || it is WeatherUiState.Error }
+            } as? WeatherUiState.Success
+            val greeting = if (weatherSuccess != null) {
+                val info = weatherSuccess.info
+                "Hoş geldiniz. ${info.locationName} ${info.temperatureC} derece, ${info.conditionText}. İyi sürüşler."
+            } else {
+                "Hoş geldiniz. YolDostu yol asistanı hazır, iyi sürüşler."
             }
+            app.voiceAlertManager.announceWelcomeBack(greeting)
         }
     }
 
@@ -237,6 +213,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleVoiceAlerts() {
         val next = !userPreferences.value.voiceAlertsEnabled
+        app.voiceAlertManager.isEnabled = next
+        if (!next) {
+            app.voiceAlertManager.stopSpeaking()
+        }
         viewModelScope.launch {
             app.userPreferencesRepository.setVoiceAlertsEnabled(next)
         }
@@ -820,166 +800,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendAiPrompt(rawText: String) {
-        val trimmed = rawText.trim()
-        if (trimmed.isEmpty()) return
-        lastAiPrompt = trimmed
-        val activeStation = radioStations.value.firstOrNull { it.id == _selectedRadioId.value }
-            ?: radioStations.value.firstOrNull()
-        viewModelScope.launch {
-            app.aiAssistantStateHolder.submitPrompt(
-                rawPrompt = trimmed,
-                telemetry = telemetryState.value,
-                weatherState = weatherState.value,
-                poiState = poiState.value,
-                activeRadioName = activeStation?.name,
-                isRadioPlaying = _isRadioPlaying.value,
-                availableRadioNames = radioStations.value.map { it.name },
-                executeAction = { action, param -> executeAiAction(action, param) }
-            )
-        }
-    }
-
-    fun retryLastAiPrompt() {
-        val prompt = lastAiPrompt ?: return
-        app.aiAssistantStateHolder.dismissError()
-        sendAiPrompt(prompt)
-    }
-
-    fun startAiVoiceListening() {
-        app.aiAssistantStateHolder.stopSpeaking()
-        app.voiceChatController.startListening { spokenText ->
-            sendAiPrompt(spokenText)
-        }
-    }
-
-    fun stopAiVoiceListening() {
-        app.voiceChatController.stopListening()
-    }
-
-    fun toggleAiAutoSpeak() {
-        app.aiAssistantStateHolder.toggleAutoSpeak()
-    }
-
-    fun toggleAiHandsFreeMode() {
-        app.aiAssistantStateHolder.toggleHandsFreeMode()
-    }
-
-    fun stopAiSpeaking() {
-        app.aiAssistantStateHolder.stopSpeaking()
-    }
-
-    fun clearAiConversation() {
-        lastAiPrompt = null
-        app.aiAssistantStateHolder.clearConversation()
-    }
-
-    fun dismissAiError() {
-        app.aiAssistantStateHolder.dismissError()
-    }
-
-    private fun executeAiAction(action: AssistantAction, param: String?): String? {
-        return when (action) {
-            AssistantAction.NONE -> null
-            AssistantAction.PLAY_RADIO -> {
-                val query = param?.trim().orEmpty()
-                val match = if (query.isNotEmpty()) {
-                    radioStations.value.firstOrNull { it.name.contains(query, ignoreCase = true) }
-                        ?: radioStations.value.firstOrNull { it.category.contains(query, ignoreCase = true) }
-                } else {
-                    null
-                }
-                val target = match
-                    ?: radioStations.value.firstOrNull { it.id == _selectedRadioId.value }
-                    ?: radioStations.value.firstOrNull()
-                if (target != null) {
-                    playRadioStation(target)
-                    "${target.name} çalınıyor"
-                } else {
-                    null
-                }
-            }
-            AssistantAction.PAUSE_RADIO -> {
-                radioController?.pause()
-                "Radyo duraklatıldı"
-            }
-            AssistantAction.NEXT_RADIO -> {
-                playAdjacentRadio(radioStations.value, step = 1)
-                "Sonraki radyo"
-            }
-            AssistantAction.PREV_RADIO -> {
-                playAdjacentRadio(radioStations.value, step = -1)
-                "Önceki radyo"
-            }
-            AssistantAction.START_TRIP -> {
-                if (!telemetryState.value.isTracking) {
-                    toggleTripRecording()
-                }
-                "Yol kaydı başlatıldı"
-            }
-            AssistantAction.STOP_TRIP -> {
-                if (telemetryState.value.isTracking) {
-                    toggleTripRecording()
-                }
-                "Yol kaydı durduruldu"
-            }
-            AssistantAction.DROP_PIN -> {
-                val label = param?.takeIf { it.isNotBlank() } ?: "Mola"
-                val category = if (label.contains("radar", ignoreCase = true)) "RADAR" else "BREAK"
-                dropRoutePin(category, label)
-                if (telemetryState.value.lastLatitude != null) {
-                    "$label iğnesi bırakıldı"
-                } else {
-                    "GPS bekleniyor (iğne kaydedilemedi)"
-                }
-            }
-            AssistantAction.SAVE_PARKED_CAR -> {
-                saveManualParkedCar()
-                "Park konumu kaydedildi"
-            }
-            AssistantAction.OPEN_WEATHER -> {
-                _aiNavigationEvents.tryEmit(action)
-                "Hava Durumu açılıyor"
-            }
-            AssistantAction.OPEN_RADIO -> {
-                _aiNavigationEvents.tryEmit(action)
-                "Radyo ekranı açılıyor"
-            }
-            AssistantAction.OPEN_TV -> {
-                _aiNavigationEvents.tryEmit(action)
-                "Canlı TV açılıyor"
-            }
-            AssistantAction.OPEN_YOUTUBE -> {
-                _aiNavigationEvents.tryEmit(action)
-                "YouTube açılıyor"
-            }
-            AssistantAction.OPEN_YT_MUSIC -> {
-                _aiNavigationEvents.tryEmit(action)
-                "YT Music açılıyor"
-            }
-            AssistantAction.OPEN_POIS -> {
-                _aiNavigationEvents.tryEmit(action)
-                "Yakın İstasyonlar açılıyor"
-            }
-            AssistantAction.OPEN_GARAGE -> {
-                _aiNavigationEvents.tryEmit(action)
-                "Garaj & Bakım açılıyor"
-            }
-            AssistantAction.OPEN_HUD -> {
-                _aiNavigationEvents.tryEmit(action)
-                "HUD Modu açılıyor"
-            }
-            AssistantAction.OPEN_EMERGENCY -> {
-                _aiNavigationEvents.tryEmit(action)
-                "Acil 112 ekranı açılıyor"
-            }
-        }
-    }
-
     override fun onCleared() {
         sleepTimerJob?.cancel()
         stopForegroundLocationUpdates()
-        app.voiceChatController.stopListening()
         radioController?.removeListener(radioPlayerListener)
         radioControllerFuture?.let { MediaController.releaseFuture(it) }
         radioController = null

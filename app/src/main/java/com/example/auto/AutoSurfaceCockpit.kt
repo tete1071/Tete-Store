@@ -41,7 +41,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -129,9 +127,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.YolDostuApplication
-import com.example.ai.AiChatMessage
-import com.example.ai.AiUiState
-import com.example.ai.VoiceListenState
 import com.example.auto.mirror.AutoAccessibilityService
 import com.example.auto.mirror.InstalledAppEntry
 import com.example.auto.mirror.MirrorState
@@ -198,10 +193,6 @@ interface AutoSurfaceActions {
     fun onMirrorGlobalAction(actionType: Int)
     fun onRequestMirrorPermissionFromAuto()
     fun onRefreshPhoneApps()
-    fun onSendAiPrompt(prompt: String)
-    fun onToggleAutoVoiceListen()
-    fun onStopAutoTts()
-    fun onToggleAutoHandsFree()
 }
 
 @Composable
@@ -338,23 +329,6 @@ fun AutoSurfaceCockpit(
                     phoneApps = phoneApps,
                     isAccessibilityReady = isAccessibilityConnected || AutoAccessibilityService.isAccessibilityEnabled(app),
                     preferMirrorView = surfaceState.isMirrorViewActive,
-                    actions = actions,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            AutoDashboardScreen.TAB_AI -> {
-                val aiMessages by app.aiAssistantStateHolder.messages.collectAsStateWithLifecycle()
-                val aiUiState by app.aiAssistantStateHolder.uiState.collectAsStateWithLifecycle()
-                val voiceState by app.aiAssistantStateHolder.voiceListenState.collectAsStateWithLifecycle()
-                val isSpeaking by app.aiAssistantStateHolder.isSpeaking.collectAsStateWithLifecycle()
-                val handsFree by app.aiAssistantStateHolder.handsFreeMode.collectAsStateWithLifecycle()
-                AutoSurfaceAiAssistantView(
-                    messages = aiMessages,
-                    uiState = aiUiState,
-                    voiceState = voiceState,
-                    isSpeaking = isSpeaking,
-                    handsFreeMode = handsFree,
                     actions = actions,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -767,32 +741,6 @@ private fun AutoSurfaceSpeedCockpit(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_AI) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accents.cyan.copy(alpha = 0.22f),
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = accents.cyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Sesli AI Asistan",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Button(
                             onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = accents.coral.copy(alpha = 0.22f),
@@ -856,20 +804,6 @@ private fun AutoSurfaceSpeedCockpit(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_AI) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accents.cyan.copy(alpha = 0.24f),
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accents.cyan, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("AI Asistan", maxLines = 1)
-                    }
                     Button(
                         onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
                         modifier = Modifier
@@ -2349,287 +2283,6 @@ private fun AutoInteractiveMirrorPane(
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text("Uygulama Listesi", color = Color.White)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AutoSurfaceAiAssistantView(
-    messages: List<AiChatMessage>,
-    uiState: AiUiState,
-    voiceState: VoiceListenState,
-    isSpeaking: Boolean,
-    handsFreeMode: Boolean,
-    actions: AutoSurfaceActions?,
-    modifier: Modifier = Modifier
-) {
-    val accents = LocalCockpitAccents.current
-    val isListening = voiceState is VoiceListenState.Listening
-    val quickPrompts = remember {
-        listOf(
-            "Hızım ve hava nasıl?",
-            "Kral FM'i aç",
-            "Yol boyunca sohbet edelim",
-            "Mola iğnesi bırak"
-        )
-    }
-
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Left Car-Safe Voice Controls
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.5.dp, if (isListening) accents.emerald else accents.cardBorder),
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier
-                .width(235.dp)
-                .fillMaxHeight()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = accents.cyan,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Text(
-                        text = "Sesli AI Asistan",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = when {
-                            isListening -> "Sizi dinliyorum..."
-                            uiState is AiUiState.Loading -> "Yanıt hazırlanıyor..."
-                            isSpeaking -> "Sesli okunuyor..."
-                            else -> "Sohbet & Komut Hazır"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = when {
-                            isListening -> accents.emerald
-                            isSpeaking -> accents.cyan
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                Button(
-                    onClick = { actions?.onToggleAutoVoiceListen() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isListening) accents.coral else accents.emerald,
-                        contentColor = if (isListening) Color.White else Color(0xFF032218)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isListening) "Dinlemeyi Bitir" else "Konuş / Dinle",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { actions?.onToggleAutoHandsFree() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (handsFreeMode) accents.cyan else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (handsFreeMode) Color(0xFF042229) else Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (handsFreeMode) "Eller Serbest: Açık" else "Eller Serbest", maxLines = 1)
-                    }
-
-                    if (isSpeaking) {
-                        OutlinedButton(
-                            onClick = { actions?.onStopAutoTts() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Stop, contentDescription = null, tint = accents.coral, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sesi Sustur", color = accents.coral)
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Kokpit")
-                    }
-                }
-            }
-        }
-
-        // Right Conversation & Quick Prompts Stage
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, accents.cardBorder),
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    quickPrompts.forEach { prompt ->
-                        OutlinedButton(
-                            onClick = { actions?.onSendAiPrompt(prompt) },
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text(prompt, maxLines = 1)
-                        }
-                    }
-                }
-
-                if (voiceState is VoiceListenState.Listening && voiceState.partialText.isNotBlank()) {
-                    Surface(
-                        color = accents.emerald.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, accents.emerald),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Algılanan: ${voiceState.partialText}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                } else if (voiceState is VoiceListenState.Error) {
-                    Surface(
-                        color = accents.coral.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, accents.coral),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = voiceState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-
-                if (uiState is AiUiState.Error) {
-                    Surface(
-                        color = accents.coral.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, accents.coral),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = uiState.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    if (messages.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Soldaki 'Konuş / Dinle' tuşuna dokunun veya yukarıdaki hazır butonlardan birini seçin. Radyo açabilir, yol kaydı başlatabilir veya yol boyunca sohbet edebilirsiniz.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        items(messages.takeLast(6), key = { it.id }) { msg ->
-                            Surface(
-                                color = if (msg.isUser) {
-                                    accents.cyan.copy(alpha = 0.18f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (msg.isUser) accents.cyan.copy(alpha = 0.5f) else accents.cardBorder
-                                ),
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = if (msg.isUser) "Siz: ${msg.text}" else "YolDostu: ${msg.text}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    msg.commandBadge?.let { badge ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = null,
-                                                tint = accents.emerald,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = "Komut: $badge",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = accents.emerald
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }

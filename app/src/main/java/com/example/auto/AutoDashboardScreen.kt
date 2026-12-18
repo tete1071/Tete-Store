@@ -32,9 +32,6 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
-import com.example.ai.AiUiState
-import com.example.ai.AssistantAction
-import com.example.ai.VoiceListenState
 import com.example.auto.mirror.AutoAccessibilityService
 import com.example.auto.mirror.MirrorPermissionActivity
 import com.example.data.local.RoutePinEntity
@@ -535,145 +532,6 @@ class AutoDashboardScreen(
         }
     }
 
-    override fun onSendAiPrompt(prompt: String) {
-        val trimmed = prompt.trim()
-        if (trimmed.isEmpty()) return
-        val activeStation = radioStations.firstOrNull { it.id == activeRadioStationId }
-            ?: radioStations.firstOrNull()
-        lifecycleScope.launch {
-            app.aiAssistantStateHolder.submitPrompt(
-                rawPrompt = trimmed,
-                telemetry = telemetry,
-                weatherState = weatherState,
-                poiState = app.poiRepository.state.value,
-                activeRadioName = activeStation?.name,
-                isRadioPlaying = mediaController?.isPlaying == true,
-                availableRadioNames = radioStations.map { it.name },
-                executeAction = { action, param -> executeAiActionOnAuto(action, param) }
-            )
-            invalidateSafe()
-        }
-    }
-
-    override fun onToggleAutoVoiceListen() {
-        if (app.voiceChatController.listenState.value is VoiceListenState.Listening) {
-            app.voiceChatController.stopListening()
-            return
-        }
-        val hasMic = ContextCompat.checkSelfPermission(
-            carContext,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasMic) {
-            CarToast.makeText(
-                carContext,
-                "Sesli konuşma için önce telefonunuzdan AI Asistan ekranında mikrofon izni verin.",
-                CarToast.LENGTH_LONG
-            ).show()
-            return
-        }
-        app.aiAssistantStateHolder.stopSpeaking()
-        app.voiceChatController.startListening { spoken ->
-            onSendAiPrompt(spoken)
-        }
-    }
-
-    override fun onStopAutoTts() {
-        app.aiAssistantStateHolder.stopSpeaking()
-    }
-
-    override fun onToggleAutoHandsFree() {
-        app.aiAssistantStateHolder.toggleHandsFreeMode()
-        val enabled = app.aiAssistantStateHolder.handsFreeMode.value
-        CarToast.makeText(
-            carContext,
-            if (enabled) "Eller serbest sohbet açıldı" else "Eller serbest sohbet kapatıldı",
-            CarToast.LENGTH_SHORT
-        ).show()
-    }
-
-    private fun executeAiActionOnAuto(action: AssistantAction, param: String?): String? {
-        return when (action) {
-            AssistantAction.NONE -> null
-            AssistantAction.PLAY_RADIO -> {
-                val query = param?.trim().orEmpty()
-                val match = if (query.isNotEmpty()) {
-                    radioStations.firstOrNull { it.name.contains(query, ignoreCase = true) }
-                        ?: radioStations.firstOrNull { it.category.contains(query, ignoreCase = true) }
-                } else {
-                    null
-                }
-                val target = match
-                    ?: radioStations.firstOrNull { it.id == activeRadioStationId }
-                    ?: radioStations.firstOrNull()
-                if (target != null) {
-                    playRadioStation(target)
-                    "${target.name} çalınıyor"
-                } else {
-                    null
-                }
-            }
-            AssistantAction.PAUSE_RADIO -> {
-                mediaController?.pause()
-                syncMediaStateToSurface()
-                "Radyo duraklatıldı"
-            }
-            AssistantAction.NEXT_RADIO -> {
-                onStepRadio(1)
-                "Sonraki radyo"
-            }
-            AssistantAction.PREV_RADIO -> {
-                onStepRadio(-1)
-                "Önceki radyo"
-            }
-            AssistantAction.START_TRIP -> {
-                if (!telemetry.isTracking) {
-                    onToggleTrip()
-                }
-                "Yol kaydı başlatıldı"
-            }
-            AssistantAction.STOP_TRIP -> {
-                if (telemetry.isTracking) {
-                    onToggleTrip()
-                }
-                "Yol kaydı durduruldu"
-            }
-            AssistantAction.DROP_PIN -> {
-                val label = param?.takeIf { it.isNotBlank() } ?: "Mola"
-                val category = if (label.contains("radar", ignoreCase = true)) "RADAR" else "BREAK"
-                onDropQuickPin(category, label)
-                "$label iğnesi bırakıldı"
-            }
-            AssistantAction.SAVE_PARKED_CAR -> {
-                app.telemetryHolder.saveManualParkedCar()
-                "Park konumu kaydedildi"
-            }
-            AssistantAction.OPEN_WEATHER -> {
-                onSelectTab(TAB_WEATHER)
-                "Hava Durumu açılıyor"
-            }
-            AssistantAction.OPEN_RADIO -> {
-                onSelectTab(TAB_RADIO)
-                "Radyo açılıyor"
-            }
-            AssistantAction.OPEN_TV -> {
-                onSelectTab(TAB_TV)
-                "Canlı TV açılıyor"
-            }
-            AssistantAction.OPEN_YOUTUBE, AssistantAction.OPEN_YT_MUSIC -> {
-                onSelectTab(TAB_APPS)
-                "Medya sekmesi açılıyor"
-            }
-            AssistantAction.OPEN_POIS,
-            AssistantAction.OPEN_GARAGE,
-            AssistantAction.OPEN_HUD,
-            AssistantAction.OPEN_EMERGENCY -> {
-                onSelectTab(TAB_SPEED)
-                "Kokpit ekranına dönüldü"
-            }
-        }
-    }
-
     private fun buildFullScreenNavigationTemplate(): Template {
         // Car App Library allows at most 1 label button on an ActionStrip; keep active tab labeled and others crisp tinted icons so all 4 tabs stay visible.
         val speedActionBuilder = Action.Builder()
@@ -860,17 +718,6 @@ class AutoDashboardScreen(
                     }
                     .build()
             )
-            .addItem(
-                Row.Builder()
-                    .setImage(tintedIcon(R.drawable.ic_car_radio, CarColor.PRIMARY), Row.IMAGE_TYPE_ICON)
-                    .setTitle("Sesli AI Asistan")
-                    .addText("Sohbet et veya sesli sürüş komutu ver")
-                    .setBrowsable(true)
-                    .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_AI))
-                    }
-                    .build()
-            )
 
         return ListTemplate.Builder()
             .setTitle("YolDostu")
@@ -940,47 +787,6 @@ class AutoDashboardScreen(
             }
         }
         val builder = ListTemplate.Builder().setSingleList(listBuilder.build())
-        if (includeHeader) {
-            builder.setTitle(title).setHeaderAction(headerAction)
-        }
-        return builder.build()
-    }
-
-    internal fun buildAiPaneTemplate(
-        includeHeader: Boolean,
-        title: String = "Sesli AI Asistan",
-        headerAction: Action = Action.BACK
-    ): PaneTemplate {
-        val lastReply = app.aiAssistantStateHolder.messages.value.lastOrNull { !it.isUser }?.text
-            ?: "Sorularınızı sorun veya komut verin."
-        val aiState = app.aiAssistantStateHolder.uiState.value
-        val statusText = when (aiState) {
-            AiUiState.Loading -> "Yanıt hazırlanıyor..."
-            is AiUiState.Error -> aiState.message
-            AiUiState.Idle -> lastReply
-        }
-        val paneBuilder = Pane.Builder()
-            .addRow(
-                Row.Builder()
-                    .setImage(tintedIcon(R.drawable.ic_car_radio, CarColor.PRIMARY), Row.IMAGE_TYPE_ICON)
-                    .setTitle("YolDostu AI")
-                    .addText(statusText)
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle("Konuş / Dinle")
-                    .setOnClickListener { onToggleAutoVoiceListen() }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle("Hız ve Hava")
-                    .setOnClickListener { onSendAiPrompt("Anlık hızım ve hava durumu nasıl?") }
-                    .build()
-            )
-
-        val builder = PaneTemplate.Builder(paneBuilder.build())
         if (includeHeader) {
             builder.setTitle(title).setHeaderAction(headerAction)
         }
@@ -1145,7 +951,6 @@ class AutoDashboardScreen(
         const val TAB_RADIO = "tab_radio"
         const val TAB_TV = "tab_tv"
         const val TAB_APPS = "tab_apps"
-        const val TAB_AI = "tab_ai"
 
         fun formatDistance(meters: Double): String {
             return if (meters < 1000.0) {
@@ -1223,7 +1028,6 @@ class AutoDetailScreen(
             AutoDashboardScreen.TAB_RADIO -> helper.buildRadioCategoryGridTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_TV -> helper.buildTvGridTemplate(includeHeader = true)
             AutoDashboardScreen.TAB_APPS -> helper.buildAppsListTemplate(includeHeader = true)
-            AutoDashboardScreen.TAB_AI -> helper.buildAiPaneTemplate(includeHeader = true)
             else -> helper.buildSpeedPaneTemplate(includeHeader = true)
         }
     }

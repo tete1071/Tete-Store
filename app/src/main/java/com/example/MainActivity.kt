@@ -63,11 +63,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.ai.AssistantAction
-import com.example.ai.configureAppCheck
 import com.example.data.poi.PoiUiState
 import com.example.ui.MainViewModel
-import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.DriveDashboardScreen
 import com.example.ui.screens.EmergencyCardScreen
 import com.example.ui.screens.FullscreenMapScreen
@@ -89,7 +86,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         val app = application as YolDostuApplication
@@ -132,7 +128,6 @@ private const val ROUTE_EMERGENCY = "emergency"
 private const val ROUTE_POIS = "pois"
 private const val ROUTE_FULLSCREEN_MAP = "fullscreen_map"
 private const val ROUTE_YOUTUBE_MEDIA = "youtube_media"
-private const val ROUTE_AI_ASSISTANT = "ai_assistant"
 
 private val SECONDARY_ROUTES = setOf(
     ROUTE_TRIP_DETAIL,
@@ -142,8 +137,7 @@ private val SECONDARY_ROUTES = setOf(
     ROUTE_EMERGENCY,
     ROUTE_POIS,
     ROUTE_FULLSCREEN_MAP,
-    ROUTE_YOUTUBE_MEDIA,
-    ROUTE_AI_ASSISTANT
+    ROUTE_YOUTUBE_MEDIA
 )
 
 @Composable
@@ -265,24 +259,6 @@ private fun YolDostuApp(viewModel: MainViewModel) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.aiNavigationEvents.collect { action ->
-            when (action) {
-                AssistantAction.OPEN_WEATHER -> navigateTab(ROUTE_WEATHER)
-                AssistantAction.OPEN_RADIO -> navigateTab(ROUTE_RADIO)
-                AssistantAction.OPEN_TV -> navigateTab(ROUTE_TV)
-                AssistantAction.OPEN_YOUTUBE, AssistantAction.OPEN_YT_MUSIC -> {
-                    navController.navigate(ROUTE_YOUTUBE_MEDIA) { launchSingleTop = true }
-                }
-                AssistantAction.OPEN_POIS -> navController.navigate(ROUTE_POIS) { launchSingleTop = true }
-                AssistantAction.OPEN_GARAGE -> navController.navigate(ROUTE_GARAGE) { launchSingleTop = true }
-                AssistantAction.OPEN_HUD -> navController.navigate(ROUTE_HUD) { launchSingleTop = true }
-                AssistantAction.OPEN_EMERGENCY -> navController.navigate(ROUTE_EMERGENCY) { launchSingleTop = true }
-                else -> Unit
-            }
-        }
-    }
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -376,7 +352,6 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onOpenHud = { navController.navigate(ROUTE_HUD) },
                             onOpenEmergency = { navController.navigate(ROUTE_EMERGENCY) },
                             onOpenYouTubeMedia = { navController.navigate(ROUTE_YOUTUBE_MEDIA) },
-                            onOpenAiAssistant = { navController.navigate(ROUTE_AI_ASSISTANT) },
                             onSaveParkedCar = { viewModel.saveManualParkedCar() },
                             onClearParkedCar = { viewModel.clearParkedCar() },
                             onRequestLocationPermission = { requestPermissions() },
@@ -506,34 +481,6 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                                 isAppFullscreen = false
                                 navController.popBackStack()
                             }
-                        )
-                    }
-
-                    composable(ROUTE_AI_ASSISTANT) {
-                        val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
-                        val aiUiState by viewModel.aiUiState.collectAsStateWithLifecycle()
-                        val aiVoiceListenState by viewModel.aiVoiceListenState.collectAsStateWithLifecycle()
-                        val isAiSpeaking by viewModel.isAiSpeaking.collectAsStateWithLifecycle()
-                        val aiAutoSpeakReplies by viewModel.aiAutoSpeakReplies.collectAsStateWithLifecycle()
-                        val aiHandsFreeMode by viewModel.aiHandsFreeMode.collectAsStateWithLifecycle()
-
-                        AiAssistantScreen(
-                            messages = aiMessages,
-                            uiState = aiUiState,
-                            voiceListenState = aiVoiceListenState,
-                            isSpeaking = isAiSpeaking,
-                            autoSpeakReplies = aiAutoSpeakReplies,
-                            handsFreeMode = aiHandsFreeMode,
-                            onSendPrompt = { viewModel.sendAiPrompt(it) },
-                            onRetryLastPrompt = { viewModel.retryLastAiPrompt() },
-                            onDismissError = { viewModel.dismissAiError() },
-                            onStartVoiceListening = { viewModel.startAiVoiceListening() },
-                            onStopVoiceListening = { viewModel.stopAiVoiceListening() },
-                            onToggleAutoSpeak = { viewModel.toggleAiAutoSpeak() },
-                            onToggleHandsFree = { viewModel.toggleAiHandsFreeMode() },
-                            onStopSpeaking = { viewModel.stopAiSpeaking() },
-                            onClearChat = { viewModel.clearAiConversation() },
-                            onBack = { navController.popBackStack() }
                         )
                     }
 

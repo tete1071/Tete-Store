@@ -89,13 +89,4 @@
     <string name="notif_channel_mirror_desc">Telefon ekranını ve uygulamaları Android Auto yüzeyine yansıtma servisi</string>
     <string name="notif_mirror_title">YolDostu Ekran Yansıtma Aktif</string>
     <string name="notif_mirror_text">Telefon uygulamaları Android Auto ekranına yansıtılıyor.</string>
-
-    <string name="ai_assistant_title">AI Asistan</string>
-    <string name="ai_assistant_subtitle">Sohbet ve sesli sürüş komutu</string>
-    <string name="ai_input_hint">Mesaj yazın veya mikrofona dokunun...</string>
-    <string name="ai_speak_button">Konuş / Dinle</string>
-    <string name="ai_listening_label">Dinliyorum...</string>
-    <string name="ai_thinking_label">Yanıt hazırlanıyor...</string>
-    <string name="ai_handsfree_label">Eller Serbest Sohbet</string>
-    <string name="ai_mic_permission_needed">Sesli sohbet ve komut için mikrofon izni gereklidir.</string>
 </resources>
