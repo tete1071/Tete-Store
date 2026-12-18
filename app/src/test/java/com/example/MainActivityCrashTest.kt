@@ -138,4 +138,23 @@ class MainActivityCrashTest {
 
         composeRule.onNodeWithTag("quick_tool_youtube").assertExists()
     }
+
+    @Test
+    fun `open ai assistant screen verify voice and chat controls and navigate back safely`() {
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("quick_tool_ai_assistant").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ai_mic_button").assertExists()
+        composeRule.onNodeWithTag("ai_text_input").assertExists()
+        composeRule.onNodeWithTag("ai_send_button").assertExists()
+        composeRule.onNodeWithTag("ai_handsfree_toggle").assertExists()
+        composeRule.onNodeWithTag("ai_tts_toggle").assertExists()
+
+        composeRule.onNodeWithTag("ai_back_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("quick_tool_ai_assistant").assertExists()
+    }
 }

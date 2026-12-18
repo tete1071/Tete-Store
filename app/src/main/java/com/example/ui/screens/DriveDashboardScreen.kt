@@ -88,6 +88,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Emergency
@@ -147,6 +148,7 @@ fun DriveDashboardScreen(
     onOpenHud: () -> Unit = {},
     onOpenEmergency: () -> Unit = {},
     onOpenYouTubeMedia: () -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
     onSaveParkedCar: () -> Unit = {},
     onClearParkedCar: () -> Unit = {},
     onRequestLocationPermission: () -> Unit,
@@ -288,6 +290,17 @@ fun DriveDashboardScreen(
                     }
 
                     IconButton(
+                        onClick = onOpenAiAssistant,
+                        modifier = Modifier.testTag("drive_ai_assistant_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "AI Asistan",
+                            tint = accents.cyan
+                        )
+                    }
+
+                    IconButton(
                         onClick = onToggleFullscreen,
                         modifier = Modifier.testTag("drive_fullscreen_button")
                     ) {
@@ -382,6 +395,22 @@ fun DriveDashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenAiAssistant,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = accents.cyan
+                            )
+                        },
+                        label = { Text("AI Asistan") },
+                        modifier = Modifier.testTag("quick_tool_ai_assistant")
+                    )
+                }
                 item {
                     FilterChip(
                         selected = false,

@@ -2,6 +2,10 @@ package com.example.location
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 class VoiceAlertManager(context: Context) {
@@ -11,6 +15,9 @@ class VoiceAlertManager(context: Context) {
     private var isReady: Boolean = false
     @Volatile
     var isEnabled: Boolean = true
+
+    private val _isSpeaking = MutableStateFlow(false)
+    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
     private var lastSpeedAlertMillis: Long = 0L
     private var lastWeatherAlertMillis: Long = 0L
@@ -25,6 +32,24 @@ class VoiceAlertManager(context: Context) {
                     isReady = res != TextToSpeech.LANG_MISSING_DATA &&
                         res != TextToSpeech.LANG_NOT_SUPPORTED
                     tts?.setSpeechRate(1.05f)
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            _isSpeaking.value = true
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            _isSpeaking.value = false
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            _isSpeaking.value = false
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            _isSpeaking.value = false
+                        }
+                    })
                 }
             }
         }
@@ -35,7 +60,7 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastSpeedAlertMillis < 22_000L) return
         lastSpeedAlertMillis = now
-        speak("Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre.")
+        speak("Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre.", flush = false)
     }
 
     fun announceWeatherHazard(tip: String) {
@@ -43,7 +68,7 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastWeatherAlertMillis < 180_000L) return
         lastWeatherAlertMillis = now
-        speak("Hava uyarısı: $tip")
+        speak("Hava uyarısı: $tip", flush = false)
     }
 
     fun announceAutoTripStarted() {
@@ -51,7 +76,7 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastTripAlertMillis < 30_000L) return
         lastTripAlertMillis = now
-        speak("Android Auto bağlandı, yol kaydı başlatıldı. İyi sürüşler.")
+        speak("Android Auto bağlandı, yol kaydı başlatıldı. İyi sürüşler.", flush = false)
     }
 
     fun announceParkedCarSaved() {
@@ -59,22 +84,33 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastTripAlertMillis < 10_000L) return
         lastTripAlertMillis = now
-        speak("Yolculuk tamamlandı, park yeriniz kaydedildi.")
+        speak("Yolculuk tamamlandı, park yeriniz kaydedildi.", flush = false)
     }
 
     fun announceBreakReminder(minutesDriven: Int) {
         if (!isEnabled || !isReady) return
-        speak("Yaklaşık $minutesDriven dakikadır aralıksız araç kullanıyorsunuz. Kısa bir mola vermeniz önerilir.")
+        speak("Yaklaşık $minutesDriven dakikadır aralıksız araç kullanıyorsunuz. Kısa bir mola vermeniz önerilir.", flush = false)
     }
 
     fun announceWelcomeBack(summary: String) {
         if (!isEnabled || !isReady || summary.isBlank()) return
-        speak(summary)
+        speak(summary, flush = false)
     }
 
-    private fun speak(text: String) {
+    fun speakAssistantReply(reply: String) {
+        if (!isReady || reply.isBlank()) return
+        speak(reply, flush = true)
+    }
+
+    fun stopSpeaking() {
+        runCatching { tts?.stop() }
+        _isSpeaking.value = false
+    }
+
+    private fun speak(text: String, flush: Boolean) {
         runCatching {
-            tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "yoldostu_${System.currentTimeMillis()}")
+            val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            tts?.speak(text, mode, null, "yoldostu_${System.currentTimeMillis()}")
         }
     }
 
@@ -83,6 +119,7 @@ class VoiceAlertManager(context: Context) {
             tts?.stop()
             tts?.shutdown()
         }
+        _isSpeaking.value = false
         tts = null
         isReady = false
     }

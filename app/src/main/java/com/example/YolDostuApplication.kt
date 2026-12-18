@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import androidx.car.app.connection.CarConnection
+import com.example.ai.AiAssistantStateHolder
+import com.example.ai.DrivingAiAssistantRepository
+import com.example.ai.VoiceChatController
 import com.example.auto.mirror.PhoneAppsRepository
 import com.example.auto.mirror.ScreenMirrorStateHolder
 import com.example.data.local.GarageRepository
@@ -47,6 +50,12 @@ class YolDostuApplication : Application() {
         private set
     lateinit var phoneAppsRepository: PhoneAppsRepository
         private set
+    lateinit var drivingAiRepository: DrivingAiAssistantRepository
+        private set
+    lateinit var voiceChatController: VoiceChatController
+        private set
+    lateinit var aiAssistantStateHolder: AiAssistantStateHolder
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -70,6 +79,13 @@ class YolDostuApplication : Application() {
         )
         screenMirrorHolder = ScreenMirrorStateHolder()
         phoneAppsRepository = PhoneAppsRepository(this)
+        drivingAiRepository = DrivingAiAssistantRepository()
+        voiceChatController = VoiceChatController(this)
+        aiAssistantStateHolder = AiAssistantStateHolder(
+            repository = drivingAiRepository,
+            voiceController = voiceChatController,
+            voiceAlertManager = voiceAlertManager
+        )
 
         runCatching {
             CarConnection(this).type.observeForever { connectionType ->
@@ -82,6 +98,7 @@ class YolDostuApplication : Application() {
 
     override fun onTerminate() {
         motionSensorTracker.stop()
+        voiceChatController.destroyRecognizer()
         voiceAlertManager.shutdown()
         super.onTerminate()
     }
