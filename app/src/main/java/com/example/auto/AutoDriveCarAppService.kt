@@ -187,6 +187,8 @@ class AutoDriveSession(
                 connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
             )
         }
+        app.telemetryHolder.updateAutoConnection(true)
+        app.telemetryHolder.ensureAutoTripStarted()
 
         if (carContext.carAppApiLevel >= 3 &&
             ContextCompat.checkSelfPermission(

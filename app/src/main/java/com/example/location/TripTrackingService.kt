@@ -44,6 +44,18 @@ class TripTrackingService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START, null -> {
+                val hasFine = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasFine && !hasCoarse) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 startForegroundInternal()
                 startLocationUpdates()
             }

@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import androidx.car.app.connection.CarConnection
 import com.example.data.local.TripRepository
 import com.example.data.local.YolDostuDatabase
 import com.example.data.radio.RadioRepository
@@ -36,6 +37,14 @@ class YolDostuApplication : Application() {
         tvChannelRepository = TvChannelRepository(this)
         radioRepository = RadioRepository(this)
         telemetryHolder = TelemetryStateHolder(this, tripRepository)
+
+        runCatching {
+            CarConnection(this).type.observeForever { connectionType ->
+                telemetryHolder.updateAutoConnection(
+                    connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
+                )
+            }
+        }
     }
 
     private fun createNotificationChannels() {

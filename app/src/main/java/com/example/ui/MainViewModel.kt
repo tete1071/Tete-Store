@@ -121,6 +121,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.telemetryHolder.toggleTripRecording()
     }
 
+    fun ensureAutoTripStarted() {
+        app.telemetryHolder.ensureAutoTripStarted()
+    }
+
     fun setSpeedLimit(limitKmh: Int) {
         app.telemetryHolder.setSpeedLimit(limitKmh)
     }

@@ -1,7 +1,9 @@
 package com.example.location
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.location.Location
 import androidx.core.content.ContextCompat
 import com.example.data.local.TrackPointEntity
@@ -37,8 +39,42 @@ class TelemetryStateHolder(
     private var lastRecordedLocation: Location? = null
     private var lastLocationTimeMillis: Long = 0L
 
-    fun startTripRecording() {
-        if (_state.value.isTracking) return
+    @Volatile
+    private var isStartingTrip: Boolean = false
+    @Volatile
+    private var isAutoStartedTrip: Boolean = false
+    @Volatile
+    private var manualStopWhileAutoConnected: Boolean = false
+
+    fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun startTripRecording(isAutoTriggered: Boolean = false) {
+        if (_state.value.isTracking || isStartingTrip) return
+        if (!hasLocationPermission()) return
+
+        val intent = Intent(context, TripTrackingService::class.java).apply {
+            action = TripTrackingService.ACTION_START
+        }
+        val serviceStarted = try {
+            ContextCompat.startForegroundService(context, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!serviceStarted) return
+
+        isStartingTrip = true
+        isAutoStartedTrip = isAutoTriggered
+        manualStopWhileAutoConnected = false
 
         val now = System.currentTimeMillis()
         tripStartMillis = now
@@ -49,35 +85,39 @@ class TelemetryStateHolder(
         val title = "${formatter.format(Date(now))} Sürüşü"
 
         scope.launch {
-            val newId = tripRepository.createTrip(
-                TripEntity(
-                    title = title,
-                    startTimeMillis = now,
-                    endTimeMillis = now
+            try {
+                val newId = tripRepository.createTrip(
+                    TripEntity(
+                        title = title,
+                        startTimeMillis = now,
+                        endTimeMillis = now
+                    )
                 )
-            )
-            _state.update {
-                it.copy(
-                    isTracking = true,
-                    activeTripId = newId,
-                    avgSpeedKmh = 0f,
-                    maxSpeedKmh = it.currentSpeedKmh,
-                    distanceMeters = 0.0,
-                    elapsedSeconds = 0L,
-                    pointCount = 0,
-                    livePoints = emptyList()
-                )
+                _state.update {
+                    it.copy(
+                        isTracking = true,
+                        activeTripId = newId,
+                        avgSpeedKmh = 0f,
+                        maxSpeedKmh = it.currentSpeedKmh,
+                        distanceMeters = 0.0,
+                        elapsedSeconds = 0L,
+                        pointCount = 0,
+                        livePoints = emptyList()
+                    )
+                }
+                startTimer()
+            } finally {
+                isStartingTrip = false
             }
-            startTimer()
         }
-
-        val intent = Intent(context, TripTrackingService::class.java).apply {
-            action = TripTrackingService.ACTION_START
-        }
-        ContextCompat.startForegroundService(context, intent)
     }
 
-    fun stopTripRecording() {
+    fun stopTripRecording(manual: Boolean = true) {
+        if (manual && _state.value.isAutoConnected) {
+            manualStopWhileAutoConnected = true
+        }
+        isAutoStartedTrip = false
+
         val current = _state.value
         if (!current.isTracking) return
 
@@ -118,11 +158,17 @@ class TelemetryStateHolder(
         val stopIntent = Intent(context, TripTrackingService::class.java).apply {
             action = TripTrackingService.ACTION_STOP
         }
-        context.startService(stopIntent)
+        runCatching { context.startService(stopIntent) }
     }
 
     fun toggleTripRecording() {
-        if (_state.value.isTracking) stopTripRecording() else startTripRecording()
+        if (_state.value.isTracking) stopTripRecording(manual = true) else startTripRecording(isAutoTriggered = false)
+    }
+
+    fun ensureAutoTripStarted() {
+        if (_state.value.isAutoConnected && !_state.value.isTracking && !manualStopWhileAutoConnected) {
+            startTripRecording(isAutoTriggered = true)
+        }
     }
 
     fun onLocationUpdate(location: Location) {
@@ -263,11 +309,25 @@ class TelemetryStateHolder(
     }
 
     fun updateAutoConnection(connected: Boolean) {
+        val wasConnected = _state.value.isAutoConnected
         _state.update {
             it.copy(
                 isAutoConnected = connected,
                 carHardwareSpeedKmh = if (!connected) null else it.carHardwareSpeedKmh
             )
+        }
+        if (connected) {
+            if (!wasConnected) {
+                manualStopWhileAutoConnected = false
+            }
+            if (!_state.value.isTracking && !manualStopWhileAutoConnected) {
+                startTripRecording(isAutoTriggered = true)
+            }
+        } else if (wasConnected) {
+            manualStopWhileAutoConnected = false
+            if (_state.value.isTracking && isAutoStartedTrip) {
+                stopTripRecording(manual = false)
+            }
         }
     }
 

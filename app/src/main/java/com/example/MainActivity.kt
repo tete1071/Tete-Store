@@ -176,6 +176,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     LaunchedEffect(hasLocationPermission) {
         if (hasLocationPermission) {
             viewModel.startForegroundLocationUpdates()
+            viewModel.ensureAutoTripStarted()
         }
     }
 
