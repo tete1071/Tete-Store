@@ -450,6 +450,33 @@ fun AiAssistantScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                                uiState.diagnosticDetails?.takeIf { it.isNotBlank() }?.let { details ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, accents.coral.copy(alpha = 0.35f)),
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ai_error_diagnostics")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Teşhis Bilgisi",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accents.amber
+                                            )
+                                            Text(
+                                                text = details,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = onRetryLastPrompt,

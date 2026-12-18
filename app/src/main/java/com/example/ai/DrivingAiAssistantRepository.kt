@@ -107,13 +107,14 @@ class DrivingAiAssistantRepository(
 
     private fun ensureFirebaseInitialized() {
         val ctx = appContext ?: return
-        if (FirebaseApp.getApps(ctx).isEmpty()) {
-            val initialized = FirebaseApp.initializeApp(ctx)
-            if (initialized == null && FirebaseApp.getApps(ctx).isEmpty()) {
-                val resId = ctx.resources.getIdentifier("google_app_id", "string", ctx.packageName)
-                Log.e(TAG, "FirebaseApp initialization returned null (google_app_id resId=$resId)")
-                throw IllegalStateException(FIREBASE_MISSING_CONFIG_MESSAGE)
-            }
+        val app = ensureDefaultFirebaseApp(ctx)
+        if (app == null) {
+            val details = buildFirebaseDiagnosticSnapshot(ctx).toDisplayText()
+            Log.e(TAG, "FirebaseApp initialization failed.\n$details")
+            throw FirebaseConfigMissingException(
+                message = FIREBASE_MISSING_CONFIG_MESSAGE,
+                diagnosticDetails = details
+            )
         }
     }
 

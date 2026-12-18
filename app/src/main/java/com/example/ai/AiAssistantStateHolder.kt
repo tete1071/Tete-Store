@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.data.poi.PoiUiState
 import com.example.data.weather.WeatherUiState
@@ -25,13 +26,17 @@ data class AiChatMessage(
 sealed interface AiUiState {
     data object Idle : AiUiState
     data object Loading : AiUiState
-    data class Error(val message: String) : AiUiState
+    data class Error(
+        val message: String,
+        val diagnosticDetails: String? = null
+    ) : AiUiState
 }
 
 class AiAssistantStateHolder(
     private val repository: DrivingAiAssistantRepository,
     val voiceController: VoiceChatController,
-    private val voiceAlertManager: VoiceAlertManager
+    private val voiceAlertManager: VoiceAlertManager,
+    private val appContext: Context? = null
 ) {
     private val _messages = MutableStateFlow<List<AiChatMessage>>(emptyList())
     val messages: StateFlow<List<AiChatMessage>> = _messages.asStateFlow()
@@ -141,16 +146,39 @@ class AiAssistantStateHolder(
             )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseConfigMissingException) {
+            Log.e(TAG, "Firebase configuration missing for AI assistant", e)
+            _uiState.value = AiUiState.Error(
+                message = e.message ?: "Firebase bu kurulu APK'da başlatılamadı.",
+                diagnosticDetails = e.diagnosticDetails
+            )
         } catch (e: Exception) {
             Log.e(TAG, "AI assistant request failed", e)
             val rawMessage = e.localizedMessage.orEmpty()
+            val lower = rawMessage.lowercase()
+            val diagnostic = appContext?.let { ctx ->
+                if (
+                    lower.contains("default firebaseapp is not initialized") ||
+                    lower.contains("app check") ||
+                    lower.contains("403")
+                ) {
+                    buildFirebaseDiagnosticSnapshot(ctx, lastErrorOverride = rawMessage.take(180)).toDisplayText()
+                } else {
+                    null
+                }
+            }
             val friendly = when {
-                rawMessage.contains("Default FirebaseApp is not initialized", ignoreCase = true) ->
-                    "Firebase bu kurulu APK'da başlatılamadı. Güncel sürümü yeniden derleyip yükleyin."
+                lower.contains("default firebaseapp is not initialized") ->
+                    "Firebase bu kurulu APK'da başlatılamadı. Aşağıdaki teşhis bilgisini paylaşın veya güncel APK'yı yeniden kurun."
+                lower.contains("app check") || lower.contains("403") ->
+                    "App Check doğrulaması başarısız oldu (HTTP 403). Bu durum eksik yapılandırmadan değil güvenlik doğrulamasından kaynaklanır."
                 rawMessage.isNotBlank() -> rawMessage
                 else -> "Asistana ulaşılamadı. Bağlantınızı kontrol edin."
             }
-            _uiState.value = AiUiState.Error(friendly)
+            _uiState.value = AiUiState.Error(
+                message = friendly,
+                diagnosticDetails = diagnostic
+            )
         }
     }
 

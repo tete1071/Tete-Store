@@ -84,7 +84,8 @@ class YolDostuApplication : Application() {
         aiAssistantStateHolder = AiAssistantStateHolder(
             repository = drivingAiRepository,
             voiceController = voiceChatController,
-            voiceAlertManager = voiceAlertManager
+            voiceAlertManager = voiceAlertManager,
+            appContext = this
         )
 
         runCatching {
