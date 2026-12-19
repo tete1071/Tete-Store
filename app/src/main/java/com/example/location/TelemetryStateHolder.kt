@@ -79,6 +79,9 @@ class TelemetryStateHolder(
                 repo.preferences.collect { prefs ->
                     latestPrefs = prefs
                     voiceAlertManager?.isEnabled = prefs.voiceAlertsEnabled
+                    voiceAlertManager?.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
+                    voiceAlertManager?.driverName = prefs.driverName
+                    _state.update { it.copy(speedLimitKmh = prefs.speedLimitKmh) }
                     launchTimer.syncBest(prefs.bestZeroToHundredSec)
                 }
             }
@@ -526,15 +529,23 @@ class TelemetryStateHolder(
     }
 
     fun setSpeedLimit(limitKmh: Int) {
-        _state.update { it.copy(speedLimitKmh = limitKmh) }
+        val safe = limitKmh.coerceIn(0, 200)
+        _state.update { it.copy(speedLimitKmh = safe) }
+        scope.launch {
+            userPreferencesRepository?.setSpeedLimitKmh(safe)
+        }
     }
 
     fun cycleSpeedLimit() {
-        val presets = listOf(50, 80, 90, 110, 130, 0)
+        val presets = listOf(50, 70, 82, 90, 110, 120, 130, 0)
+        var nextValue = 90
         _state.update { current ->
             val idx = presets.indexOf(current.speedLimitKmh)
-            val next = presets[(idx + 1) % presets.size]
-            current.copy(speedLimitKmh = next)
+            nextValue = presets[(idx + 1) % presets.size]
+            current.copy(speedLimitKmh = nextValue)
+        }
+        scope.launch {
+            userPreferencesRepository?.setSpeedLimitKmh(nextValue)
         }
     }
 

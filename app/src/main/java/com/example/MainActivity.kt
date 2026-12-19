@@ -435,6 +435,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onImportBackup = { viewModel.importSettingsBackup(it) },
                             onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
                             onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
+                            onSaveDriverName = { viewModel.setDriverName(it) },
+                            onTestWelcomeVoice = { viewModel.testWelcomeGreeting(it) },
+                            onToggleSpeedLimitAlert = { viewModel.setSpeedLimitAlertEnabled(it) },
+                            onSelectSpeedLimit = { viewModel.setSpeedLimit(it) },
                             onBack = { navController.popBackStack() }
                         )
                     }

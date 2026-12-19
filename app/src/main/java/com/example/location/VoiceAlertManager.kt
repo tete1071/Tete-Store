@@ -16,6 +16,10 @@ class VoiceAlertManager(context: Context) {
     @Volatile
     var isEnabled: Boolean = true
     @Volatile
+    var isSpeedLimitAlertEnabled: Boolean = true
+    @Volatile
+    var driverName: String = ""
+    @Volatile
     private var pendingWelcomeText: String? = null
     @Volatile
     private var hasSpokenSessionWelcome: Boolean = false
@@ -67,11 +71,17 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceSpeedLimitExceeded(currentKmh: Int, limitKmh: Int) {
-        if (!isEnabled || !isReady || limitKmh <= 0) return
+        if (!isEnabled || !isSpeedLimitAlertEnabled || !isReady || limitKmh <= 0) return
         val now = System.currentTimeMillis()
         if (now - lastSpeedAlertMillis < 22_000L) return
         lastSpeedAlertMillis = now
-        speak("Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre.", flush = false)
+        val name = driverName.trim()
+        val msg = if (name.isNotEmpty()) {
+            "$name, dikkat! Hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
+        } else {
+            "Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
+        }
+        speak(msg, flush = false)
     }
 
     fun announceWeatherHazard(tip: String) {
@@ -114,6 +124,15 @@ class VoiceAlertManager(context: Context) {
         }
     }
 
+    fun speakTestGreeting(summary: String) {
+        if (summary.isBlank()) return
+        if (isReady) {
+            speak(summary, flush = true)
+        } else {
+            pendingWelcomeText = summary
+        }
+    }
+
     fun stopSpeaking() {
         runCatching { tts?.stop() }
         _isSpeaking.value = false
@@ -135,5 +154,22 @@ class VoiceAlertManager(context: Context) {
         _isSpeaking.value = false
         tts = null
         isReady = false
+    }
+
+    companion object {
+        fun formatWelcomeGreeting(
+            rawName: String,
+            locationName: String? = null,
+            temperatureC: Int? = null,
+            conditionText: String? = null
+        ): String {
+            val name = rawName.trim()
+            val salutation = if (name.isNotEmpty()) "Hoş geldin $name." else "Hoş geldiniz."
+            return if (!locationName.isNullOrBlank() && temperatureC != null && !conditionText.isNullOrBlank()) {
+                "$salutation $locationName $temperatureC derece, $conditionText. İyi sürüşler."
+            } else {
+                "$salutation YolDostu yol asistanı hazır, iyi sürüşler."
+            }
+        }
     }
 }

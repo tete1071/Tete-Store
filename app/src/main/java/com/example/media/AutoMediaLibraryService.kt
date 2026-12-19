@@ -51,7 +51,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 .setMediaId(ROOT_ID)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle("YolDostu Radyo")
+                        .setTitle("Yol Dostu")
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -67,7 +67,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
             mediaId: String
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val item = when {
-                mediaId == ROOT_ID -> buildFolderItem(ROOT_ID, "YolDostu Radyo", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                mediaId == ROOT_ID -> buildFolderItem(ROOT_ID, "Yol Dostu", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
                 mediaId == FOLDER_RADIO_ROOT -> buildFolderItem(FOLDER_RADIO_ROOT, "Dünya Radyoları", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS)
                 mediaId == FOLDER_TV_ROOT -> buildFolderItem(FOLDER_TV_ROOT, "Canlı TV (Ses)", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
                 mediaId.startsWith(RADIO_CATEGORY_PREFIX) -> {

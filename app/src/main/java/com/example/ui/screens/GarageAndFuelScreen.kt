@@ -35,9 +35,11 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
@@ -127,6 +129,10 @@ fun GarageAndFuelScreen(
     onImportBackup: (Uri) -> Unit = {},
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
+    onSaveDriverName: (String) -> Unit = {},
+    onTestWelcomeVoice: (String) -> Unit = {},
+    onToggleSpeedLimitAlert: (Boolean) -> Unit = {},
+    onSelectSpeedLimit: (Int) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -638,6 +644,135 @@ fun GarageAndFuelScreen(
                                                     selected = userPreferences.breakReminderMinutes == mins,
                                                     onClick = { onSelectBreakMinutes(mins) },
                                                     label = { Text("$mins dk") }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                var driverNameDraft by remember(userPreferences.driverName) {
+                                    mutableStateOf(userPreferences.driverName)
+                                }
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                                contentDescription = null,
+                                                tint = accents.cyan
+                                            )
+                                            Column {
+                                                Text(
+                                                    text = "Karşılama & Hız Limiti Sesi",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "Açılışta adınızla selamlar ve hız limitini aştığınızda sesli uyarır.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        OutlinedTextField(
+                                            value = driverNameDraft,
+                                            onValueChange = { driverNameDraft = it.take(30) },
+                                            label = { Text("Adınız (ör. Hakan)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("driver_name_input")
+                                        )
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onSaveDriverName(driverNameDraft) },
+                                                modifier = Modifier.testTag("save_driver_name_button")
+                                            ) {
+                                                Text("Kaydet")
+                                            }
+                                            Button(
+                                                onClick = { onTestWelcomeVoice(driverNameDraft) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("test_welcome_voice_button")
+                                            ) {
+                                                Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null)
+                                                Spacer(modifier = Modifier.padding(horizontal = 3.dp))
+                                                Text("Sesi Test Et", maxLines = 1)
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Speed,
+                                                    contentDescription = null,
+                                                    tint = accents.coral
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = "Hız Limiti Sesli Uyarısı",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = if (userPreferences.speedLimitKmh > 0) {
+                                                            "Aktif limit: ${userPreferences.speedLimitKmh} km/s (+2 km/s tolerans)"
+                                                        } else {
+                                                            "Limit kapalı — aşağıdan hız seçin"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Switch(
+                                                checked = userPreferences.speedLimitAlertEnabled,
+                                                onCheckedChange = onToggleSpeedLimitAlert,
+                                                modifier = Modifier.testTag("speed_limit_voice_switch")
+                                            )
+                                        }
+
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val presets = listOf(
+                                                0 to "Kapalı",
+                                                50 to "50 Şehir",
+                                                70 to "70",
+                                                82 to "82",
+                                                90 to "90 Duble",
+                                                110 to "110",
+                                                120 to "120 Otoyol",
+                                                130 to "130"
+                                            )
+                                            presets.forEach { (kmh, label) ->
+                                                FilterChip(
+                                                    selected = userPreferences.speedLimitKmh == kmh,
+                                                    onClick = { onSelectSpeedLimit(kmh) },
+                                                    label = { Text(label) }
                                                 )
                                             }
                                         }

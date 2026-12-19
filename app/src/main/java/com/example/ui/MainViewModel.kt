@@ -180,6 +180,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val prefs = app.userPreferencesRepository.preferences.first()
             app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
+            app.voiceAlertManager.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
+            app.voiceAlertManager.driverName = prefs.driverName
 
             // 1. Try telemetry coords first, then device last/current GPS fix.
             val currentState = telemetryState.value
@@ -205,9 +207,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } as? WeatherUiState.Success
             val greeting = if (weatherSuccess != null && weatherSuccess.info.isFromRealLocation) {
                 val info = weatherSuccess.info
-                "Hoş geldiniz. ${info.locationName} ${info.temperatureC} derece, ${info.conditionText}. İyi sürüşler."
+                com.example.location.VoiceAlertManager.formatWelcomeGreeting(
+                    rawName = prefs.driverName,
+                    locationName = info.locationName,
+                    temperatureC = info.temperatureC,
+                    conditionText = info.conditionText
+                )
             } else {
-                "Hoş geldiniz. YolDostu yol asistanı hazır, iyi sürüşler."
+                com.example.location.VoiceAlertManager.formatWelcomeGreeting(rawName = prefs.driverName)
             }
             app.voiceAlertManager.announceWelcomeBack(greeting)
         }
@@ -353,6 +360,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.userPreferencesRepository.setAmbientEdgeGlowEnabled(enabled)
         }
+    }
+
+    fun setDriverName(name: String) {
+        val cleaned = name.trim().take(30)
+        app.voiceAlertManager.driverName = cleaned
+        viewModelScope.launch {
+            app.userPreferencesRepository.setDriverName(cleaned)
+        }
+    }
+
+    fun setSpeedLimitAlertEnabled(enabled: Boolean) {
+        app.voiceAlertManager.isSpeedLimitAlertEnabled = enabled
+        viewModelScope.launch {
+            app.userPreferencesRepository.setSpeedLimitAlertEnabled(enabled)
+        }
+    }
+
+    fun testWelcomeGreeting(nameInput: String) {
+        val cleaned = nameInput.trim().take(30)
+        app.voiceAlertManager.driverName = cleaned
+        viewModelScope.launch {
+            app.userPreferencesRepository.setDriverName(cleaned)
+        }
+        val weatherInfo = (weatherState.value as? WeatherUiState.Success)?.info?.takeIf { it.isFromRealLocation }
+        val greeting = com.example.location.VoiceAlertManager.formatWelcomeGreeting(
+            rawName = cleaned,
+            locationName = weatherInfo?.locationName,
+            temperatureC = weatherInfo?.temperatureC,
+            conditionText = weatherInfo?.conditionText
+        )
+        app.voiceAlertManager.speakTestGreeting(greeting)
     }
 
     fun setGithubUpdateRepo(repo: String) {

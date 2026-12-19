@@ -127,7 +127,10 @@ data class UserPreferences(
     val cinemaNightMode: Boolean = false,
     val bestZeroToHundredSec: Float? = null,
     val ambientEdgeGlowEnabled: Boolean = true,
-    val githubUpdateRepo: String = DEFAULT_GITHUB_UPDATE_REPO
+    val githubUpdateRepo: String = DEFAULT_GITHUB_UPDATE_REPO,
+    val driverName: String = "",
+    val speedLimitAlertEnabled: Boolean = true,
+    val speedLimitKmh: Int = 90
 )
 
 const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
@@ -165,6 +168,9 @@ class UserPreferencesRepository(private val context: Context) {
         val bestZeroHundred = doublePreferencesKey("best_zero_to_hundred_sec")
         val ambientEdgeGlow = booleanPreferencesKey("ambient_edge_glow_enabled")
         val githubRepo = stringPreferencesKey("github_update_repo")
+        val driverName = stringPreferencesKey("driver_name")
+        val speedLimitAlertEnabled = booleanPreferencesKey("speed_limit_alert_enabled")
+        val speedLimitKmh = intPreferencesKey("speed_limit_kmh")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -237,7 +243,10 @@ class UserPreferencesRepository(private val context: Context) {
             cinemaNightMode = prefs[Keys.cinemaNight] ?: false,
             bestZeroToHundredSec = prefs[Keys.bestZeroHundred]?.toFloat(),
             ambientEdgeGlowEnabled = prefs[Keys.ambientEdgeGlow] ?: true,
-            githubUpdateRepo = prefs[Keys.githubRepo]?.takeIf { it.isNotBlank() } ?: DEFAULT_GITHUB_UPDATE_REPO
+            githubUpdateRepo = prefs[Keys.githubRepo]?.takeIf { it.isNotBlank() } ?: DEFAULT_GITHUB_UPDATE_REPO,
+            driverName = prefs[Keys.driverName].orEmpty(),
+            speedLimitAlertEnabled = prefs[Keys.speedLimitAlertEnabled] ?: true,
+            speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90
         )
     }
 
@@ -345,6 +354,25 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setDriverName(name: String) {
+        val cleaned = name.trim().take(30)
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.driverName] = cleaned
+        }
+    }
+
+    suspend fun setSpeedLimitAlertEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.speedLimitAlertEnabled] = enabled
+        }
+    }
+
+    suspend fun setSpeedLimitKmh(limitKmh: Int) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.speedLimitKmh] = limitKmh.coerceIn(0, 200)
+        }
+    }
+
     suspend fun saveBestZeroToHundredSec(seconds: Float) {
         if (seconds <= 0f) return
         context.userPrefsDataStore.edit { prefs ->
@@ -448,6 +476,9 @@ class UserPreferencesRepository(private val context: Context) {
             p.bestZeroToHundredSec?.let { put("bestZeroToHundredSec", it.toDouble()) }
             put("ambientEdgeGlowEnabled", p.ambientEdgeGlowEnabled)
             put("githubUpdateRepo", p.githubUpdateRepo)
+            put("driverName", p.driverName)
+            put("speedLimitAlertEnabled", p.speedLimitAlertEnabled)
+            put("speedLimitKmh", p.speedLimitKmh)
             p.homePlace?.let { h ->
                 put("homePlace", JSONObject().apply {
                     put("lat", h.latitude)
@@ -518,6 +549,9 @@ class UserPreferencesRepository(private val context: Context) {
             }
             if (obj.has("ambientEdgeGlowEnabled")) prefs[Keys.ambientEdgeGlow] = obj.optBoolean("ambientEdgeGlowEnabled", true)
             if (obj.has("githubUpdateRepo")) prefs[Keys.githubRepo] = obj.optString("githubUpdateRepo").trim().take(80)
+            if (obj.has("driverName")) prefs[Keys.driverName] = obj.optString("driverName").trim().take(30)
+            if (obj.has("speedLimitAlertEnabled")) prefs[Keys.speedLimitAlertEnabled] = obj.optBoolean("speedLimitAlertEnabled", true)
+            if (obj.has("speedLimitKmh")) prefs[Keys.speedLimitKmh] = obj.optInt("speedLimitKmh", 90).coerceIn(0, 200)
 
             obj.optJSONObject("homePlace")?.let { h ->
                 prefs[Keys.homeLat] = h.optDouble("lat")
