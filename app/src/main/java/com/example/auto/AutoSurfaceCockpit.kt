@@ -181,7 +181,8 @@ data class AutoSurfaceState(
     val pipMode: AutoPipMode = AutoPipMode.NONE,
     val showStyleDialog: Boolean = false,
     val showBrandSplash: Boolean = false,
-    val brandSplashWeatherText: String = "Hazırlanıyor"
+    val brandSplashWeatherText: String = "Hazırlanıyor",
+    val surfaceFailed: Boolean = false
 )
 
 interface AutoSurfaceActions {

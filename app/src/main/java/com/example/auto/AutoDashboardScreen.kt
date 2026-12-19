@@ -272,7 +272,8 @@ class AutoDashboardScreen(
     }
 
     override fun onGetTemplate(): Template {
-        return if (carContext.carAppApiLevel >= 2 && surfaceState != null) {
+        val state = surfaceState
+        return if (carContext.carAppApiLevel >= 2 && state != null && !state.value.surfaceFailed) {
             buildFullScreenNavigationTemplate()
         } else {
             buildFallbackMenuTemplate()

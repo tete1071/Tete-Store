@@ -7,12 +7,15 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
+import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
@@ -74,8 +77,21 @@ class AutoDriveSession(
     private var connectionObserverRegistered: Boolean = false
     private var lastScrollUptimeMs: Long = 0L
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
+            val block = {
+                attachSurfacePresentation(surfaceContainer)
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                block()
+            } else {
+                mainHandler.post(block)
+            }
+        }
+
+        private fun attachSurfacePresentation(surfaceContainer: SurfaceContainer) {
             val surface = surfaceContainer.surface ?: return
             if (surfaceContainer.width <= 0 || surfaceContainer.height <= 0) return
 
@@ -96,7 +112,8 @@ class AutoDriveSession(
                 surfaceState.update {
                     it.copy(
                         surfaceWidth = surfaceContainer.width,
-                        surfaceHeight = surfaceContainer.height
+                        surfaceHeight = surfaceContainer.height,
+                        surfaceFailed = false
                     )
                 }
 
@@ -122,12 +139,25 @@ class AutoDriveSession(
                     }
                 }
                 composeViewRef = composeView
+                // Attach ViewTree owners on the Presentation DecorView so Compose WindowRecomposer
+                // always resolves lifecycle & saved state reliably across reconnects on Android 12-15.
+                pres.window?.decorView?.let { decor ->
+                    decor.setViewTreeLifecycleOwner(this@AutoDriveSession)
+                    decor.setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
+                }
                 pres.setContentView(composeView)
                 pres.show()
                 presentation = pres
+                runCatching {
+                    carContext.getCarService(ScreenManager::class.java).top.invalidate()
+                }
             }.onFailure { error ->
                 Log.e(TAG, "Failed to create Android Auto surface presentation", error)
                 releasePresentation()
+                surfaceState.update { it.copy(surfaceFailed = true) }
+                runCatching {
+                    carContext.getCarService(ScreenManager::class.java).top.invalidate()
+                }
             }
         }
 
@@ -193,7 +223,11 @@ class AutoDriveSession(
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
-            releasePresentation()
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                releasePresentation()
+            } else {
+                mainHandler.post { releasePresentation() }
+            }
         }
     }
 
@@ -268,6 +302,7 @@ class AutoDriveSession(
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        mainHandler.removeCallbacksAndMessages(null)
         releasePresentation()
         super.onDestroy(owner)
     }

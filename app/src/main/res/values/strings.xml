@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">YolDostu</string>
+    <string name="auto_media_service_label">YolDostu Radyo</string>
     <string name="nav_drive">Sürüş</string>
     <string name="nav_routes">Rotalar</string>
     <string name="nav_weather">Hava</string>
