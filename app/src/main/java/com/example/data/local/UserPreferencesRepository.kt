@@ -127,8 +127,10 @@ data class UserPreferences(
     val cinemaNightMode: Boolean = false,
     val bestZeroToHundredSec: Float? = null,
     val ambientEdgeGlowEnabled: Boolean = true,
-    val githubUpdateRepo: String = ""
+    val githubUpdateRepo: String = DEFAULT_GITHUB_UPDATE_REPO
 )
+
+const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
 
 class UserPreferencesRepository(private val context: Context) {
 
@@ -235,7 +237,7 @@ class UserPreferencesRepository(private val context: Context) {
             cinemaNightMode = prefs[Keys.cinemaNight] ?: false,
             bestZeroToHundredSec = prefs[Keys.bestZeroHundred]?.toFloat(),
             ambientEdgeGlowEnabled = prefs[Keys.ambientEdgeGlow] ?: true,
-            githubUpdateRepo = prefs[Keys.githubRepo].orEmpty()
+            githubUpdateRepo = prefs[Keys.githubRepo]?.takeIf { it.isNotBlank() } ?: DEFAULT_GITHUB_UPDATE_REPO
         )
     }
 
