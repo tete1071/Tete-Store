@@ -2,7 +2,13 @@ name: Build Android APK
 
 on:
   push:
+    branches:
+      - main
+      - master
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -36,14 +42,45 @@ jobs:
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Read app version
+        id: version
+        run: |
+          VER_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          VER_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "Detected version: v$VER_NAME ($VER_CODE)"
+
       - name: Build Debug APK
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
 
+      - name: Copy versioned APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "YolDostu-${{ steps.version.outputs.tag }}.apk"
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: YolDostu-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: "YolDostu-${{ steps.version.outputs.tag }}.apk"
           if-no-files-found: error
+
+      - name: Publish GitHub Release automatically
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VER_CODE: ${{ steps.version.outputs.code }}
+          APK_FILE: "YolDostu-${{ steps.version.outputs.tag }}.apk"
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" --latest --title "YolDostu $TAG"
+          else
+            gh release create "$TAG" "$APK_FILE" \
+              --title "YolDostu $TAG" \
+              --notes "Otomatik derlenen YolDostu $TAG (build $VER_CODE). Aynı imza anahtarı ile derlendiği için mevcut uygulamanın üzerine kurulduğunda ayarlarınız korunur." \
+              --latest
+          fi
