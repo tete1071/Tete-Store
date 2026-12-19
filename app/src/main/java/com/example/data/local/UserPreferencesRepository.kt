@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.userPrefsDataStore by preferencesDataStore(name = "yoldostu_user_prefs")
 
@@ -418,6 +420,122 @@ class UserPreferencesRepository(private val context: Context) {
             prefs.remove(Keys.parkedLon)
             prefs.remove(Keys.parkedAddress)
             prefs.remove(Keys.parkedTime)
+        }
+    }
+
+    suspend fun exportBackupJson(): JSONObject {
+        val p = preferences.first()
+        return JSONObject().apply {
+            put("fuelType", p.vehicleProfile.fuelType.name)
+            put("consumptionPer100Km", p.vehicleProfile.consumptionPer100Km)
+            put("pricePerUnit", p.vehicleProfile.pricePerUnit)
+            put("voiceAlertsEnabled", p.voiceAlertsEnabled)
+            put("mapTileStyle", p.mapTileStyle.name)
+            put("mapFollowHeading", p.mapFollowHeading)
+            put("odometerKm", p.odometerKm)
+            put("themePreset", p.themePreset.name)
+            put("equalizerPreset", p.equalizerPreset.name)
+            p.lastRadioStationId?.let { put("lastRadioStationId", it) }
+            put("autoResumeRadio", p.autoResumeRadio)
+            put("breakReminderMinutes", p.breakReminderMinutes)
+            put("autoWallpaperStyle", p.autoWallpaperStyle.name)
+            put("carBrandBadge", p.carBrandBadge.name)
+            put("carModelLabel", p.carModelLabel)
+            put("licensePlate", p.licensePlate)
+            put("cinemaNightMode", p.cinemaNightMode)
+            p.bestZeroToHundredSec?.let { put("bestZeroToHundredSec", it.toDouble()) }
+            put("ambientEdgeGlowEnabled", p.ambientEdgeGlowEnabled)
+            put("githubUpdateRepo", p.githubUpdateRepo)
+            p.homePlace?.let { h ->
+                put("homePlace", JSONObject().apply {
+                    put("lat", h.latitude)
+                    put("lon", h.longitude)
+                    h.address?.let { put("address", it) }
+                })
+            }
+            p.workPlace?.let { w ->
+                put("workPlace", JSONObject().apply {
+                    put("lat", w.latitude)
+                    put("lon", w.longitude)
+                    w.address?.let { put("address", it) }
+                })
+            }
+            p.parkedCar?.let { pc ->
+                put("parkedCar", JSONObject().apply {
+                    put("lat", pc.latitude)
+                    put("lon", pc.longitude)
+                    pc.address?.let { put("address", it) }
+                    put("savedAtMillis", pc.savedAtMillis)
+                })
+            }
+        }
+    }
+
+    suspend fun restoreBackupJson(obj: JSONObject) {
+        context.userPrefsDataStore.edit { prefs ->
+            obj.optString("fuelType").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { FuelType.valueOf(raw) }.getOrNull()?.let { prefs[Keys.fuelType] = it.name }
+            }
+            if (obj.has("consumptionPer100Km")) {
+                prefs[Keys.consumption] = obj.optDouble("consumptionPer100Km", FuelType.GASOLINE.defaultConsumption).coerceIn(0.5, 60.0)
+            }
+            if (obj.has("pricePerUnit")) {
+                prefs[Keys.pricePerUnit] = obj.optDouble("pricePerUnit", FuelType.GASOLINE.defaultPricePerUnit).coerceIn(0.1, 500.0)
+            }
+            if (obj.has("voiceAlertsEnabled")) prefs[Keys.voiceAlerts] = obj.optBoolean("voiceAlertsEnabled", true)
+            obj.optString("mapTileStyle").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { MapTileStyle.valueOf(raw) }.getOrNull()?.let { prefs[Keys.mapStyle] = it.name }
+            }
+            if (obj.has("mapFollowHeading")) prefs[Keys.mapHeading] = obj.optBoolean("mapFollowHeading", true)
+            if (obj.has("odometerKm")) prefs[Keys.odometerKm] = obj.optDouble("odometerKm", 0.0).coerceAtLeast(0.0)
+            obj.optString("themePreset").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { CockpitThemePreset.valueOf(raw) }.getOrNull()?.let { prefs[Keys.themePreset] = it.name }
+            }
+            obj.optString("equalizerPreset").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { EqualizerPreset.valueOf(raw) }.getOrNull()?.let { prefs[Keys.eqPreset] = it.name }
+            }
+            obj.optString("lastRadioStationId").takeIf { it.isNotBlank() }?.let {
+                prefs[Keys.lastRadioId] = it
+            }
+            if (obj.has("autoResumeRadio")) prefs[Keys.autoResumeRadio] = obj.optBoolean("autoResumeRadio", true)
+            if (obj.has("breakReminderMinutes")) prefs[Keys.breakMinutes] = obj.optInt("breakReminderMinutes", 120).coerceIn(30, 240)
+            obj.optString("autoWallpaperStyle").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { AutoWallpaperStyle.valueOf(raw) }.getOrNull()?.let { prefs[Keys.wallpaperStyle] = it.name }
+            }
+            obj.optString("carBrandBadge").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { CarBrandBadge.valueOf(raw) }.getOrNull()?.let { prefs[Keys.carBrand] = it.name }
+            }
+            if (obj.has("carModelLabel")) prefs[Keys.carModel] = obj.optString("carModelLabel").trim().take(36)
+            if (obj.has("licensePlate")) {
+                prefs[Keys.licensePlate] = obj.optString("licensePlate").trim().uppercase(java.util.Locale.forLanguageTag("tr-TR")).take(16)
+            }
+            if (obj.has("cinemaNightMode")) prefs[Keys.cinemaNight] = obj.optBoolean("cinemaNightMode", false)
+            if (obj.has("bestZeroToHundredSec")) {
+                val best = obj.optDouble("bestZeroToHundredSec", 0.0)
+                if (best > 0.0) prefs[Keys.bestZeroHundred] = best
+            }
+            if (obj.has("ambientEdgeGlowEnabled")) prefs[Keys.ambientEdgeGlow] = obj.optBoolean("ambientEdgeGlowEnabled", true)
+            if (obj.has("githubUpdateRepo")) prefs[Keys.githubRepo] = obj.optString("githubUpdateRepo").trim().take(80)
+
+            obj.optJSONObject("homePlace")?.let { h ->
+                prefs[Keys.homeLat] = h.optDouble("lat")
+                prefs[Keys.homeLon] = h.optDouble("lon")
+                val addr = h.optString("address")
+                if (addr.isNotBlank()) prefs[Keys.homeAddress] = addr else prefs.remove(Keys.homeAddress)
+            }
+            obj.optJSONObject("workPlace")?.let { w ->
+                prefs[Keys.workLat] = w.optDouble("lat")
+                prefs[Keys.workLon] = w.optDouble("lon")
+                val addr = w.optString("address")
+                if (addr.isNotBlank()) prefs[Keys.workAddress] = addr else prefs.remove(Keys.workAddress)
+            }
+            obj.optJSONObject("parkedCar")?.let { pc ->
+                prefs[Keys.parkedLat] = pc.optDouble("lat")
+                prefs[Keys.parkedLon] = pc.optDouble("lon")
+                val addr = pc.optString("address")
+                if (addr.isNotBlank()) prefs[Keys.parkedAddress] = addr else prefs.remove(Keys.parkedAddress)
+                prefs[Keys.parkedTime] = pc.optLong("savedAtMillis", System.currentTimeMillis())
+            }
         }
     }
 }

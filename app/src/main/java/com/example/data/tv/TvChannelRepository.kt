@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.media.M3uBatchResult
 import com.example.media.M3uEntry
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -255,6 +256,34 @@ class TvChannelRepository(private val context: Context) {
                 prefs[favoriteChannelsKey] = favs
             }
         }
+    }
+
+    suspend fun exportBackupJson(): JSONObject {
+        val prefs = context.tvDataStore.data.first()
+        val customJson = prefs[customChannelsKey].orEmpty()
+        val favs = prefs[favoriteChannelsKey].orEmpty()
+        return JSONObject().apply {
+            put("customChannelsJson", customJson)
+            put("favoriteIds", JSONArray(favs.toList()))
+        }
+    }
+
+    suspend fun restoreBackupJson(obj: JSONObject): Int {
+        val customJson = obj.optString("customChannelsJson", "")
+        val parsed = parseCustomChannels(customJson)
+        val favArray = obj.optJSONArray("favoriteIds")
+        val favSet = buildSet {
+            if (favArray != null) {
+                for (i in 0 until favArray.length()) {
+                    favArray.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                }
+            }
+        }
+        context.tvDataStore.edit { prefs ->
+            prefs[customChannelsKey] = encodeCustomChannels(parsed)
+            prefs[favoriteChannelsKey] = favSet
+        }
+        return parsed.size
     }
 
     private fun parseCustomChannels(json: String): List<TvChannel> {

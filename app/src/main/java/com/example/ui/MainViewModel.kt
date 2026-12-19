@@ -6,6 +6,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.location.Location
+import android.net.Uri
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -19,7 +20,9 @@ import com.example.YolDostuApplication
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
 import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
+import com.example.data.local.SettingsBackupManager
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
 import com.example.data.local.FuelLogEntity
@@ -137,6 +140,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _updateUiState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     val updateUiState: StateFlow<AppUpdateUiState> = _updateUiState.asStateFlow()
+
+    private val _backupUiState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
+    val backupUiState: StateFlow<BackupUiState> = _backupUiState.asStateFlow()
 
     private var sleepTimerJob: Job? = null
     private var passiveCallback: LocationCallback? = null
@@ -369,6 +375,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearUpdateState() {
         _updateUiState.value = AppUpdateUiState.Idle
+    }
+
+    fun exportSettingsBackup(uri: Uri) {
+        viewModelScope.launch {
+            _backupUiState.value = BackupUiState.Working
+            _backupUiState.value = SettingsBackupManager.exportToUri(
+                context = app,
+                uri = uri,
+                userPreferencesRepository = app.userPreferencesRepository,
+                tvChannelRepository = app.tvChannelRepository,
+                radioRepository = app.radioRepository
+            )
+        }
+    }
+
+    fun importSettingsBackup(uri: Uri) {
+        viewModelScope.launch {
+            _backupUiState.value = BackupUiState.Working
+            _backupUiState.value = SettingsBackupManager.importFromUri(
+                context = app,
+                uri = uri,
+                userPreferencesRepository = app.userPreferencesRepository,
+                tvChannelRepository = app.tvChannelRepository,
+                radioRepository = app.radioRepository
+            )
+        }
+    }
+
+    fun clearBackupState() {
+        _backupUiState.value = BackupUiState.Idle
     }
 
     fun setEqualizerPreset(preset: EqualizerPreset) {

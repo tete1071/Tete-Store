@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Work
@@ -77,6 +81,7 @@ import com.example.R
 import com.example.auto.AutoBrandBadgeEmblem
 import com.example.auto.AutoTurkishPlateBadge
 import com.example.data.local.AutoWallpaperStyle
+import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.FuelLogEntity
@@ -117,6 +122,9 @@ fun GarageAndFuelScreen(
     updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
     onCheckForUpdate: (String) -> Unit = {},
     onSaveUpdateRepo: (String) -> Unit = {},
+    backupUiState: BackupUiState = BackupUiState.Idle,
+    onExportBackup: (Uri) -> Unit = {},
+    onImportBackup: (Uri) -> Unit = {},
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
     onBack: () -> Unit
@@ -125,6 +133,16 @@ fun GarageAndFuelScreen(
 
     val context = LocalContext.current
     val accents = LocalCockpitAccents.current
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackup(uri)
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAddReminderDialog by remember { mutableStateOf(false) }
     var showAddFuelDialog by remember { mutableStateOf(false) }
@@ -807,6 +825,110 @@ fun GarageAndFuelScreen(
                                                 ) {
                                                     Text(
                                                         text = updateUiState.message,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = accents.coral,
+                                                        modifier = Modifier.padding(10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp)) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Save,
+                                                contentDescription = null,
+                                                tint = accents.emerald
+                                            )
+                                            Column {
+                                                Text(
+                                                    text = "Tek Tuş Yedekle & Geri Yükle",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "Ayarlar, araç bilgisi, favoriler ve M3U/özel kanallar tek dosyada",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                                                    exportBackupLauncher.launch("YolDostu_Yedek_$stamp.json")
+                                                },
+                                                enabled = backupUiState !is BackupUiState.Working,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("export_backup_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Save, contentDescription = null)
+                                                Spacer(modifier = Modifier.padding(horizontal = 3.dp))
+                                                Text("Yedekle", maxLines = 1)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                                },
+                                                enabled = backupUiState !is BackupUiState.Working,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("import_backup_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Restore, contentDescription = null)
+                                                Spacer(modifier = Modifier.padding(horizontal = 3.dp))
+                                                Text("Geri Yükle", maxLines = 1)
+                                            }
+                                        }
+
+                                        when (backupUiState) {
+                                            BackupUiState.Idle -> Unit
+                                            BackupUiState.Working -> {
+                                                Text(
+                                                    text = "İşlem yapılıyor...",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            is BackupUiState.Success -> {
+                                                Surface(
+                                                    color = accents.emerald.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = backupUiState.message,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = accents.emerald,
+                                                        fontWeight = FontWeight.Medium,
+                                                        modifier = Modifier.padding(10.dp)
+                                                    )
+                                                }
+                                            }
+                                            is BackupUiState.Error -> {
+                                                Surface(
+                                                    color = accents.coral.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = backupUiState.message,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = accents.coral,
                                                         modifier = Modifier.padding(10.dp)

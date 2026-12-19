@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.media.M3uBatchResult
 import com.example.media.M3uEntry
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -488,6 +489,34 @@ class RadioRepository(private val context: Context) {
                 prefs[favoriteRadiosKey] = favs
             }
         }
+    }
+
+    suspend fun exportBackupJson(): JSONObject {
+        val prefs = context.radioDataStore.data.first()
+        val customJson = prefs[customRadiosKey].orEmpty()
+        val favs = prefs[favoriteRadiosKey].orEmpty()
+        return JSONObject().apply {
+            put("customRadiosJson", customJson)
+            put("favoriteIds", JSONArray(favs.toList()))
+        }
+    }
+
+    suspend fun restoreBackupJson(obj: JSONObject): Int {
+        val customJson = obj.optString("customRadiosJson", "")
+        val parsed = parseCustomStations(customJson)
+        val favArray = obj.optJSONArray("favoriteIds")
+        val favSet = buildSet {
+            if (favArray != null) {
+                for (i in 0 until favArray.length()) {
+                    favArray.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                }
+            }
+        }
+        context.radioDataStore.edit { prefs ->
+            prefs[customRadiosKey] = encodeCustomStations(parsed)
+            prefs[favoriteRadiosKey] = favSet
+        }
+        return parsed.size
     }
 
     private fun parseCustomStations(json: String): List<RadioStation> {

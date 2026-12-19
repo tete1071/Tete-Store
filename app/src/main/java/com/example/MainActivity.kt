@@ -188,6 +188,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
     val m3uImportState by viewModel.m3uImportState.collectAsStateWithLifecycle()
     val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
+    val backupUiState by viewModel.backupUiState.collectAsStateWithLifecycle()
 
     val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val overdueCount = remember(reminders, userPreferences.odometerKm) {
@@ -429,6 +430,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             updateUiState = updateUiState,
                             onCheckForUpdate = { viewModel.checkForAppUpdate(it) },
                             onSaveUpdateRepo = { viewModel.setGithubUpdateRepo(it) },
+                            backupUiState = backupUiState,
+                            onExportBackup = { viewModel.exportSettingsBackup(it) },
+                            onImportBackup = { viewModel.importSettingsBackup(it) },
                             onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
                             onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
                             onBack = { navController.popBackStack() }
