@@ -88,6 +88,7 @@
             android:name=".media.AutoMediaLibraryService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/auto_media_service_label"
             tools:ignore="ExportedService">
             <intent-filter>

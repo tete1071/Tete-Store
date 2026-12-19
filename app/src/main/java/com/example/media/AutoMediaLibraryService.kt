@@ -51,7 +51,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 .setMediaId(ROOT_ID)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle("YolDostu Medya")
+                        .setTitle("YolDostu Radyo")
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -59,6 +59,31 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 )
                 .build()
             return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = when {
+                mediaId == ROOT_ID -> buildFolderItem(ROOT_ID, "YolDostu Radyo", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                mediaId == FOLDER_RADIO_ROOT -> buildFolderItem(FOLDER_RADIO_ROOT, "Dünya Radyoları", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS)
+                mediaId == FOLDER_TV_ROOT -> buildFolderItem(FOLDER_TV_ROOT, "Canlı TV (Ses)", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                mediaId.startsWith(RADIO_CATEGORY_PREFIX) -> {
+                    val category = mediaId.removePrefix(RADIO_CATEGORY_PREFIX)
+                    buildFolderItem(mediaId, category, MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS)
+                }
+                else -> {
+                    loadStationsSync().firstOrNull { it.id == mediaId }?.toMediaItem()
+                        ?: loadChannelsSync().firstOrNull { it.id == mediaId }?.toMediaItem()
+                }
+            }
+            return if (item != null) {
+                Futures.immediateFuture(LibraryResult.ofItem(item, null))
+            } else {
+                Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            }
         }
 
         override fun onGetChildren(
