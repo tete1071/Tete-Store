@@ -41,21 +41,40 @@ class WeatherRepository(private val context: Context) {
         .build()
         .create(OpenMeteoGeocodingApi::class.java)
 
+    private val locationCachePrefs =
+        context.getSharedPreferences(PREFS_WEATHER_LOC, Context.MODE_PRIVATE)
+
     private val _weatherState = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
     val weatherState: StateFlow<WeatherUiState> = _weatherState.asStateFlow()
 
-    private var lastCoords: Pair<Double, Double> = 41.0082 to 28.9784 // İstanbul varsayılan
-    private var lastLocationLabel: String = "İstanbul"
+    @Volatile
+    private var lastCoords: Pair<Double, Double>? = loadSavedCoords()
+    @Volatile
+    private var lastLocationLabel: String? = locationCachePrefs.getString(KEY_LABEL, null)
+
+    fun hasSavedRealLocation(): Boolean = lastCoords != null
 
     suspend fun refreshForLocation(
         latitude: Double? = null,
         longitude: Double? = null,
         explicitCityName: String? = null
     ) {
-        val lat = latitude ?: lastCoords.first
-        val lon = longitude ?: lastCoords.second
-        lastCoords = lat to lon
+        val providedRealCoords = latitude != null && longitude != null
+        val targetCoords = if (providedRealCoords) {
+            latitude!! to longitude!!
+        } else {
+            lastCoords
+        }
 
+        if (targetCoords == null) {
+            _weatherState.value = WeatherUiState.Error(
+                message = "Mevcut konum bekleniyor. Konum izni verin veya şehir arayın.",
+                cached = (_weatherState.value as? WeatherUiState.Success)?.info
+            )
+            return
+        }
+
+        val (lat, lon) = targetCoords
         val previous = (_weatherState.value as? WeatherUiState.Success)?.info
         if (previous == null) {
             _weatherState.value = WeatherUiState.Loading
@@ -65,8 +84,14 @@ class WeatherRepository(private val context: Context) {
             val response = withContext(Dispatchers.IO) {
                 forecastApi.getForecast(latitude = lat, longitude = lon)
             }
-            val resolvedName = explicitCityName ?: resolveCityName(lat, lon) ?: lastLocationLabel
+            val resolvedName = explicitCityName
+                ?: resolveCityName(lat, lon)
+                ?: lastLocationLabel
+                ?: "Mevcut Konum"
+
+            lastCoords = lat to lon
             lastLocationLabel = resolvedName
+            saveCoords(lat, lon, resolvedName)
 
             val current = response.current
                 ?: throw IllegalStateException("Hava durumu verisi alınamadı")
@@ -84,7 +109,8 @@ class WeatherRepository(private val context: Context) {
                 drivingAdvice = mapWmoToDrivingAdvice(code, current.windSpeed10m),
                 isDay = current.isDay == 1,
                 updatedAtMillis = System.currentTimeMillis(),
-                hourly = hourlyList
+                hourly = hourlyList,
+                isFromRealLocation = true
             )
             _weatherState.value = WeatherUiState.Success(info)
         } catch (e: Exception) {
@@ -93,6 +119,24 @@ class WeatherRepository(private val context: Context) {
                 cached = previous
             )
         }
+    }
+
+    private fun loadSavedCoords(): Pair<Double, Double>? {
+        if (!locationCachePrefs.contains(KEY_LAT) || !locationCachePrefs.contains(KEY_LON)) {
+            return null
+        }
+        val lat = Double.fromBits(locationCachePrefs.getLong(KEY_LAT, 0L))
+        val lon = Double.fromBits(locationCachePrefs.getLong(KEY_LON, 0L))
+        if (lat == 0.0 && lon == 0.0) return null
+        return lat to lon
+    }
+
+    private fun saveCoords(lat: Double, lon: Double, label: String) {
+        locationCachePrefs.edit()
+            .putLong(KEY_LAT, lat.toRawBits())
+            .putLong(KEY_LON, lon.toRawBits())
+            .putString(KEY_LABEL, label)
+            .apply()
     }
 
     suspend fun searchAndSelectCity(query: String): Boolean {
@@ -144,6 +188,11 @@ class WeatherRepository(private val context: Context) {
     }
 
     companion object {
+        private const val PREFS_WEATHER_LOC = "yoldostu_weather_loc"
+        private const val KEY_LAT = "last_lat_bits"
+        private const val KEY_LON = "last_lon_bits"
+        private const val KEY_LABEL = "last_label"
+
         fun mapWmoToTurkish(code: Int): String = when (code) {
             0 -> "Açık"
             1 -> "Çoğunlukla Açık"

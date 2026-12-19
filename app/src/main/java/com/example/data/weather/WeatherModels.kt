@@ -63,7 +63,8 @@ data class WeatherInfo(
     val drivingAdvice: String,
     val isDay: Boolean,
     val updatedAtMillis: Long,
-    val hourly: List<HourlyForecastItem>
+    val hourly: List<HourlyForecastItem>,
+    val isFromRealLocation: Boolean = true
 )
 
 sealed interface WeatherUiState {

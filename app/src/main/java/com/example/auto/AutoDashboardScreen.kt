@@ -46,6 +46,7 @@ import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
+import com.google.android.gms.location.LocationServices
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -78,6 +80,7 @@ class AutoDashboardScreen(
     private var lastInvalidationTime: Long = 0L
     private var autoResumeAttempted: Boolean = false
     private var hasShownBrandSplash: Boolean = false
+    private var weatherRefreshedForRealGps: Boolean = false
 
     private val mediaListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -154,6 +157,12 @@ class AutoDashboardScreen(
             launch {
                 app.telemetryHolder.state.collect { state ->
                     telemetry = state
+                    if (!weatherRefreshedForRealGps && state.lastLatitude != null && state.lastLongitude != null) {
+                        weatherRefreshedForRealGps = true
+                        launch {
+                            app.weatherRepository.refreshForLocation(state.lastLatitude, state.lastLongitude)
+                        }
+                    }
                     throttledInvalidate()
                 }
             }
@@ -180,10 +189,32 @@ class AutoDashboardScreen(
                 }
             }
             launch {
-                app.weatherRepository.refreshForLocation(
-                    telemetry.lastLatitude,
-                    telemetry.lastLongitude
-                )
+                if (telemetry.lastLatitude != null && telemetry.lastLongitude != null) {
+                    weatherRefreshedForRealGps = true
+                    app.weatherRepository.refreshForLocation(
+                        telemetry.lastLatitude,
+                        telemetry.lastLongitude
+                    )
+                } else if (hasLocationPermission()) {
+                    runCatching {
+                        LocationServices.getFusedLocationProviderClient(carContext).lastLocation
+                            .addOnSuccessListener { loc ->
+                                if (loc != null) {
+                                    weatherRefreshedForRealGps = true
+                                    app.telemetryHolder.onLocationUpdate(loc)
+                                    lifecycleScope.launch {
+                                        app.weatherRepository.refreshForLocation(loc.latitude, loc.longitude)
+                                    }
+                                } else if (app.weatherRepository.hasSavedRealLocation()) {
+                                    lifecycleScope.launch {
+                                        app.weatherRepository.refreshForLocation()
+                                    }
+                                }
+                            }
+                    }
+                } else if (app.weatherRepository.hasSavedRealLocation()) {
+                    app.weatherRepository.refreshForLocation()
+                }
             }
             launch {
                 delay(4000L)
@@ -193,9 +224,12 @@ class AutoDashboardScreen(
             }
             launch {
                 val prefs = app.userPreferencesRepository.preferences.first()
-                val weatherText = (app.weatherRepository.weatherState.value as? WeatherUiState.Success)?.info?.let {
-                    "${it.temperatureC}°C ${it.conditionText}"
-                } ?: "Hava hazırlanıyor"
+                val weatherSuccess = withTimeoutOrNull(2_000L) {
+                    app.weatherRepository.weatherState.first { it is WeatherUiState.Success }
+                } as? WeatherUiState.Success
+                val weatherText = weatherSuccess?.info?.let {
+                    "${it.locationName} ${it.temperatureC}°C ${it.conditionText}"
+                } ?: "Konum alınıyor"
                 val shouldShowSplash = !hasShownBrandSplash
                 hasShownBrandSplash = true
                 surfaceState?.update {

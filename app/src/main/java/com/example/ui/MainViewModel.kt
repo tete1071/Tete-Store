@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.location.Location
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -47,9 +48,12 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -163,25 +167,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        refreshWeather()
-        triggerStartupRoadGreeting()
+        refreshWeatherOnStartupAndGreet()
     }
 
-    private fun triggerStartupRoadGreeting() {
+    private fun refreshWeatherOnStartupAndGreet() {
         viewModelScope.launch {
             val prefs = app.userPreferencesRepository.preferences.first()
             app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
+
+            // 1. Try telemetry coords first, then device last/current GPS fix.
+            val currentState = telemetryState.value
+            if (currentState.lastLatitude != null && currentState.lastLongitude != null) {
+                initialWeatherFetchedForGps = true
+                app.weatherRepository.refreshForLocation(currentState.lastLatitude, currentState.lastLongitude)
+            } else {
+                val deviceLoc = fetchBestDeviceLocation()
+                if (deviceLoc != null) {
+                    initialWeatherFetchedForGps = true
+                    app.telemetryHolder.onLocationUpdate(deviceLoc)
+                    app.weatherRepository.refreshForLocation(deviceLoc.latitude, deviceLoc.longitude)
+                } else if (app.weatherRepository.hasSavedRealLocation()) {
+                    app.weatherRepository.refreshForLocation()
+                }
+            }
+            checkWeatherHazardAlert()
+
+            // 2. Speak startup greeting only with a real location (never a hardcoded city).
             if (!prefs.voiceAlertsEnabled) return@launch
-            val weatherSuccess = withTimeoutOrNull(3_500L) {
+            val weatherSuccess = withTimeoutOrNull(4_000L) {
                 weatherState.first { it is WeatherUiState.Success || it is WeatherUiState.Error }
             } as? WeatherUiState.Success
-            val greeting = if (weatherSuccess != null) {
+            val greeting = if (weatherSuccess != null && weatherSuccess.info.isFromRealLocation) {
                 val info = weatherSuccess.info
                 "Hoş geldiniz. ${info.locationName} ${info.temperatureC} derece, ${info.conditionText}. İyi sürüşler."
             } else {
                 "Hoş geldiniz. YolDostu yol asistanı hazır, iyi sürüşler."
             }
             app.voiceAlertManager.announceWelcomeBack(greeting)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun fetchBestDeviceLocation(): Location? {
+        val hasFine = ContextCompat.checkSelfPermission(
+            app,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            app,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return null
+
+        val lastLoc = withTimeoutOrNull(2_000L) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                runCatching {
+                    fusedClient.lastLocation
+                        .addOnSuccessListener { loc -> if (cont.isActive) cont.resume(loc) }
+                        .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                }.onFailure { if (cont.isActive) cont.resume(null) }
+            }
+        }
+        if (lastLoc != null) return lastLoc
+
+        return withTimeoutOrNull(4_500L) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                val cts = CancellationTokenSource()
+                cont.invokeOnCancellation { cts.cancel() }
+                runCatching {
+                    fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
+                        .addOnSuccessListener { loc -> if (cont.isActive) cont.resume(loc) }
+                        .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                }.onFailure { if (cont.isActive) cont.resume(null) }
+            }
         }
     }
 
@@ -505,6 +563,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val state = telemetryState.value
             if (useGpsIfAvailable && state.lastLatitude != null && state.lastLongitude != null) {
                 app.weatherRepository.refreshForLocation(state.lastLatitude, state.lastLongitude)
+            } else if (useGpsIfAvailable) {
+                val deviceLoc = fetchBestDeviceLocation()
+                if (deviceLoc != null) {
+                    initialWeatherFetchedForGps = true
+                    app.telemetryHolder.onLocationUpdate(deviceLoc)
+                    app.weatherRepository.refreshForLocation(deviceLoc.latitude, deviceLoc.longitude)
+                } else {
+                    app.weatherRepository.refreshForLocation()
+                }
             } else {
                 app.weatherRepository.refreshForLocation()
             }
