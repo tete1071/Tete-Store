@@ -6,20 +6,10 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 
 class MirrorPermissionActivity : ComponentActivity() {
 
-    private val projectionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) {
-            ScreenMirrorService.start(this, result.resultCode, data)
-        }
-        finish()
-    }
-
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
@@ -28,13 +18,25 @@ class MirrorPermissionActivity : ComponentActivity() {
             return
         }
         runCatching {
-            projectionLauncher.launch(manager.createScreenCaptureIntent())
+            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_MEDIA_PROJECTION)
         }.onFailure {
             finish()
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_MEDIA_PROJECTION && resultCode == Activity.RESULT_OK && data != null) {
+            ScreenMirrorService.start(this, resultCode, data)
+        }
+        finish()
+    }
+
     companion object {
+        private const val REQUEST_MEDIA_PROJECTION = 4097
+
         fun launch(context: Context) {
             runCatching {
                 context.startActivity(
