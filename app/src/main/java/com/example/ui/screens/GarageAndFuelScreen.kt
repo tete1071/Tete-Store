@@ -937,7 +937,7 @@ fun GarageAndFuelScreen(
                                                         }
                                                         Button(
                                                             onClick = {
-                                                                AppUpdateChecker.openDownloadInBrowser(context, info.downloadUrl)
+                                                                AppUpdateChecker.openUpdateTarget(context, info)
                                                             },
                                                             modifier = Modifier
                                                                 .fillMaxWidth()

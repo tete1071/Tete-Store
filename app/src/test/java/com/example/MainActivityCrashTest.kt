@@ -118,7 +118,6 @@ class MainActivityCrashTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("mirror_start_button").assertExists()
-        composeRule.onNodeWithTag("mirror_accessibility_button").assertExists()
         composeRule.onNodeWithTag("apps_search_input").assertExists()
         composeRule.onNodeWithTag("apps_lazy_column")
             .performScrollToNode(hasTestTag("app_shortcut_yt_music"))

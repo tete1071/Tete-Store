@@ -188,6 +188,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val passengerConfirmed by viewModel.passengerConfirmed.collectAsStateWithLifecycle()
     val m3uImportState by viewModel.m3uImportState.collectAsStateWithLifecycle()
     val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
+    val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
     val backupUiState by viewModel.backupUiState.collectAsStateWithLifecycle()
 
     val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
@@ -363,7 +364,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onOpenWeather = { navigateTab(ROUTE_WEATHER) },
                             onToggleRadioPlayPause = { viewModel.toggleRadioPlayPause() },
                             onNextRadio = { viewModel.playAdjacentRadio(radioStations, step = 1) },
-                            onOpenRadio = { navigateTab(ROUTE_RADIO) }
+                            onOpenRadio = { navigateTab(ROUTE_RADIO) },
+                            updateUiState = updateUiState,
+                            updateBannerDismissed = updateBannerDismissed,
+                            onDismissUpdateBanner = { viewModel.dismissUpdateBanner() }
                         )
                     }
 

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -114,6 +115,8 @@ import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -157,6 +160,9 @@ fun DriveDashboardScreen(
     onToggleRadioPlayPause: () -> Unit,
     onNextRadio: () -> Unit,
     onOpenRadio: () -> Unit,
+    updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
+    updateBannerDismissed: Boolean = false,
+    onDismissUpdateBanner: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
@@ -296,6 +302,65 @@ fun DriveDashboardScreen(
                             contentDescription = stringResource(R.string.tv_fullscreen),
                             tint = accents.cyan
                         )
+                    }
+                }
+            }
+
+            val availableUpdate = (updateUiState as? AppUpdateUiState.UpdateAvailable)?.info
+            if (availableUpdate != null && !updateBannerDismissed) {
+                val context = LocalContext.current
+                val isPlayInstall = remember(context) { AppUpdateChecker.isInstalledFromPlayStore(context) }
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = accents.emerald.copy(alpha = 0.14f)
+                    ),
+                    border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.6f)),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.testTag("home_update_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = accents.emerald,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Yeni sürüm hazır: v${availableUpdate.latestVersion}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isPlayInstall) {
+                                    "Google Play'den güncelleyin — ayarlarınız korunur."
+                                } else {
+                                    "İndirip üzerine kurun — ayarlarınız korunur."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = onDismissUpdateBanner,
+                            modifier = Modifier.testTag("update_banner_dismiss_button")
+                        ) {
+                            Text("Sonra")
+                        }
+                        Button(
+                            onClick = { AppUpdateChecker.openUpdateTarget(context, availableUpdate) },
+                            modifier = Modifier.testTag("update_banner_action_button"),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("Güncelle", maxLines = 1)
+                        }
                     }
                 }
             }

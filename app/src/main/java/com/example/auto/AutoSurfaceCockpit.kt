@@ -132,7 +132,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.YolDostuApplication
-import com.example.auto.mirror.AutoAccessibilityService
 import com.example.auto.mirror.InstalledAppEntry
 import com.example.auto.mirror.MirrorState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -376,11 +375,10 @@ fun AutoSurfaceCockpit(
                 AutoDashboardScreen.TAB_APPS -> {
                     val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
                     val phoneApps by app.phoneAppsRepository.apps.collectAsStateWithLifecycle()
-                    val isAccessibilityConnected by AutoAccessibilityService.isConnected.collectAsStateWithLifecycle()
                     AutoSurfacePhoneAppsView(
                         mirrorState = mirrorState,
                         phoneApps = phoneApps,
-                        isAccessibilityReady = isAccessibilityConnected || AutoAccessibilityService.isAccessibilityEnabled(app),
+                        isAccessibilityReady = false,
                         preferMirrorView = surfaceState.isMirrorViewActive,
                         actions = actions,
                         modifier = Modifier.fillMaxSize()
@@ -2353,12 +2351,12 @@ private fun AutoSurfacePhoneAppsView(
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isAccessibilityReady) accents.emerald.copy(alpha = 0.16f) else accents.coral.copy(alpha = 0.16f)
+                                    color = accents.cyan.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = if (isAccessibilityReady) "Dokunmatik Açık" else "Dokunmatik Kapalı",
+                                        text = "İzleme Modu",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isAccessibilityReady) accents.emerald else accents.coral,
+                                        color = accents.cyan,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -2540,7 +2538,7 @@ private fun AutoInteractiveMirrorPane(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = mirrorState.activeAppLabel ?: if (isAccessibilityReady) "Dokunmatik Aktif" else "Sadece İzleme",
+                        text = mirrorState.activeAppLabel ?: "İzleme Modu",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White
                     )
@@ -2566,7 +2564,7 @@ private fun AutoInteractiveMirrorPane(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "1. Aşağıdaki butondan veya telefonunuzdan Ekran Yansıtma iznini başlatın.\n2. Araçtan dokunarak kontrol etmek için telefon Ayarlar > Erişilebilirlik menüsünden 'YolDostu Araç Kontrolü' servisini açın.",
+                    text = "Aşağıdaki butondan veya telefonunuzdan Ekran Yansıtma iznini başlatarak telefon ekranınızı burada görüntüleyebilirsiniz.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.78f),
                     textAlign = TextAlign.Center

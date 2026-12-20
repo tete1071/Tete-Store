@@ -141,6 +141,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateUiState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     val updateUiState: StateFlow<AppUpdateUiState> = _updateUiState.asStateFlow()
 
+    private val _updateBannerDismissed = MutableStateFlow(false)
+    val updateBannerDismissed: StateFlow<Boolean> = _updateBannerDismissed.asStateFlow()
+
     private val _backupUiState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
     val backupUiState: StateFlow<BackupUiState> = _backupUiState.asStateFlow()
 
@@ -174,6 +177,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshWeatherOnStartupAndGreet()
+        checkForAppUpdateSilentlyOnStartup()
     }
 
     private fun refreshWeatherOnStartupAndGreet() {
@@ -399,16 +403,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun checkForAppUpdateSilentlyOnStartup() {
+        viewModelScope.launch {
+            if (!AppUpdateChecker.shouldRunAutoCheck(app)) return@launch
+            val prefs = app.userPreferencesRepository.preferences.first()
+            val repo = AppUpdateChecker.normalizeRepo(prefs.githubUpdateRepo)
+            if (repo.isBlank()) return@launch
+            AppUpdateChecker.markAutoCheckRan(app)
+            val result = AppUpdateChecker.checkLatestGitHubRelease(
+                rawRepo = repo,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            if (result is AppUpdateUiState.UpdateAvailable) {
+                _updateBannerDismissed.value = false
+                _updateUiState.value = result
+                AppUpdateChecker.maybeShowUpdateNotification(app, result.info)
+            }
+        }
+    }
+
     fun checkForAppUpdate(repoInput: String) {
         val normalized = AppUpdateChecker.normalizeRepo(repoInput)
         viewModelScope.launch {
             app.userPreferencesRepository.setGithubUpdateRepo(normalized)
+            AppUpdateChecker.markAutoCheckRan(app)
             _updateUiState.value = AppUpdateUiState.Checking
-            _updateUiState.value = AppUpdateChecker.checkLatestGitHubRelease(
+            val result = AppUpdateChecker.checkLatestGitHubRelease(
                 rawRepo = normalized,
                 currentVersionName = BuildConfig.VERSION_NAME
             )
+            _updateUiState.value = result
+            if (result is AppUpdateUiState.UpdateAvailable) {
+                _updateBannerDismissed.value = false
+                AppUpdateChecker.maybeShowUpdateNotification(app, result.info)
+            }
         }
+    }
+
+    fun dismissUpdateBanner() {
+        _updateBannerDismissed.value = true
     }
 
     fun clearUpdateState() {

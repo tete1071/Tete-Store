@@ -83,9 +83,7 @@
     <string name="youtube_open_app">Uygulamada Aç</string>
     <string name="youtube_desktop_mode">Masaüstü</string>
     <string name="youtube_safety_warning">Güvenli sürüş için araç hareket halindeyken veya Android Auto bağlıyken video oynatımı gizlenir. YT Music ses veya yolcu modunu kullanabilirsiniz.</string>
-    <string name="apps_launcher_notice">Ekran Yansıtma ve Erişilebilirlik Kontrolünü etkinleştirdiğinizde aşağıdaki tüm telefon uygulamalarını Android Auto ekranından açıp dokunmatik olarak yönetebilirsiniz.</string>
-    <string name="accessibility_service_label">YolDostu Araç Kontrolü</string>
-    <string name="accessibility_service_desc">Android Auto ekranındaki dokunma ve kaydırma hareketlerini telefonunuzdaki uygulamalara iletmek için kullanılır.</string>
+    <string name="apps_launcher_notice">Ekran Yansıtmayı etkinleştirdiğinizde telefon ekranınızı Android Auto ekranında görüntüleyebilirsiniz.</string>
     <string name="notif_channel_mirror_name">Android Auto Ekran Yansıtma</string>
     <string name="notif_channel_mirror_desc">Telefon ekranını ve uygulamaları Android Auto yüzeyine yansıtma servisi</string>
     <string name="notif_mirror_title">YolDostu Ekran Yansıtma Aktif</string>

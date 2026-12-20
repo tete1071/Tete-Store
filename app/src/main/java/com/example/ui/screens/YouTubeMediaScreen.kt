@@ -110,7 +110,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.YolDostuApplication
-import com.example.auto.mirror.AutoAccessibilityService
 import com.example.auto.mirror.InstalledAppEntry
 import com.example.auto.mirror.MirrorState
 import com.example.auto.mirror.ScreenMirrorService
@@ -235,20 +234,6 @@ fun YouTubeMediaScreen(
         ?: remember { mutableStateOf(MirrorState()) })
     val installedApps by (app?.phoneAppsRepository?.apps?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(emptyList()) })
-    val accessibilityConnected by AutoAccessibilityService.isConnected.collectAsStateWithLifecycle()
-    var accessibilityEnabled by remember {
-        mutableStateOf(AutoAccessibilityService.isAccessibilityEnabled(context))
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                accessibilityEnabled = AutoAccessibilityService.isAccessibilityEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     LaunchedEffect(app) {
         app?.phoneAppsRepository?.refreshInstalledApps()
@@ -317,15 +302,6 @@ fun YouTubeMediaScreen(
         val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (mgr != null) {
             runCatching { mirrorPermissionLauncher.launch(mgr.createScreenCaptureIntent()) }
-        }
-    }
-
-    fun openAccessibilitySettings() {
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
         }
     }
 
@@ -472,13 +448,11 @@ fun YouTubeMediaScreen(
             if (activeMode == MediaHubMode.APPS) {
                 PhoneMirrorAndAppsSection(
                     mirrorState = mirrorState,
-                    isAccessibilityReady = accessibilityEnabled || accessibilityConnected,
                     installedApps = installedApps,
                     filterQuery = appFilterQuery,
                     onFilterQueryChange = { appFilterQuery = it },
                     onStartMirror = { requestMirrorStart() },
                     onStopMirror = { ScreenMirrorService.stop(context) },
-                    onOpenAccessibilitySettings = { openAccessibilitySettings() },
                     onRefreshApps = { app?.let { /* refreshed on launch */ } },
                     onOpenInAppYouTube = { activeMode = MediaHubMode.YOUTUBE },
                     onOpenInAppYtMusic = { activeMode = MediaHubMode.YT_MUSIC },
@@ -848,13 +822,11 @@ private fun extractIntentFallbackUrl(intentUri: String): String? {
 @Composable
 private fun PhoneMirrorAndAppsSection(
     mirrorState: MirrorState,
-    isAccessibilityReady: Boolean,
     installedApps: List<InstalledAppEntry>,
     filterQuery: String,
     onFilterQueryChange: (String) -> Unit,
     onStartMirror: () -> Unit,
     onStopMirror: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
     onRefreshApps: () -> Unit,
     onOpenInAppYouTube: () -> Unit,
     onOpenInAppYtMusic: () -> Unit,
@@ -898,7 +870,7 @@ private fun PhoneMirrorAndAppsSection(
                 ),
                 border = BorderStroke(
                     1.5.dp,
-                    if (mirrorState.isMirroring && isAccessibilityReady) accents.emerald else accents.cyan.copy(alpha = 0.6f)
+                    if (mirrorState.isMirroring) accents.emerald else accents.cyan.copy(alpha = 0.6f)
                 ),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -965,26 +937,6 @@ private fun PhoneMirrorAndAppsSection(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Ekran Yansıtmayı Aç", maxLines = 1)
                             }
-                        }
-
-                        OutlinedButton(
-                            onClick = onOpenAccessibilitySettings,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("mirror_accessibility_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isAccessibilityReady) Icons.Rounded.CheckCircle else Icons.Rounded.TouchApp,
-                                contentDescription = null,
-                                tint = if (isAccessibilityReady) accents.emerald else accents.amber,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isAccessibilityReady) "Dokunmatik Aktif" else "Dokunmatik İzni",
-                                maxLines = 1
-                            )
                         }
                     }
 

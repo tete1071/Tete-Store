@@ -32,7 +32,6 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
-import com.example.auto.mirror.AutoAccessibilityService
 import com.example.auto.mirror.MirrorPermissionActivity
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
@@ -539,16 +538,11 @@ class AutoDashboardScreen(
     }
 
     override fun onMirrorTap(normX: Float, normY: Float) {
-        val service = AutoAccessibilityService.instance
-        if (service == null) {
-            CarToast.makeText(
-                carContext,
-                "Dokunmatik kontrol için telefondan Erişilebilirlik iznini açın.",
-                CarToast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        service.dispatchNormalizedTap(normX, normY)
+        CarToast.makeText(
+            carContext,
+            "Ekran yansıtma izleme modundadır; kontrolü telefondan yapın.",
+            CarToast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onMirrorSwipe(
@@ -557,29 +551,15 @@ class AutoDashboardScreen(
         endNormX: Float,
         endNormY: Float
     ) {
-        AutoAccessibilityService.instance?.dispatchNormalizedSwipe(
-            startNormX,
-            startNormY,
-            endNormX,
-            endNormY
-        )
+        // View-only mirroring without accessibility service.
     }
 
     override fun onMirrorGlobalAction(actionType: Int) {
-        val service = AutoAccessibilityService.instance
-        if (service == null) {
-            CarToast.makeText(
-                carContext,
-                "Erişilebilirlik servisi etkin değil.",
-                CarToast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        when (actionType) {
-            0 -> service.performGlobalBack()
-            1 -> service.performGlobalHome()
-            else -> service.performGlobalRecents()
-        }
+        CarToast.makeText(
+            carContext,
+            "Ekran yansıtma izleme modundadır.",
+            CarToast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onRequestMirrorPermissionFromAuto() {

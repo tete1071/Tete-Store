@@ -1,8 +1,18 @@
 package com.example.update
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -112,6 +122,118 @@ object AppUpdateChecker {
             }
         }.getOrElse {
             AppUpdateUiState.Error("İnternet bağlantısı veya GitHub erişimi kontrol edin.")
+        }
+    }
+
+    private const val PREFS_NAME = "yoldostu_update_prefs"
+    private const val KEY_LAST_CHECK_MS = "last_auto_check_ms"
+    private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
+    private const val AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000L
+    private const val NOTIFICATION_CHANNEL_ID = "yoldostu_app_updates"
+    private const val NOTIFICATION_ID = 9401
+
+    fun isInstalledFromPlayStore(context: Context): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val pkg = context.packageName
+            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pm.getInstallSourceInfo(pkg).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(pkg)
+            }
+            installer == "com.android.vending"
+        }.getOrDefault(false)
+    }
+
+    fun shouldRunAutoCheck(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val last = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
+        return nowMs - last >= AUTO_CHECK_INTERVAL_MS
+    }
+
+    fun markAutoCheckRan(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_CHECK_MS, nowMs)
+            .apply()
+    }
+
+    private fun buildUpdateIntent(context: Context, info: ReleaseUpdateInfo): Intent {
+        if (isInstalledFromPlayStore(context)) {
+            val marketIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (marketIntent.resolveActivity(context.packageManager) != null) {
+                return marketIntent
+            }
+            return Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun openUpdateTarget(context: Context, info: ReleaseUpdateInfo) {
+        if (!isInstalledFromPlayStore(context) && !info.downloadUrl.startsWith("https://")) return
+        runCatching {
+            context.startActivity(buildUpdateIntent(context, info))
+        }
+    }
+
+    fun maybeShowUpdateNotification(context: Context, info: ReleaseUpdateInfo) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_LAST_NOTIFIED_VERSION, null) == info.latestVersion) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(NotificationManager::class.java)
+                val channel = NotificationChannel(
+                    NOTIFICATION_CHANNEL_ID,
+                    "Uygulama Güncellemeleri",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Yeni YolDostu sürümü yayınlandığında bildirim gönderir."
+                }
+                nm?.createNotificationChannel(channel)
+            }
+
+            val intent = buildUpdateIntent(context, info)
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                NOTIFICATION_ID,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val contentText = if (isInstalledFromPlayStore(context)) {
+                "YolDostu v${info.latestVersion} hazır. Google Play'den güncellemek için dokunun."
+            } else {
+                "YolDostu v${info.latestVersion} hazır. İndirip güncellemek için dokunun."
+            }
+
+            val notification = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_car_speed)
+                .setContentTitle("Yeni Güncelleme: v${info.latestVersion}")
+                .setContentText(contentText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, info.latestVersion).apply()
         }
     }
 
