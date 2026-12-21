@@ -84,7 +84,9 @@ class AutoDashboardScreen(
     private val mediaListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             syncMediaStateToSurface()
-            throttledInvalidate()
+            if (activeTabId == TAB_RADIO || !isSurfaceCockpitActive()) {
+                throttledInvalidate()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -98,7 +100,9 @@ class AutoDashboardScreen(
                 activeRadioStationId = id
             }
             syncMediaStateToSurface()
-            throttledInvalidate()
+            if (!isSurfaceCockpitActive()) {
+                throttledInvalidate()
+            }
         }
     }
 
@@ -155,6 +159,7 @@ class AutoDashboardScreen(
         collectJob = lifecycleScope.launch {
             launch {
                 app.telemetryHolder.state.collect { state ->
+                    val trackingChanged = state.isTracking != telemetry.isTracking
                     telemetry = state
                     if (!weatherRefreshedForRealGps && state.lastLatitude != null && state.lastLongitude != null) {
                         weatherRefreshedForRealGps = true
@@ -162,19 +167,27 @@ class AutoDashboardScreen(
                             app.weatherRepository.refreshForLocation(state.lastLatitude, state.lastLongitude)
                         }
                     }
-                    throttledInvalidate()
+                    // The Compose surface already observes telemetry directly; only invalidate the
+                    // Car App template when tracking status flips (ActionStrip icon) or in fallback mode.
+                    if (trackingChanged || !isSurfaceCockpitActive()) {
+                        throttledInvalidate()
+                    }
                 }
             }
             launch {
                 app.weatherRepository.weatherState.collect { state ->
                     weatherState = state
-                    throttledInvalidate()
+                    if (!isSurfaceCockpitActive()) {
+                        throttledInvalidate()
+                    }
                 }
             }
             launch {
                 app.tvChannelRepository.channels.collect { list ->
                     channels = list
-                    throttledInvalidate()
+                    if (!isSurfaceCockpitActive()) {
+                        throttledInvalidate()
+                    }
                 }
             }
             launch {
@@ -184,7 +197,9 @@ class AutoDashboardScreen(
                         activeRadioStationId = list.firstOrNull()?.id
                         syncMediaStateToSurface()
                     }
-                    throttledInvalidate()
+                    if (!isSurfaceCockpitActive()) {
+                        throttledInvalidate()
+                    }
                 }
             }
             launch {
@@ -198,6 +213,7 @@ class AutoDashboardScreen(
                     runCatching {
                         LocationServices.getFusedLocationProviderClient(carContext).lastLocation
                             .addOnSuccessListener { loc ->
+                                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addOnSuccessListener
                                 if (loc != null) {
                                     weatherRefreshedForRealGps = true
                                     app.telemetryHolder.onLocationUpdate(loc)
@@ -275,6 +291,11 @@ class AutoDashboardScreen(
         }
     }
 
+    private fun isSurfaceCockpitActive(): Boolean {
+        val state = surfaceState
+        return carContext.carAppApiLevel >= 2 && state != null && !state.value.surfaceFailed
+    }
+
     private fun throttledInvalidate() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) return
         val now = System.currentTimeMillis()
@@ -283,14 +304,14 @@ class AutoDashboardScreen(
             pendingInvalidateJob?.cancel()
             pendingInvalidateJob = null
             lastInvalidationTime = now
-            invalidate()
+            runCatching { invalidate() }
         } else if (pendingInvalidateJob?.isActive != true) {
-            val waitMs = (MIN_INVALIDATE_INTERVAL_MS - elapsed).coerceAtLeast(100L)
+            val waitMs = (MIN_INVALIDATE_INTERVAL_MS - elapsed).coerceAtLeast(250L)
             pendingInvalidateJob = lifecycleScope.launch {
                 delay(waitMs)
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
                     lastInvalidationTime = System.currentTimeMillis()
-                    invalidate()
+                    runCatching { invalidate() }
                 }
             }
         }
@@ -301,12 +322,11 @@ class AutoDashboardScreen(
         pendingInvalidateJob?.cancel()
         pendingInvalidateJob = null
         lastInvalidationTime = System.currentTimeMillis()
-        invalidate()
+        runCatching { invalidate() }
     }
 
     override fun onGetTemplate(): Template {
-        val state = surfaceState
-        return if (carContext.carAppApiLevel >= 2 && state != null && !state.value.surfaceFailed) {
+        return if (isSurfaceCockpitActive()) {
             buildFullScreenNavigationTemplate()
         } else {
             buildFallbackMenuTemplate()
@@ -810,7 +830,7 @@ class AutoDashboardScreen(
                     .addText("Maks: ${telemetry.maxSpeedKmh.roundToInt()} km/s • Mesafe: ${formatDistance(telemetry.distanceMeters)}")
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_SPEED))
+                        screenManager.push(AutoDetailScreen(carContext, this, TAB_SPEED))
                     }
                     .build()
             )
@@ -821,7 +841,7 @@ class AutoDashboardScreen(
                     .addText(weatherSummaryLine())
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_WEATHER))
+                        screenManager.push(AutoDetailScreen(carContext, this, TAB_WEATHER))
                     }
                     .build()
             )
@@ -832,7 +852,7 @@ class AutoDashboardScreen(
                     .addText("Kategorilere ayrılmış dünya radyoları")
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_RADIO))
+                        screenManager.push(AutoDetailScreen(carContext, this, TAB_RADIO))
                     }
                     .build()
             )
@@ -843,7 +863,7 @@ class AutoDashboardScreen(
                     .addText("Kanalları araçta canlı ses yayını olarak aç")
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_TV))
+                        screenManager.push(AutoDetailScreen(carContext, this, TAB_TV))
                     }
                     .build()
             )
@@ -854,7 +874,7 @@ class AutoDashboardScreen(
                     .addText("G-Force ölçer, eğim ve hızlanma kronometresi")
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_SPORT))
+                        screenManager.push(AutoDetailScreen(carContext, this, TAB_SPORT))
                     }
                     .build()
             )
@@ -865,7 +885,7 @@ class AutoDashboardScreen(
                     .addText("Kurulu uygulamaları telefonda açıp yansıt")
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(AutoDetailScreen(carContext, app, TAB_APPS))
+                        screenManager.push(AutoDetailScreen(carContext, this, TAB_APPS))
                     }
                     .build()
             )
@@ -1096,7 +1116,7 @@ class AutoDashboardScreen(
     }
 
     companion object {
-        private const val MIN_INVALIDATE_INTERVAL_MS = 1200L
+        private const val MIN_INVALIDATE_INTERVAL_MS = 4000L
         const val TAB_SPEED = "tab_speed"
         const val TAB_SPORT = "tab_sport"
         const val TAB_WEATHER = "tab_weather"
@@ -1154,7 +1174,7 @@ class AutoRadioCategoryScreen(
                     .setOnClickListener {
                         activeMediaName = station.name
                         onSelectStation(station)
-                        invalidate()
+                        runCatching { invalidate() }
                     }
                     .build()
             )
@@ -1169,19 +1189,18 @@ class AutoRadioCategoryScreen(
 
 class AutoDetailScreen(
     carContext: CarContext,
-    private val app: YolDostuApplication,
+    private val delegate: AutoDashboardScreen,
     private val mode: String
 ) : Screen(carContext) {
-    private val helper = AutoDashboardScreen(carContext, app)
 
     override fun onGetTemplate(): Template {
         return when (mode) {
-            AutoDashboardScreen.TAB_WEATHER -> helper.buildWeatherListTemplate(includeHeader = true)
-            AutoDashboardScreen.TAB_RADIO -> helper.buildRadioCategoryGridTemplate(includeHeader = true)
-            AutoDashboardScreen.TAB_TV -> helper.buildTvGridTemplate(includeHeader = true)
-            AutoDashboardScreen.TAB_APPS -> helper.buildAppsListTemplate(includeHeader = true)
-            AutoDashboardScreen.TAB_SPORT -> helper.buildSpeedPaneTemplate(includeHeader = true, title = "Spor Kokpit")
-            else -> helper.buildSpeedPaneTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_WEATHER -> delegate.buildWeatherListTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_RADIO -> delegate.buildRadioCategoryGridTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_TV -> delegate.buildTvGridTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_APPS -> delegate.buildAppsListTemplate(includeHeader = true)
+            AutoDashboardScreen.TAB_SPORT -> delegate.buildSpeedPaneTemplate(includeHeader = true, title = "Spor Kokpit")
+            else -> delegate.buildSpeedPaneTemplate(includeHeader = true)
         }
     }
 }

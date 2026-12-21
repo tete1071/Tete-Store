@@ -153,7 +153,6 @@ import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
-import com.example.ui.screens.StrictInAppYouTubeWebView
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
@@ -263,8 +262,8 @@ fun AutoSurfaceCockpit(
     // when ActionStrip auto-hides, visibleArea expands smoothly to full edge-to-edge.
     val targetTop = if (isFullScreenVideo) {
         0.dp
-    } else if (hasValidRect) {
-        with(density) { rect!!.top.coerceIn(0, 120).toDp() }.coerceAtLeast(10.dp)
+    } else if (hasValidRect && rect != null) {
+        with(density) { rect.top.coerceIn(0, 120).toDp() }.coerceAtLeast(10.dp)
     } else {
         12.dp
     }
@@ -1887,17 +1886,26 @@ private fun AutoSurfaceTvPlayer(
             .background(Color.Black)
             .clickable { showOverlay = !showOverlay }
     ) {
-        AndroidView(
-            factory = { ctx ->
-                val view = LayoutInflater.from(ctx)
-                    .inflate(R.layout.view_auto_player_texture, null, false) as PlayerView
-                view.player = exoPlayer
-                view.useController = false
-                view
-            },
-            update = { view -> view.player = exoPlayer },
-            modifier = Modifier.fillMaxSize()
-        )
+        var playerViewFailed by remember { mutableStateOf(false) }
+        if (!playerViewFailed) {
+            AndroidView(
+                factory = { ctx ->
+                    runCatching {
+                        val view = LayoutInflater.from(ctx)
+                            .inflate(R.layout.view_auto_player_texture, null, false) as PlayerView
+                        view.player = exoPlayer
+                        view.useController = false
+                        view
+                    }.getOrElse { err ->
+                        playerViewFailed = true
+                        playbackError = "Video yüzeyi açılamadı (${err.localizedMessage ?: "Hata"})"
+                        android.view.View(ctx)
+                    }
+                },
+                update = { view -> (view as? PlayerView)?.player = exoPlayer },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (isBuffering && playbackError == null) {
             CircularProgressIndicator(
@@ -2107,7 +2115,6 @@ private fun AutoSurfacePhoneAppsView(
             }
         )
     }
-    var webViewFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         actions?.onRefreshPhoneApps()
@@ -2269,42 +2276,47 @@ private fun AutoSurfacePhoneAppsView(
             when (subMode) {
                 AutoAppsSubMode.IN_APP_YOUTUBE, AutoAppsSubMode.IN_APP_YT_MUSIC -> {
                     val isMusic = subMode == AutoAppsSubMode.IN_APP_YT_MUSIC
-                    val targetUrl = if (isMusic) "https://music.youtube.com" else "https://m.youtube.com"
-                    if (webViewFailed) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "Bu araç ünitesi doğrudan web oynatıcıyı desteklemiyor. Telefon uygulamasını yansıtarak kullanabilirsiniz.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(
-                                onClick = {
-                                    val pkg = if (isMusic) "com.google.android.apps.youtube.music" else "com.google.android.youtube"
-                                    val lbl = if (isMusic) "YT Music" else "YouTube"
-                                    actions?.onLaunchPhoneApp(pkg, lbl)
-                                    subMode = AutoAppsSubMode.LIVE_MIRROR
-                                },
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text("Telefon Ekranından Yansıt")
-                            }
-                        }
-                    } else {
-                        StrictInAppYouTubeWebView(
-                            targetUrl = targetUrl,
-                            useDesktopUserAgent = isMusic,
-                            onProgressChanged = {},
-                            onWebViewCreated = {},
-                            onWebViewUnavailable = { webViewFailed = true },
-                            modifier = Modifier.fillMaxSize()
+                    // Mounting Chromium WebView directly inside an Android Auto VirtualDisplay
+                    // Presentation triggers native crashes on Android 12-16 / One UI head units.
+                    // Launch the app safely on the phone and switch to live mirror view instead.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isMusic) Icons.Rounded.LibraryMusic else Icons.Rounded.PlayCircle,
+                            contentDescription = null,
+                            tint = if (isMusic) accents.amber else accents.coral,
+                            modifier = Modifier.size(44.dp)
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (isMusic) "YouTube Music (Güvenli Araç Modu)" else "YouTube (Güvenli Araç Modu)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Çökme yaşamamak için tarayıcı doğrudan araç ekranında açılmaz. Uygulamayı telefondan başlatıp canlı ekran yansıtma ile görüntüleyebilirsiniz.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Button(
+                            onClick = {
+                                val pkg = if (isMusic) "com.google.android.apps.youtube.music" else "com.google.android.youtube"
+                                val lbl = if (isMusic) "YT Music" else "YouTube"
+                                actions?.onLaunchPhoneApp(pkg, lbl)
+                                subMode = AutoAppsSubMode.LIVE_MIRROR
+                            },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Telefon Ekranından Yansıt")
+                        }
                     }
                 }
 

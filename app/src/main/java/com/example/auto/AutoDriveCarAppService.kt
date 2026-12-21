@@ -28,6 +28,7 @@ import androidx.car.app.validation.HostValidator
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -35,6 +36,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.R
 import com.example.YolDostuApplication
 import com.example.ui.theme.YolDostuTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -92,21 +94,34 @@ class AutoDriveSession(
         }
 
         private fun attachSurfacePresentation(surfaceContainer: SurfaceContainer) {
+            if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
             val surface = surfaceContainer.surface ?: return
+            if (!surface.isValid) return
             if (surfaceContainer.width <= 0 || surfaceContainer.height <= 0) return
 
             releasePresentation()
 
             runCatching {
                 val displayManager = carContext.getSystemService(DisplayManager::class.java) ?: return@runCatching
-                val vd = displayManager.createVirtualDisplay(
+                val densityDpi = surfaceContainer.dpi.coerceAtLeast(160)
+                val vd = runCatching {
+                    displayManager.createVirtualDisplay(
+                        "YolDostuAutoDisplay",
+                        surfaceContainer.width,
+                        surfaceContainer.height,
+                        densityDpi,
+                        surface,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                    )
+                }.getOrNull() ?: displayManager.createVirtualDisplay(
                     "YolDostuAutoDisplay",
                     surfaceContainer.width,
                     surfaceContainer.height,
-                    surfaceContainer.dpi.coerceAtLeast(160),
+                    densityDpi,
                     surface,
                     0
                 )
+                val display = vd?.display ?: error("VirtualDisplay creation returned null display")
                 virtualDisplay = vd
 
                 surfaceState.update {
@@ -117,9 +132,10 @@ class AutoDriveSession(
                     )
                 }
 
-                val pres = Presentation(carContext, vd.display)
-                val displayContext = carContext.createDisplayContext(vd.display)
-                val composeView = ComposeView(displayContext).apply {
+                // Use the Presentation's own themed display context so window tokens, themes,
+                // ripples, and inflated child views resolve safely on Android 12-16 / One UI.
+                val pres = Presentation(carContext, display, R.style.Theme_MyApplication)
+                val composeView = ComposeView(pres.context).apply {
                     setViewTreeLifecycleOwner(this@AutoDriveSession)
                     setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
                     setContent {
@@ -140,24 +156,27 @@ class AutoDriveSession(
                 }
                 composeViewRef = composeView
                 // Attach ViewTree owners on the Presentation DecorView so Compose WindowRecomposer
-                // always resolves lifecycle & saved state reliably across reconnects on Android 12-15.
+                // always resolves lifecycle & saved state reliably across reconnects on Android 12-16.
                 pres.window?.decorView?.let { decor ->
                     decor.setViewTreeLifecycleOwner(this@AutoDriveSession)
                     decor.setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)
                 }
                 pres.setContentView(composeView)
+                if (lifecycle.currentState == Lifecycle.State.DESTROYED || !surface.isValid) {
+                    runCatching { composeView.disposeComposition() }
+                    runCatching { vd.release() }
+                    virtualDisplay = null
+                    composeViewRef = null
+                    return@runCatching
+                }
                 pres.show()
                 presentation = pres
-                runCatching {
-                    carContext.getCarService(ScreenManager::class.java).top.invalidate()
-                }
+                invalidateTopScreenSafe()
             }.onFailure { error ->
                 Log.e(TAG, "Failed to create Android Auto surface presentation", error)
                 releasePresentation()
                 surfaceState.update { it.copy(surfaceFailed = true) }
-                runCatching {
-                    carContext.getCarService(ScreenManager::class.java).top.invalidate()
-                }
+                invalidateTopScreenSafe()
             }
         }
 
@@ -166,19 +185,39 @@ class AutoDriveSession(
         }
 
         override fun onClick(x: Float, y: Float) {
-            val view = composeViewRef ?: return
+            if (!x.isFinite() || !y.isFinite()) return
             // Suppress accidental taps triggered right as a scroll gesture ends on car head units.
             if (SystemClock.uptimeMillis() - lastScrollUptimeMs < 260L) return
-            val downTime = SystemClock.uptimeMillis()
-            val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
-            val upEvent = MotionEvent.obtain(downTime, downTime + 35L, MotionEvent.ACTION_UP, x, y, 0)
-            view.dispatchTouchEvent(downEvent)
-            view.dispatchTouchEvent(upEvent)
-            downEvent.recycle()
-            upEvent.recycle()
+            val dispatch = {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    val view = composeViewRef
+                    if (view != null && view.isAttachedToWindow) {
+                        val downTime = SystemClock.uptimeMillis()
+                        val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+                        val upEvent = MotionEvent.obtain(downTime, downTime + 35L, MotionEvent.ACTION_UP, x, y, 0)
+                        try {
+                            runCatching {
+                                view.dispatchTouchEvent(downEvent)
+                                view.dispatchTouchEvent(upEvent)
+                            }.onFailure { err ->
+                                Log.w(TAG, "Ignoring Android Auto click dispatch error", err)
+                            }
+                        } finally {
+                            downEvent.recycle()
+                            upEvent.recycle()
+                        }
+                    }
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                dispatch()
+            } else {
+                mainHandler.post(dispatch)
+            }
         }
 
         override fun onScroll(distanceX: Float, distanceY: Float) {
+            if (!distanceX.isFinite() || !distanceY.isFinite()) return
             lastScrollUptimeMs = SystemClock.uptimeMillis()
             val state = surfaceState.value
             val isScrollableGridTab = state.activeTabId == AutoDashboardScreen.TAB_TV ||
@@ -191,35 +230,53 @@ class AutoDriveSession(
                 return
             }
 
-            val view = composeViewRef ?: return
-            val startX = (state.surfaceWidth / 2f).coerceAtLeast(1f)
-            val startY = (state.surfaceHeight / 2f).coerceAtLeast(1f)
-            val dragX = if (kotlin.math.abs(distanceX) in 0.5f..28f) kotlin.math.sign(distanceX) * 32f else distanceX
-            val dragY = if (kotlin.math.abs(distanceY) in 0.5f..28f) kotlin.math.sign(distanceY) * 32f else distanceY
-            val downTime = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY, 0)
-            val move = MotionEvent.obtain(
-                downTime,
-                downTime + 16L,
-                MotionEvent.ACTION_MOVE,
-                startX - dragX,
-                startY - dragY,
-                0
-            )
-            val up = MotionEvent.obtain(
-                downTime,
-                downTime + 32L,
-                MotionEvent.ACTION_UP,
-                startX - dragX,
-                startY - dragY,
-                0
-            )
-            view.dispatchTouchEvent(down)
-            view.dispatchTouchEvent(move)
-            view.dispatchTouchEvent(up)
-            down.recycle()
-            move.recycle()
-            up.recycle()
+            val dispatch = {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    val view = composeViewRef
+                    if (view != null && view.isAttachedToWindow) {
+                        val startX = (state.surfaceWidth / 2f).coerceAtLeast(1f)
+                        val startY = (state.surfaceHeight / 2f).coerceAtLeast(1f)
+                        val dragX = if (kotlin.math.abs(distanceX) in 0.5f..28f) kotlin.math.sign(distanceX) * 32f else distanceX
+                        val dragY = if (kotlin.math.abs(distanceY) in 0.5f..28f) kotlin.math.sign(distanceY) * 32f else distanceY
+                        val downTime = SystemClock.uptimeMillis()
+                        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY, 0)
+                        val move = MotionEvent.obtain(
+                            downTime,
+                            downTime + 16L,
+                            MotionEvent.ACTION_MOVE,
+                            startX - dragX,
+                            startY - dragY,
+                            0
+                        )
+                        val up = MotionEvent.obtain(
+                            downTime,
+                            downTime + 32L,
+                            MotionEvent.ACTION_UP,
+                            startX - dragX,
+                            startY - dragY,
+                            0
+                        )
+                        try {
+                            runCatching {
+                                view.dispatchTouchEvent(down)
+                                view.dispatchTouchEvent(move)
+                                view.dispatchTouchEvent(up)
+                            }.onFailure { err ->
+                                Log.w(TAG, "Ignoring Android Auto scroll dispatch error", err)
+                            }
+                        } finally {
+                            down.recycle()
+                            move.recycle()
+                            up.recycle()
+                        }
+                    }
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                dispatch()
+            } else {
+                mainHandler.post(dispatch)
+            }
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
@@ -274,11 +331,13 @@ class AutoDriveSession(
                 val listener = OnCarDataAvailableListener<Speed> { speedData ->
                     val displaySpeedMps = speedData.displaySpeedMetersPerSecond
                     val rawSpeedMps = speedData.rawSpeedMetersPerSecond
+                    val displayVal = displaySpeedMps.value
+                    val rawVal = rawSpeedMps.value
                     val speedValue = when {
-                        displaySpeedMps.status == CarValue.STATUS_SUCCESS && displaySpeedMps.value != null ->
-                            displaySpeedMps.value!! * 3.6f
-                        rawSpeedMps.status == CarValue.STATUS_SUCCESS && rawSpeedMps.value != null ->
-                            rawSpeedMps.value!! * 3.6f
+                        displaySpeedMps.status == CarValue.STATUS_SUCCESS && displayVal != null ->
+                            displayVal * 3.6f
+                        rawSpeedMps.status == CarValue.STATUS_SUCCESS && rawVal != null ->
+                            rawVal * 3.6f
                         else -> null
                     }
                     app.telemetryHolder.updateCarHardwareSpeed(speedValue)
@@ -303,8 +362,16 @@ class AutoDriveSession(
 
     override fun onDestroy(owner: LifecycleOwner) {
         mainHandler.removeCallbacksAndMessages(null)
+        actionsState.value = null
         releasePresentation()
         super.onDestroy(owner)
+    }
+
+    private fun invalidateTopScreenSafe() {
+        if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        runCatching {
+            carContext.getCarService(ScreenManager::class.java).top.invalidate()
+        }
     }
 
     private fun releasePresentation() {

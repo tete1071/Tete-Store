@@ -1586,36 +1586,43 @@ fun AutoSplitPipOverlay(
                 val context = LocalContext.current
                 val streamUrl = activeChannel?.streamUrl
                 val miniPlayer = remember(context) {
-                    ExoPlayer.Builder(context)
-                        .setMediaSourceFactory(
-                            DefaultMediaSourceFactory(
-                                DefaultHttpDataSource.Factory()
-                                    .setUserAgent("YolDostu/1.0")
-                                    .setAllowCrossProtocolRedirects(true)
+                    runCatching {
+                        ExoPlayer.Builder(context)
+                            .setMediaSourceFactory(
+                                DefaultMediaSourceFactory(
+                                    DefaultHttpDataSource.Factory()
+                                        .setUserAgent("YolDostu/1.0")
+                                        .setAllowCrossProtocolRedirects(true)
+                                )
                             )
-                        )
-                        .setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(C.USAGE_MEDIA)
-                                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                                .build(),
-                            true
-                        )
-                        .build()
-                }
-                LaunchedEffect(streamUrl) {
-                    if (!streamUrl.isNullOrBlank()) {
-                        val item = MediaItem.Builder()
-                            .setUri(streamUrl)
-                            .setMimeType(if (streamUrl.contains(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
+                            .setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(C.USAGE_MEDIA)
+                                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                                    .build(),
+                                true
+                            )
                             .build()
-                        miniPlayer.setMediaItem(item)
-                        miniPlayer.prepare()
-                        miniPlayer.playWhenReady = true
+                    }.getOrNull()
+                }
+                LaunchedEffect(streamUrl, miniPlayer) {
+                    val player = miniPlayer ?: return@LaunchedEffect
+                    if (!streamUrl.isNullOrBlank()) {
+                        runCatching {
+                            val item = MediaItem.Builder()
+                                .setUri(streamUrl)
+                                .setMimeType(if (streamUrl.contains(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
+                                .build()
+                            player.setMediaItem(item)
+                            player.prepare()
+                            player.playWhenReady = true
+                        }
                     }
                 }
                 DisposableEffect(miniPlayer) {
-                    onDispose { miniPlayer.release() }
+                    onDispose {
+                        runCatching { miniPlayer?.release() }
+                    }
                 }
 
                 Column(modifier = Modifier.padding(6.dp)) {
@@ -1626,16 +1633,30 @@ fun AutoSplitPipOverlay(
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.Black)
                     ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                (LayoutInflater.from(ctx).inflate(R.layout.view_auto_player_texture, null, false) as PlayerView).apply {
-                                    useController = false
-                                    player = miniPlayer
-                                }
-                            },
-                            update = { it.player = miniPlayer },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (miniPlayer != null) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    runCatching {
+                                        (LayoutInflater.from(ctx).inflate(R.layout.view_auto_player_texture, null, false) as PlayerView).apply {
+                                            useController = false
+                                            player = miniPlayer
+                                        }
+                                    }.getOrElse {
+                                        android.view.View(ctx)
+                                    }
+                                },
+                                update = { (it as? PlayerView)?.player = miniPlayer },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Mini oynatıcı başlatılamadı",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
