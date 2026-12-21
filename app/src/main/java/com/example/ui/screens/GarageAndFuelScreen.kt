@@ -327,17 +327,33 @@ fun GarageAndFuelScreen(
                             set(Calendar.DAY_OF_MONTH, 1)
                             set(Calendar.HOUR_OF_DAY, 0)
                             set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
                         }
                         val monthStart = cal.timeInMillis
-                        val monthlyTotal = fuelLogs.filter { it.timestampMillis >= monthStart }.sumOf { it.totalCost }
-                        val avgConsumption = remember(fuelLogs) {
-                            val withOdo = fuelLogs.filter { it.odometerKm != null && it.odometerKm > 0 }.sortedBy { it.odometerKm }
+                        val monthlyTotal = remember(fuelLogs, monthStart) {
+                            fuelLogs.filter { it.timestampMillis >= monthStart }.sumOf { it.totalCost }
+                        }
+                        val totalAllFuelCost = remember(fuelLogs) {
+                            fuelLogs.sumOf { it.totalCost }
+                        }
+                        val fuelStats = remember(fuelLogs) {
+                            val withOdo = fuelLogs.mapNotNull { log ->
+                                val odo = log.odometerKm
+                                if (odo != null && odo > 0) odo to log else null
+                            }.sortedBy { it.first }
                             if (withOdo.size >= 2) {
-                                val distKm = (withOdo.last().odometerKm!! - withOdo.first().odometerKm!!).toDouble()
-                                val usedLiters = withOdo.drop(1).sumOf { it.litersOrKwh }
-                                if (distKm > 10.0) (usedLiters / distKm) * 100.0 else null
+                                val distKm = (withOdo.last().first - withOdo.first().first).toDouble()
+                                if (distKm > 10.0) {
+                                    val subsequent = withOdo.drop(1)
+                                    val usedLiters = subsequent.sumOf { it.second.litersOrKwh }
+                                    val usedCost = subsequent.sumOf { it.second.totalCost }
+                                    ((usedLiters / distKm) * 100.0) to (usedCost / distKm)
+                                } else null
                             } else null
                         }
+                        val avgConsumption = fuelStats?.first
+                        val costPerKm = fuelStats?.second
 
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -348,35 +364,69 @@ fun GarageAndFuelScreen(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                                     shape = RoundedCornerShape(16.dp)
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Column {
-                                            Text("Bu Ay Yakıt/Şarj", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(
-                                                text = String.format(Locale.US, "₺%.0f", monthlyTotal),
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = accents.amber
-                                            )
-                                            avgConsumption?.let {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column {
+                                                Text("Bu Ay Yakıt/Şarj", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = String.format(Locale.US, "Gerçek Ort: %.1f %s/100km", it, userPreferences.vehicleProfile.fuelType.unitLabel),
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    text = String.format(Locale.forLanguageTag("tr-TR"), "₺%.0f", monthlyTotal),
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = accents.amber
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { showAddFuelDialog = true },
+                                                modifier = Modifier.testTag("add_fuel_log_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null)
+                                                Text("Alım Ekle")
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Km Başına Maliyet", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = costPerKm?.let {
+                                                        String.format(Locale.forLanguageTag("tr-TR"), "%.2f ₺/km", it)
+                                                    } ?: "2+ km kaydı girin",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = accents.cyan
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Gerçek Ort. Tüketim", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = avgConsumption?.let {
+                                                        String.format(Locale.US, "%.1f %s/100km", it, userPreferences.vehicleProfile.fuelType.unitLabel)
+                                                    } ?: String.format(Locale.US, "Profil: %.1f %s", userPreferences.vehicleProfile.consumptionPer100Km, userPreferences.vehicleProfile.fuelType.unitLabel),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
                                                     color = accents.emerald
                                                 )
                                             }
-                                        }
-                                        Button(
-                                            onClick = { showAddFuelDialog = true },
-                                            modifier = Modifier.testTag("add_fuel_log_button")
-                                        ) {
-                                            Icon(Icons.Rounded.Add, contentDescription = null)
-                                            Text("Alım Ekle")
+                                            Column(modifier = Modifier.weight(0.9f)) {
+                                                Text("Toplam", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = String.format(Locale.forLanguageTag("tr-TR"), "₺%.0f", totalAllFuelCost),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
                                         }
                                     }
                                 }

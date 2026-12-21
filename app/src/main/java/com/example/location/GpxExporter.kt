@@ -113,6 +113,62 @@ object GpxExporter {
         }
     }
 
+    fun buildTripsCsvReport(trips: List<TripEntity>): String {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        return buildString {
+            append('\uFEFF')
+            appendLine("Tarih,Baslangic,Bitis,Mesafe_km,Sure_dk,Ort_Hiz_kms,Maks_Hiz_kms,Surus_Puani,Tahmini_Maliyet_TL")
+            trips.forEach { trip ->
+                val date = dateFmt.format(Date(trip.startTimeMillis))
+                val start = csvEscape(trip.startAddress ?: "")
+                val end = csvEscape(trip.endAddress ?: "")
+                val distKm = String.format(Locale.US, "%.2f", trip.distanceMeters / 1000.0)
+                val durMin = String.format(Locale.US, "%.1f", trip.durationSeconds / 60.0)
+                val avgSpd = String.format(Locale.US, "%.1f", trip.avgSpeedKmh)
+                val maxSpd = String.format(Locale.US, "%.1f", trip.maxSpeedKmh)
+                val cost = String.format(Locale.US, "%.2f", trip.estimatedFuelCost)
+                appendLine("$date,$start,$end,$distKm,$durMin,$avgSpd,$maxSpd,${trip.drivingScore},$cost")
+            }
+        }
+    }
+
+    fun shareTripsReport(context: Context, trips: List<TripEntity>, rangeLabel: String) {
+        if (trips.isEmpty()) return
+        val dir = File(context.cacheDir, "gpx").apply { mkdirs() }
+        val safeRange = rangeLabel.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "rapor" }
+        val outFile = File(dir, "yoldostu_rapor_$safeRange.csv")
+        outFile.writeText(buildTripsCsvReport(trips), Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            outFile
+        )
+        val totalKm = trips.sumOf { it.distanceMeters } / 1000.0
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "YolDostu Yolculuk Raporu ($rangeLabel)")
+            putExtra(
+                Intent.EXTRA_TEXT,
+                "YolDostu Raporu ($rangeLabel): ${trips.size} yolculuk, ${String.format(Locale.forLanguageTag("tr-TR"), "%.1f km", totalKm)}"
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Yolculuk Raporunu Dışa Aktar").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
+    }
+
+    private fun csvEscape(value: String): String {
+        val cleaned = value.replace("\n", " ").replace("\r", " ")
+        return if (cleaned.contains(",") || cleaned.contains("\"")) {
+            "\"${cleaned.replace("\"", "\"\"")}\""
+        } else {
+            cleaned
+        }
+    }
+
     private fun escapeXml(input: String): String = input
         .replace("&", "&amp;")
         .replace("<", "&lt;")

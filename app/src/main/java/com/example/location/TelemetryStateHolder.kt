@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,10 +50,16 @@ class TelemetryStateHolder(
     @Volatile
     private var latestPrefs: UserPreferences = UserPreferences()
 
+    private val dbWriteMutex = Mutex()
+    private val activeTripPrefs by lazy {
+        context.getSharedPreferences(ACTIVE_TRIP_PREFS, Context.MODE_PRIVATE)
+    }
+
     private var timerJob: Job? = null
     private var tripStartMillis: Long = 0L
     private var lastRecordedLocation: Location? = null
     private var lastLocationTimeMillis: Long = 0L
+    private var smoothedGpsSpeedKmh: Float = 0f
     private var startAddressLabel: String? = null
     private var startLat: Double? = null
     private var startLon: Double? = null
@@ -63,6 +71,7 @@ class TelemetryStateHolder(
     @Volatile
     private var manualStopWhileAutoConnected: Boolean = false
     private var stoppedElapsedSec: Long = 0L
+    private var lastSnapshotSaveMs: Long = 0L
 
     val launchTimer = LaunchTimerTracker(
         scope = scope,
@@ -137,15 +146,29 @@ class TelemetryStateHolder(
                     startAddressLabel = GeocoderHelper.reverseGeocodeLabel(context, initLat, initLon)
                 }
 
-                val newId = tripRepository.createTrip(
-                    TripEntity(
-                        title = title,
-                        startTimeMillis = now,
-                        endTimeMillis = now,
-                        startAddress = startAddressLabel,
-                        startLat = initLat,
-                        startLon = initLon
+                val newId = dbWriteMutex.withLock {
+                    tripRepository.createTrip(
+                        TripEntity(
+                            title = title,
+                            startTimeMillis = now,
+                            endTimeMillis = now,
+                            startAddress = startAddressLabel,
+                            startLat = initLat,
+                            startLon = initLon
+                        )
                     )
+                }
+                persistActiveTripSnapshot(
+                    tripId = newId,
+                    startMillis = now,
+                    distanceMeters = 0.0,
+                    maxSpeedKmh = _state.value.currentSpeedKmh,
+                    pointCount = 0,
+                    startAddress = startAddressLabel,
+                    sLat = initLat,
+                    sLon = initLon,
+                    autoStarted = isAutoTriggered,
+                    force = true
                 )
                 _state.update {
                     it.copy(
@@ -214,33 +237,35 @@ class TelemetryStateHolder(
                     Locale.forLanguageTag("tr-TR")
                 ).format(Date(tripStartMillis)) + " Sürüşü"
 
-                tripRepository.updateTrip(
-                    TripEntity(
-                        id = tripId,
-                        title = existingTitle,
-                        startTimeMillis = tripStartMillis,
-                        endTimeMillis = endTime,
-                        durationSeconds = current.elapsedSeconds,
-                        distanceMeters = current.distanceMeters,
-                        avgSpeedKmh = current.avgSpeedKmh,
-                        maxSpeedKmh = current.maxSpeedKmh,
-                        pointCount = max(current.pointCount, allPoints.size),
-                        startAddress = startAddressLabel,
-                        endAddress = endAddress,
-                        startLat = sLat,
-                        startLon = sLon,
-                        endLat = eLat,
-                        endLon = eLon,
-                        drivingScore = analysis.drivingScore,
-                        harshBrakingCount = analysis.harshBrakingCount,
-                        rapidAccelCount = analysis.rapidAccelCount,
-                        speedLimitExceedCount = analysis.speedLimitExceedCount,
-                        idleSeconds = analysis.idleSeconds,
-                        movingSeconds = analysis.movingSeconds,
-                        elevationGainMeters = analysis.elevationGainMeters,
-                        estimatedFuelCost = cost
+                dbWriteMutex.withLock {
+                    tripRepository.updateTrip(
+                        TripEntity(
+                            id = tripId,
+                            title = existingTitle,
+                            startTimeMillis = tripStartMillis,
+                            endTimeMillis = endTime,
+                            durationSeconds = current.elapsedSeconds,
+                            distanceMeters = current.distanceMeters,
+                            avgSpeedKmh = current.avgSpeedKmh,
+                            maxSpeedKmh = current.maxSpeedKmh,
+                            pointCount = max(current.pointCount, allPoints.size),
+                            startAddress = startAddressLabel,
+                            endAddress = endAddress,
+                            startLat = sLat,
+                            startLon = sLon,
+                            endLat = eLat,
+                            endLon = eLon,
+                            drivingScore = analysis.drivingScore,
+                            harshBrakingCount = analysis.harshBrakingCount,
+                            rapidAccelCount = analysis.rapidAccelCount,
+                            speedLimitExceedCount = analysis.speedLimitExceedCount,
+                            idleSeconds = analysis.idleSeconds,
+                            movingSeconds = analysis.movingSeconds,
+                            elevationGainMeters = analysis.elevationGainMeters,
+                            estimatedFuelCost = cost
+                        )
                     )
-                )
+                }
 
                 if (!manual && eLat != null && eLon != null) {
                     userPreferencesRepository?.saveParkedCar(eLat, eLon, endAddress)
@@ -252,6 +277,7 @@ class TelemetryStateHolder(
             }
         }
 
+        clearActiveTripSnapshot()
         _state.update {
             it.copy(
                 isTracking = false,
@@ -282,37 +308,62 @@ class TelemetryStateHolder(
             (now - lastLocationTimeMillis) / 1000.0
         } else 0.0
 
+        val hasReliableAccuracy = !location.hasAccuracy() || location.accuracy <= MAX_ACCEPTABLE_ACCURACY_M
         val rawSegmentMeters = if (prevLoc != null) prevLoc.distanceTo(location).toDouble() else 0.0
-        val gpsSpeedKmh = when {
+        val rawGpsSpeedKmh = when {
+            !hasReliableAccuracy -> smoothedGpsSpeedKmh
             location.hasSpeed() && location.speed >= 0f -> {
                 val s = location.speed * 3.6f
-                if (s < 1.5f) 0f else s
+                when {
+                    s < STATIONARY_SPEED_DEADBAND_KMH -> 0f
+                    s > MAX_REALISTIC_SPEED_KMH -> smoothedGpsSpeedKmh
+                    else -> s
+                }
             }
-            dtSec > 0.3 && rawSegmentMeters > 1.5 -> {
+            dtSec > 0.5 && rawSegmentMeters > 2.5 -> {
                 val s = ((rawSegmentMeters / dtSec) * 3.6).toFloat()
-                if (s > 280f) 0f else s
+                val maxDelta = (dtSec * MAX_ACCEL_KMH_PER_SEC).toFloat().coerceAtLeast(18f)
+                when {
+                    s < STATIONARY_SPEED_DEADBAND_KMH -> 0f
+                    s > MAX_REALISTIC_SPEED_KMH -> smoothedGpsSpeedKmh
+                    smoothedGpsSpeedKmh > 0f && kotlin.math.abs(s - smoothedGpsSpeedKmh) > maxDelta -> smoothedGpsSpeedKmh
+                    else -> s
+                }
             }
             else -> 0f
         }
+        smoothedGpsSpeedKmh = if (rawGpsSpeedKmh <= 0f) {
+            0f
+        } else if (smoothedGpsSpeedKmh <= 0f) {
+            rawGpsSpeedKmh
+        } else {
+            smoothedGpsSpeedKmh * 0.35f + rawGpsSpeedKmh * 0.65f
+        }
+        val gpsSpeedKmh = if (smoothedGpsSpeedKmh < STATIONARY_SPEED_DEADBAND_KMH) 0f else smoothedGpsSpeedKmh
 
         val hardwareSpeed = _state.value.carHardwareSpeedKmh
         val effectiveSpeed = hardwareSpeed ?: gpsSpeedKmh
 
-        val bearing = if (location.hasBearing()) location.bearing else _state.value.bearingDegrees
+        val bearing = if (location.hasBearing() && (effectiveSpeed >= 3f || _state.value.bearingDegrees == null)) {
+            location.bearing
+        } else {
+            _state.value.bearingDegrees
+        }
         val accuracy = if (location.hasAccuracy()) location.accuracy else _state.value.accuracyMeters
 
         val limit = _state.value.speedLimitKmh
-        if (limit > 0 && effectiveSpeed > limit + 2f) {
+        if (limit > 0 && hasReliableAccuracy && effectiveSpeed > limit + 2f) {
             voiceAlertManager?.announceSpeedLimitExceeded(effectiveSpeed.roundToInt(), limit)
         }
 
-        val computedSlope = if (prevLoc != null && location.hasAltitude() && prevLoc.hasAltitude()) {
+        val computedSlope = if (prevLoc != null && hasReliableAccuracy && location.hasAltitude() && prevLoc.hasAltitude()) {
             computeSlopePercent(location.altitude - prevLoc.altitude, rawSegmentMeters)
         } else null
+        val prevSlope = _state.value.roadSlopePercent
         val smoothedSlope = when {
-            computedSlope == null -> _state.value.roadSlopePercent
-            _state.value.roadSlopePercent == null -> computedSlope
-            else -> _state.value.roadSlopePercent!! * 0.65f + computedSlope * 0.35f
+            computedSlope == null -> prevSlope
+            prevSlope == null -> computedSlope
+            else -> prevSlope * 0.65f + computedSlope * 0.35f
         }
 
         val current = _state.value
@@ -328,25 +379,31 @@ class TelemetryStateHolder(
                     roadSlopePercent = smoothedSlope
                 )
             }
-            lastRecordedLocation = location
-            lastLocationTimeMillis = now
+            if (hasReliableAccuracy) {
+                lastRecordedLocation = location
+                lastLocationTimeMillis = now
+            }
             return
         }
 
-        val acceptDistance = if (prevLoc != null) {
-            val accuracyThreshold = max(location.accuracy, 25f)
-            rawSegmentMeters >= 2.5 && (location.accuracy <= 50f || rawSegmentMeters > accuracyThreshold * 0.4)
-        } else {
-            false
-        }
+        val maxSegmentForDt = if (dtSec > 0.2) dtSec * (MAX_REALISTIC_SPEED_KMH / 3.6) else 0.0
+        val acceptDistance = prevLoc != null &&
+            hasReliableAccuracy &&
+            rawSegmentMeters >= 3.0 &&
+            (maxSegmentForDt <= 0.0 || rawSegmentMeters <= maxSegmentForDt) &&
+            (effectiveSpeed >= 1.5f || rawSegmentMeters > max(location.accuracy, 20f))
 
         val addedMeters = if (acceptDistance) rawSegmentMeters else 0.0
         val newDistance = current.distanceMeters + addedMeters
         val elapsed = max(1L, (now - tripStartMillis) / 1000L)
         val newAvg = ((newDistance / elapsed) * 3.6).toFloat()
-        val newMax = max(current.maxSpeedKmh, effectiveSpeed)
+        val newMax = if (hasReliableAccuracy || hardwareSpeed != null) {
+            max(current.maxSpeedKmh, effectiveSpeed)
+        } else {
+            current.maxSpeedKmh
+        }
 
-        val shouldPersistPoint = prevLoc == null || rawSegmentMeters >= 4.0 || dtSec >= 3.0
+        val shouldPersistPoint = hasReliableAccuracy && (prevLoc == null || rawSegmentMeters >= 4.0 || dtSec >= 3.0)
         val tripId = current.activeTripId
 
         if (shouldPersistPoint && tripId != null) {
@@ -377,38 +434,52 @@ class TelemetryStateHolder(
             val liveAnalysis = TripAnalyticsCalculator.analyze(updatedLivePoints, current.speedLimitKmh)
             val liveCost = latestPrefs.vehicleProfile.estimateCost(newDistance)
 
+            val nextPointCount = current.pointCount + 1
             scope.launch {
-                tripRepository.addTrackPoint(point)
-                tripRepository.updateTrip(
-                    TripEntity(
-                        id = tripId,
-                        title = SimpleDateFormat(
-                            "dd MMM yyyy • HH:mm",
-                            Locale.forLanguageTag("tr-TR")
-                        ).format(Date(tripStartMillis)) + " Sürüşü",
-                        startTimeMillis = tripStartMillis,
-                        endTimeMillis = now,
-                        durationSeconds = elapsed,
-                        distanceMeters = newDistance,
-                        avgSpeedKmh = newAvg,
-                        maxSpeedKmh = newMax,
-                        pointCount = current.pointCount + 1,
-                        startAddress = startAddressLabel,
-                        startLat = startLat,
-                        startLon = startLon,
-                        endLat = location.latitude,
-                        endLon = location.longitude,
-                        drivingScore = liveAnalysis.drivingScore,
-                        harshBrakingCount = liveAnalysis.harshBrakingCount,
-                        rapidAccelCount = liveAnalysis.rapidAccelCount,
-                        speedLimitExceedCount = liveAnalysis.speedLimitExceedCount,
-                        idleSeconds = liveAnalysis.idleSeconds,
-                        movingSeconds = liveAnalysis.movingSeconds,
-                        elevationGainMeters = liveAnalysis.elevationGainMeters,
-                        estimatedFuelCost = liveCost
+                dbWriteMutex.withLock {
+                    tripRepository.addTrackPoint(point)
+                    tripRepository.updateTrip(
+                        TripEntity(
+                            id = tripId,
+                            title = SimpleDateFormat(
+                                "dd MMM yyyy • HH:mm",
+                                Locale.forLanguageTag("tr-TR")
+                            ).format(Date(tripStartMillis)) + " Sürüşü",
+                            startTimeMillis = tripStartMillis,
+                            endTimeMillis = now,
+                            durationSeconds = elapsed,
+                            distanceMeters = newDistance,
+                            avgSpeedKmh = newAvg,
+                            maxSpeedKmh = newMax,
+                            pointCount = nextPointCount,
+                            startAddress = startAddressLabel,
+                            startLat = startLat,
+                            startLon = startLon,
+                            endLat = location.latitude,
+                            endLon = location.longitude,
+                            drivingScore = liveAnalysis.drivingScore,
+                            harshBrakingCount = liveAnalysis.harshBrakingCount,
+                            rapidAccelCount = liveAnalysis.rapidAccelCount,
+                            speedLimitExceedCount = liveAnalysis.speedLimitExceedCount,
+                            idleSeconds = liveAnalysis.idleSeconds,
+                            movingSeconds = liveAnalysis.movingSeconds,
+                            elevationGainMeters = liveAnalysis.elevationGainMeters,
+                            estimatedFuelCost = liveCost
+                        )
                     )
-                )
+                }
             }
+            persistActiveTripSnapshot(
+                tripId = tripId,
+                startMillis = tripStartMillis,
+                distanceMeters = newDistance,
+                maxSpeedKmh = newMax,
+                pointCount = nextPointCount,
+                startAddress = startAddressLabel,
+                sLat = startLat,
+                sLon = startLon,
+                autoStarted = isAutoStartedTrip
+            )
 
             _state.update {
                 it.copy(
@@ -621,8 +692,105 @@ class TelemetryStateHolder(
         }
     }
 
+    fun restoreActiveTripIfNeeded() {
+        if (_state.value.isTracking || isStartingTrip) return
+        val savedTripId = activeTripPrefs.getLong(KEY_TRIP_ID, -1L)
+        if (savedTripId <= 0L) return
+        val savedStartMs = activeTripPrefs.getLong(KEY_START_MS, 0L)
+        if (savedStartMs <= 0L || System.currentTimeMillis() - savedStartMs > MAX_RECOVERABLE_TRIP_MS) {
+            clearActiveTripSnapshot()
+            return
+        }
+        isStartingTrip = true
+        scope.launch {
+            try {
+                val trip = tripRepository.getTripOnce(savedTripId)
+                if (trip == null) {
+                    clearActiveTripSnapshot()
+                    return@launch
+                }
+                val pts = tripRepository.getTrackPointsOnce(savedTripId)
+                val restoredDist = max(trip.distanceMeters, activeTripPrefs.getFloat(KEY_DIST_M, 0f).toDouble())
+                val restoredMax = max(trip.maxSpeedKmh, activeTripPrefs.getFloat(KEY_MAX_SPD, 0f))
+                val restoredElapsed = max(1L, (System.currentTimeMillis() - savedStartMs) / 1000L)
+                tripStartMillis = savedStartMs
+                startAddressLabel = trip.startAddress ?: activeTripPrefs.getString(KEY_START_ADDR, null)
+                startLat = trip.startLat ?: pts.firstOrNull()?.latitude
+                startLon = trip.startLon ?: pts.firstOrNull()?.longitude
+                isAutoStartedTrip = activeTripPrefs.getBoolean(KEY_AUTO_STARTED, false)
+
+                val analysis = TripAnalyticsCalculator.analyze(pts, _state.value.speedLimitKmh)
+                _state.update {
+                    it.copy(
+                        isTracking = true,
+                        activeTripId = savedTripId,
+                        distanceMeters = restoredDist,
+                        maxSpeedKmh = restoredMax,
+                        elapsedSeconds = restoredElapsed,
+                        avgSpeedKmh = ((restoredDist / restoredElapsed) * 3.6).toFloat(),
+                        pointCount = max(trip.pointCount, pts.size),
+                        livePoints = pts.takeLast(500),
+                        liveDrivingScore = analysis.drivingScore,
+                        liveMovingSeconds = analysis.movingSeconds,
+                        liveIdleSeconds = analysis.idleSeconds,
+                        liveEstimatedCost = latestPrefs.vehicleProfile.estimateCost(restoredDist)
+                    )
+                }
+                startTimer()
+            } finally {
+                isStartingTrip = false
+            }
+        }
+    }
+
+    private fun persistActiveTripSnapshot(
+        tripId: Long,
+        startMillis: Long,
+        distanceMeters: Double,
+        maxSpeedKmh: Float,
+        pointCount: Int,
+        startAddress: String?,
+        sLat: Double?,
+        sLon: Double?,
+        autoStarted: Boolean,
+        force: Boolean = false
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSnapshotSaveMs < SNAPSHOT_SAVE_INTERVAL_MS) return
+        lastSnapshotSaveMs = now
+        activeTripPrefs.edit()
+            .putLong(KEY_TRIP_ID, tripId)
+            .putLong(KEY_START_MS, startMillis)
+            .putFloat(KEY_DIST_M, distanceMeters.toFloat())
+            .putFloat(KEY_MAX_SPD, maxSpeedKmh)
+            .putInt(KEY_POINT_COUNT, pointCount)
+            .putString(KEY_START_ADDR, startAddress)
+            .putBoolean(KEY_AUTO_STARTED, autoStarted)
+            .apply()
+    }
+
+    private fun clearActiveTripSnapshot() {
+        lastSnapshotSaveMs = 0L
+        activeTripPrefs.edit().clear().apply()
+    }
+
     companion object {
         private const val MAX_SPEED_HISTORY_POINTS = 60
+        private const val MAX_ACCEPTABLE_ACCURACY_M = 45f
+        private const val STATIONARY_SPEED_DEADBAND_KMH = 2.0f
+        private const val MAX_REALISTIC_SPEED_KMH = 280f
+        private const val MAX_ACCEL_KMH_PER_SEC = 35.0
+        private const val SNAPSHOT_SAVE_INTERVAL_MS = 10_000L
+        private const val MAX_RECOVERABLE_TRIP_MS = 18L * 60L * 60L * 1000L
+
+        private const val ACTIVE_TRIP_PREFS = "yoldostu_active_trip"
+        private const val KEY_TRIP_ID = "trip_id"
+        private const val KEY_START_MS = "start_ms"
+        private const val KEY_DIST_M = "distance_m"
+        private const val KEY_MAX_SPD = "max_speed_kmh"
+        private const val KEY_POINT_COUNT = "point_count"
+        private const val KEY_START_ADDR = "start_addr"
+        private const val KEY_AUTO_STARTED = "auto_started"
 
         fun computeSlopePercent(altDeltaMeters: Double, segmentDistanceMeters: Double): Float? {
             if (segmentDistanceMeters < 15.0) return null

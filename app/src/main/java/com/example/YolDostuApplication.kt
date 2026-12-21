@@ -68,6 +68,7 @@ class YolDostuApplication : Application() {
             userPreferencesRepository = userPreferencesRepository,
             voiceAlertManager = voiceAlertManager
         )
+        telemetryHolder.restoreActiveTripIfNeeded()
         screenMirrorHolder = ScreenMirrorStateHolder()
         phoneAppsRepository = PhoneAppsRepository(this)
 

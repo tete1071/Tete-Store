@@ -64,7 +64,13 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import com.example.location.GpxExporter
+
 private enum class StatsRange(val label: String, val days: Int?) {
+    TODAY("Bugün", 1),
     WEEK("Son 7 Gün", 7),
     MONTH("Son 30 Gün", 30),
     ALL("Tümü", null)
@@ -89,11 +95,15 @@ fun TripSummaryDashboard(
         }
     }
 
+    val context = LocalContext.current
     val totalDistance = filteredTrips.sumOf { it.distanceMeters }
     val totalDuration = filteredTrips.sumOf { it.durationSeconds }
     val avgScore = if (filteredTrips.isNotEmpty()) {
         filteredTrips.map { it.drivingScore }.average().roundToInt()
     } else 100
+    val avgSpeedOverall = if (filteredTrips.isNotEmpty()) {
+        filteredTrips.map { it.avgSpeedKmh.toDouble() }.average().toFloat()
+    } else 0f
     val longestDist = filteredTrips.maxOfOrNull { it.distanceMeters } ?: 0.0
     val maxSpeed = filteredTrips.maxOfOrNull { it.maxSpeedKmh } ?: 0f
     val totalFuelCost = filteredTrips.sumOf {
@@ -236,6 +246,104 @@ fun TripSummaryDashboard(
                         }
                     }
                 }
+            }
+        }
+
+        if (filteredTrips.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, accents.cardBorder),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Hız & Süre Özeti (${selectedRange.label})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                GpxExporter.shareTripsReport(context, filteredTrips, selectedRange.label)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("CSV Rapor")
+                        }
+                    }
+                    val scaleMax = max(60f, maxSpeed)
+                    val barTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                    SpeedComparisonBarRow(
+                        label = "Ortalama Hız",
+                        valueText = "${avgSpeedOverall.roundToInt()} km/s",
+                        ratio = (avgSpeedOverall / scaleMax).coerceIn(0f, 1f),
+                        color = accents.cyan,
+                        trackColor = barTrackColor
+                    )
+                    SpeedComparisonBarRow(
+                        label = "Maksimum Hız",
+                        valueText = "${maxSpeed.roundToInt()} km/s",
+                        ratio = (maxSpeed / scaleMax).coerceIn(0f, 1f),
+                        color = accents.coral,
+                        trackColor = barTrackColor
+                    )
+                    val avgDurationSec = (totalDuration / filteredTrips.size.coerceAtLeast(1))
+                    Text(
+                        text = "Yolculuk başına ort. süre: ${AutoDashboardScreen.formatDuration(avgDurationSec)} • Toplam: ${AutoDashboardScreen.formatDistance(totalDistance)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedComparisonBarRow(
+    label: String,
+    valueText: String,
+    ratio: Float,
+    color: Color,
+    trackColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(valueText, fontFamily = MonoFontFamily, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = color)
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+        ) {
+            drawRoundRect(
+                color = trackColor,
+                size = size,
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            )
+            val fillW = (size.width * ratio).coerceAtLeast(if (ratio > 0f) 6.dp.toPx() else 0f)
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = color,
+                    size = Size(fillW, size.height),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                )
             }
         }
     }

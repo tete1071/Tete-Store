@@ -2,6 +2,7 @@ package com.example.location
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
@@ -16,18 +17,21 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.YolDostuApplication
+import com.example.auto.AutoDashboardScreen
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import kotlin.math.roundToInt
 
 class TripTrackingService : Service() {
 
     private lateinit var fusedClient: FusedLocationProviderClient
     private lateinit var telemetryHolder: TelemetryStateHolder
     private var locationCallback: LocationCallback? = null
+    private var lastNotificationUpdateMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +42,9 @@ class TripTrackingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                if (telemetryHolder.state.value.isTracking) {
+                    telemetryHolder.stopTripRecording(manual = true)
+                }
                 stopLocationUpdates()
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
@@ -59,6 +66,9 @@ class TripTrackingService : Service() {
                 if (!startForegroundInternal()) {
                     stopSelf()
                     return START_NOT_STICKY
+                }
+                if (intent == null) {
+                    telemetryHolder.restoreActiveTripIfNeeded()
                 }
                 startLocationUpdates()
             }
@@ -85,7 +95,7 @@ class TripTrackingService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(statusText: String? = null): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -96,14 +106,42 @@ class TripTrackingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val stopIntent = Intent(this, TripTrackingService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         return NotificationCompat.Builder(this, YolDostuApplication.CHANNEL_TRIP_TRACKING)
             .setSmallIcon(R.drawable.ic_car_speed)
             .setContentTitle(getString(R.string.notif_trip_title))
-            .setContentText(getString(R.string.notif_trip_text))
+            .setContentText(statusText ?: getString(R.string.notif_trip_text))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
+            .addAction(R.drawable.ic_car_stop, "Durdur", stopPendingIntent)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .build()
+    }
+
+    private fun maybeUpdateNotification() {
+        val now = System.currentTimeMillis()
+        if (now - lastNotificationUpdateMs < NOTIF_UPDATE_INTERVAL_MS) return
+        lastNotificationUpdateMs = now
+        val state = telemetryHolder.state.value
+        val text = if (state.isTracking) {
+            "${state.currentSpeedKmh.roundToInt()} km/s • ${AutoDashboardScreen.formatDistance(state.distanceMeters)} • ${AutoDashboardScreen.formatDuration(state.elapsedSeconds)}"
+        } else {
+            getString(R.string.notif_trip_text)
+        }
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, buildNotification(text))
+        }
     }
 
     private fun startLocationUpdates() {
@@ -123,8 +161,10 @@ class TripTrackingService : Service() {
         }
 
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-            .setMinUpdateIntervalMillis(500L)
-            .setMinUpdateDistanceMeters(1f)
+            .setMinUpdateIntervalMillis(750L)
+            .setMaxUpdateDelayMillis(2000L)
+            .setMinUpdateDistanceMeters(1.5f)
+            .setWaitForAccurateLocation(false)
             .build()
 
         val callback = object : LocationCallback() {
@@ -132,6 +172,7 @@ class TripTrackingService : Service() {
                 result.locations.forEach { location ->
                     telemetryHolder.onLocationUpdate(location)
                 }
+                maybeUpdateNotification()
             }
         }
         locationCallback = callback
@@ -160,5 +201,6 @@ class TripTrackingService : Service() {
         const val ACTION_START = "com.example.location.ACTION_START"
         const val ACTION_STOP = "com.example.location.ACTION_STOP"
         const val NOTIFICATION_ID = 2001
+        private const val NOTIF_UPDATE_INTERVAL_MS = 10_000L
     }
 }

@@ -16,16 +16,30 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object OsmTileCache {
+    private const val RETRY_COOLDOWN_MS = 60_000L
+    private const val MAX_DISK_CACHE_BYTES = 40L * 1024L * 1024L
+
     private val memoryCache = object : LruCache<String, Bitmap>(128) {}
     private val inFlightMutex = Mutex()
-    private val failedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val failedKeys = ConcurrentHashMap<String, Long>()
     @Volatile
     private var legacyPurged = false
+    @Volatile
+    private var diskTileCount = 0
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    private fun isTemporarilyFailed(key: String): Boolean {
+        val failedAt = failedKeys[key] ?: return false
+        if (System.currentTimeMillis() - failedAt >= RETRY_COOLDOWN_MS) {
+            failedKeys.remove(key)
+            return false
+        }
+        return true
+    }
 
     fun getCachedBitmap(style: MapTileStyle, z: Int, x: Int, y: Int): Bitmap? {
         if (style == MapTileStyle.RADAR) return null
@@ -47,7 +61,7 @@ object OsmTileCache {
         val key = "osm_v2/$z/$wrappedX/$y"
 
         memoryCache.get(key)?.takeUnless { it.isRecycled }?.let { return it }
-        if (key in failedKeys) return null
+        if (isTemporarilyFailed(key)) return null
 
         return withContext(Dispatchers.IO) {
             if (!legacyPurged) {
@@ -55,7 +69,8 @@ object OsmTileCache {
                 runCatching { File(context.cacheDir, "osm_tiles").deleteRecursively() }
             }
 
-            val cacheFile = File(context.cacheDir, "osm_tiles_v2/$z/$wrappedX/$y.png")
+            val cacheDir = File(context.cacheDir, "osm_tiles_v2")
+            val cacheFile = File(cacheDir, "$z/$wrappedX/$y.png")
             if (cacheFile.exists() && cacheFile.length() > 0L) {
                 val decoded = runCatching { BitmapFactory.decodeFile(cacheFile.absolutePath) }.getOrNull()
                 if (decoded != null) {
@@ -65,8 +80,8 @@ object OsmTileCache {
             }
 
             inFlightMutex.withLock {
-                memoryCache.get(key)?.let { return@withContext it }
-                if (key in failedKeys) return@withContext null
+                memoryCache.get(key)?.takeUnless { it.isRecycled }?.let { return@withContext it }
+                if (isTemporarilyFailed(key)) return@withContext null
 
                 val url = "https://tile.openstreetmap.org/$z/$wrappedX/$y.png"
                 val request = Request.Builder()
@@ -83,7 +98,7 @@ object OsmTileCache {
                 }.getOrNull()
 
                 if (bytes == null || bytes.isEmpty()) {
-                    failedKeys.add(key)
+                    failedKeys[key] = System.currentTimeMillis()
                     return@withContext null
                 }
 
@@ -91,12 +106,33 @@ object OsmTileCache {
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }.getOrNull() ?: return@withContext null
 
+                failedKeys.remove(key)
                 runCatching {
                     cacheFile.parentFile?.mkdirs()
                     cacheFile.writeBytes(bytes)
+                    diskTileCount += 1
+                    if (diskTileCount % 50 == 0) {
+                        trimDiskCacheIfNeeded(cacheDir)
+                    }
                 }
                 memoryCache.put(key, bmp)
                 bmp
+            }
+        }
+    }
+
+    private fun trimDiskCacheIfNeeded(cacheDir: File) {
+        runCatching {
+            val files = cacheDir.walkTopDown().filter { it.isFile }.toList()
+            var totalBytes = files.sumOf { it.length() }
+            if (totalBytes <= MAX_DISK_CACHE_BYTES) return
+            val targetBytes = (MAX_DISK_CACHE_BYTES * 0.75).toLong()
+            files.sortedBy { it.lastModified() }.forEach { file ->
+                if (totalBytes <= targetBytes) return
+                val len = file.length()
+                if (file.delete()) {
+                    totalBytes -= len
+                }
             }
         }
     }

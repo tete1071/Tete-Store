@@ -984,12 +984,20 @@ private fun TelemetryMetricsSection(telemetry: TelemetryState) {
                 accentColor = accents.cyan,
                 modifier = Modifier.weight(1f)
             )
+            val acc = telemetry.accuracyMeters
+            val gpsQuality = when {
+                acc == null -> "Sinyal Yok" to MaterialTheme.colorScheme.onSurfaceVariant
+                acc <= 10f -> "Güçlü • m" to accents.emerald
+                acc <= 25f -> "İyi • m" to accents.cyan
+                acc <= 45f -> "Orta • m" to accents.amber
+                else -> "Zayıf • m" to accents.coral
+            }
             TelemetryMetricTile(
                 icon = Icons.Rounded.GpsFixed,
-                label = "GPS Hassasiyet",
-                value = telemetry.accuracyMeters?.roundToInt()?.let { "±$it" } ?: "--",
-                unit = "metre",
-                accentColor = accents.emerald,
+                label = "GPS Sinyal",
+                value = acc?.roundToInt()?.let { "±$it" } ?: "--",
+                unit = gpsQuality.first,
+                accentColor = gpsQuality.second,
                 modifier = Modifier.weight(1f)
             )
         }
