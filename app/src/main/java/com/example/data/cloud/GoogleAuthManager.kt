@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -112,6 +113,8 @@ object GoogleAuthManager {
                 } else {
                     onUnauthenticated()
                 }
+            } catch (_: NoCredentialException) {
+                onUnauthenticated()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -160,6 +163,9 @@ object GoogleAuthManager {
                 } else {
                     onAuthError("Beklenmeyen kimlik bilgisi türü alındı.")
                 }
+            } catch (e: NoCredentialException) {
+                Log.w(TAG, "No Google credential available on device: ${e.message}")
+                onAuthError("Cihazda kayıtlı bir Google hesabı bulunamadı. Önce telefonunuza Google hesabı ekleyin.")
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
                 onAuthCancelled()

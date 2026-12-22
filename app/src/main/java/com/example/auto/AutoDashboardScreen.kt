@@ -209,8 +209,17 @@ class AutoDashboardScreen(
                         telemetry.lastLatitude,
                         telemetry.lastLongitude
                     )
-                } else if (hasLocationPermission()) {
-                    runCatching {
+                } else if (
+                    ContextCompat.checkSelfPermission(
+                        carContext,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        carContext,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    try {
                         LocationServices.getFusedLocationProviderClient(carContext).lastLocation
                             .addOnSuccessListener { loc ->
                                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addOnSuccessListener
@@ -226,6 +235,10 @@ class AutoDashboardScreen(
                                     }
                                 }
                             }
+                    } catch (_: SecurityException) {
+                        // Location permission revoked at runtime
+                    } catch (_: Exception) {
+                        // Ignore fused location failure during auto startup
                     }
                 } else if (app.weatherRepository.hasSavedRealLocation()) {
                     app.weatherRepository.refreshForLocation()

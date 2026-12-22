@@ -31,7 +31,6 @@ import com.example.data.local.CarBrandBadge
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import com.example.data.local.SettingsBackupManager
 import com.example.data.local.CockpitThemePreset

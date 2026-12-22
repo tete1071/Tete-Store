@@ -343,7 +343,7 @@ class AutoDriveSession(
                     app.telemetryHolder.updateCarHardwareSpeed(speedValue)
                 }
                 speedListener = listener
-                carInfo.addSpeedListener(carContext.mainExecutor, listener)
+                carInfo.addSpeedListener(ContextCompat.getMainExecutor(carContext), listener)
             }
         }
     }
