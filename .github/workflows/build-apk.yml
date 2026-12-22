@@ -27,19 +27,31 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Accept Android SDK licenses
+      - name: Accept Android SDK licenses and install required platforms
         run: |
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" || true
+            "$SDKMANAGER" "platforms;android-36.1" || true
+          else
+            echo "Warning: sdkmanager not found at $SDKMANAGER"
           fi
 
       - name: Prepare debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+            echo "Decoded debug.keystore ($(wc -c < debug.keystore) bytes)"
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          test -s debug.keystore
+          if [ -f app/google-services.json ]; then
+            echo "Firebase config found: app/google-services.json"
+          else
+            echo "Warning: app/google-services.json is missing (Google Sign-In will be disabled in this build)"
           fi
 
       - name: Read app version
@@ -47,6 +59,10 @@ jobs:
         run: |
           VER_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           VER_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          if [ -z "$VER_NAME" ] || [ -z "$VER_CODE" ]; then
+            echo "Failed to parse versionName/versionCode from app/build.gradle.kts"
+            exit 1
+          fi
           echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$VER_CODE" >> "$GITHUB_OUTPUT"
           echo "tag=v$VER_NAME" >> "$GITHUB_OUTPUT"
@@ -55,7 +71,7 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Copy versioned APK
         run: |
