@@ -88,8 +88,11 @@ import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.FuelLogEntity
 import com.example.data.local.MaintenanceReminderEntity
+import com.example.data.cloud.CloudSyncUiState
+import com.example.data.cloud.GoogleUserProfile
 import com.example.data.local.UserPreferences
 import com.example.location.TelemetryState
+import com.example.ui.components.GoogleAccountSyncCard
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
@@ -133,6 +136,17 @@ fun GarageAndFuelScreen(
     onTestWelcomeVoice: (String) -> Unit = {},
     onToggleSpeedLimitAlert: (Boolean) -> Unit = {},
     onSelectSpeedLimit: (Int) -> Unit = {},
+    onToggleWittyVoice: (Boolean) -> Unit = {},
+    onTestWittyVoice: () -> Unit = {},
+    lastWittyRemark: String? = null,
+    googleUser: GoogleUserProfile? = null,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState.Idle,
+    authError: String? = null,
+    onAuthError: (String) -> Unit = {},
+    onClearAuthError: () -> Unit = {},
+    onCloudSyncNow: () -> Unit = {},
+    onCloudRestoreNow: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -473,6 +487,18 @@ fun GarageAndFuelScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
+                            item {
+                                GoogleAccountSyncCard(
+                                    googleUser = googleUser,
+                                    cloudSyncState = cloudSyncState,
+                                    authError = authError,
+                                    onAuthError = onAuthError,
+                                    onClearAuthError = onClearAuthError,
+                                    onSyncNow = onCloudSyncNow,
+                                    onRestoreNow = onCloudRestoreNow,
+                                    onSignOut = onGoogleSignOut
+                                )
+                            }
                             item {
                                 SavedPlaceCard(
                                     title = "Ev Adresi",
@@ -823,6 +849,67 @@ fun GarageAndFuelScreen(
                                                     selected = userPreferences.speedLimitKmh == kmh,
                                                     onClick = { onSelectSpeedLimit(kmh) },
                                                     label = { Text(label) }
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = accents.amber
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = "Esprili Yol Asistanı",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "Trafik, yokuş, hava ve hız durumuna göre esprili yorumlar yapar.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Switch(
+                                                checked = userPreferences.wittyVoiceEnabled,
+                                                onCheckedChange = onToggleWittyVoice,
+                                                modifier = Modifier.testTag("witty_voice_switch")
+                                            )
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = onTestWittyVoice,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("test_witty_voice_button")
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                                            Text("Esprili Yorum Dene")
+                                        }
+
+                                        if (!lastWittyRemark.isNullOrBlank()) {
+                                            Surface(
+                                                color = accents.amber.copy(alpha = 0.12f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = "“$lastWittyRemark”",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(10.dp)
                                                 )
                                             }
                                         }

@@ -63,8 +63,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.cloud.GoogleAuthManager
 import com.example.data.poi.PoiUiState
 import com.example.ui.MainViewModel
+import com.google.firebase.FirebaseApp
 import com.example.ui.screens.DriveDashboardScreen
 import com.example.ui.screens.EmergencyCardScreen
 import com.example.ui.screens.FullscreenMapScreen
@@ -190,6 +192,21 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
     val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
     val backupUiState by viewModel.backupUiState.collectAsStateWithLifecycle()
+    val googleUser by viewModel.googleUser.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+    val authError by viewModel.authError.collectAsStateWithLifecycle()
+    val lastWittyRemark by viewModel.lastWittyRemark.collectAsStateWithLifecycle()
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        if (runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)) {
+            GoogleAuthManager.attemptAutoSignIn(
+                context = context,
+                scope = coroutineScope,
+                onAuthSuccess = {}
+            )
+        }
+    }
 
     val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val overdueCount = remember(reminders, userPreferences.odometerKm) {
@@ -367,7 +384,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onOpenRadio = { navigateTab(ROUTE_RADIO) },
                             updateUiState = updateUiState,
                             updateBannerDismissed = updateBannerDismissed,
-                            onDismissUpdateBanner = { viewModel.dismissUpdateBanner() }
+                            onDismissUpdateBanner = { viewModel.dismissUpdateBanner() },
+                            googleUser = googleUser,
+                            onAuthError = { viewModel.onGoogleSignInError(it) }
                         )
                     }
 
@@ -443,6 +462,17 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onTestWelcomeVoice = { viewModel.testWelcomeGreeting(it) },
                             onToggleSpeedLimitAlert = { viewModel.setSpeedLimitAlertEnabled(it) },
                             onSelectSpeedLimit = { viewModel.setSpeedLimit(it) },
+                            onToggleWittyVoice = { viewModel.setWittyVoiceEnabled(it) },
+                            onTestWittyVoice = { viewModel.testWittyRoadRemark() },
+                            lastWittyRemark = lastWittyRemark,
+                            googleUser = googleUser,
+                            cloudSyncState = cloudSyncState,
+                            authError = authError,
+                            onAuthError = { viewModel.onGoogleSignInError(it) },
+                            onClearAuthError = { viewModel.clearAuthError() },
+                            onCloudSyncNow = { viewModel.syncAllToCloudNow() },
+                            onCloudRestoreNow = { viewModel.restoreAllFromCloudNow() },
+                            onGoogleSignOut = { viewModel.signOutGoogle(context) },
                             onBack = { navController.popBackStack() }
                         )
                     }

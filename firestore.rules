@@ -1,0 +1,245 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidOptionalInt(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidBoundedStringList(data, key, maxSize) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxSize &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function isValidSavedPlace(place) {
+      return place is map &&
+        place.keys().hasAll(['lat', 'lon']) &&
+        place.keys().hasOnly(['lat', 'lon', 'address']) &&
+        place.lat is number && place.lat >= -90 && place.lat <= 90 &&
+        place.lon is number && place.lon >= -180 && place.lon <= 180 &&
+        isValidOptionalString(place, 'address', 240);
+    }
+
+    function isValidParkedCar(pc) {
+      return pc is map &&
+        pc.keys().hasAll(['lat', 'lon', 'savedAtMillis']) &&
+        pc.keys().hasOnly(['lat', 'lon', 'address', 'savedAtMillis']) &&
+        pc.lat is number && pc.lat >= -90 && pc.lat <= 90 &&
+        pc.lon is number && pc.lon >= -180 && pc.lon <= 180 &&
+        pc.savedAtMillis is int && pc.savedAtMillis >= 0 &&
+        isValidOptionalString(pc, 'address', 240);
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.userId == userId &&
+        isValidOptionalString(data, 'displayName', 100) &&
+        isValidOptionalString(data, 'email', 200) &&
+        isValidOptionalString(data, 'photoUrl', 500) &&
+        (!('fuelType' in data) || data.fuelType in ['GASOLINE', 'DIESEL', 'LPG', 'ELECTRIC']) &&
+        isValidOptionalNumber(data, 'consumptionPer100Km', 0.5, 60.0) &&
+        isValidOptionalNumber(data, 'pricePerUnit', 0.1, 500.0) &&
+        isValidOptionalBool(data, 'voiceAlertsEnabled') &&
+        isValidOptionalBool(data, 'wittyVoiceEnabled') &&
+        (!('mapTileStyle' in data) || data.mapTileStyle in ['DARK', 'STANDARD', 'RADAR']) &&
+        isValidOptionalBool(data, 'mapFollowHeading') &&
+        isValidOptionalNumber(data, 'odometerKm', 0.0, 10000000.0) &&
+        (!('themePreset' in data) || data.themePreset in ['NEON_CYBER', 'SPORT_RED', 'ECO_GREEN', 'CLASSIC_WHITE']) &&
+        (!('equalizerPreset' in data) || data.equalizerPreset in ['NORMAL', 'VOICE', 'BASS_BOOST', 'NIGHT']) &&
+        isValidOptionalString(data, 'lastRadioStationId', 128) &&
+        isValidOptionalBool(data, 'autoResumeRadio') &&
+        isValidOptionalInt(data, 'breakReminderMinutes', 15, 240) &&
+        (!('autoWallpaperStyle' in data) || data.autoWallpaperStyle in ['NONE', 'CARBON_CYAN', 'SPORT_CRIMSON', 'NIGHT_AURORA']) &&
+        isValidOptionalString(data, 'carBrandBadge', 32) &&
+        isValidOptionalString(data, 'carModelLabel', 60) &&
+        isValidOptionalString(data, 'licensePlate', 24) &&
+        isValidOptionalBool(data, 'cinemaNightMode') &&
+        isValidOptionalNumber(data, 'bestZeroToHundredSec', 0.1, 120.0) &&
+        isValidOptionalBool(data, 'ambientEdgeGlowEnabled') &&
+        isValidOptionalString(data, 'githubUpdateRepo', 100) &&
+        isValidOptionalString(data, 'driverName', 40) &&
+        isValidOptionalBool(data, 'speedLimitAlertEnabled') &&
+        isValidOptionalInt(data, 'speedLimitKmh', 0, 200) &&
+        (!('homePlace' in data) || isValidSavedPlace(data.homePlace)) &&
+        (!('workPlace' in data) || isValidSavedPlace(data.workPlace)) &&
+        (!('parkedCar' in data) || isValidParkedCar(data.parkedCar)) &&
+        isValidBoundedStringList(data, 'favoriteTvIds', 200) &&
+        isValidBoundedStringList(data, 'favoriteRadioIds', 200);
+    }
+
+    function userSettingsAllowedKeys() {
+      return [
+        'userId', 'displayName', 'email', 'photoUrl',
+        'fuelType', 'consumptionPer100Km', 'pricePerUnit',
+        'voiceAlertsEnabled', 'wittyVoiceEnabled',
+        'mapTileStyle', 'mapFollowHeading', 'odometerKm',
+        'themePreset', 'equalizerPreset', 'lastRadioStationId',
+        'autoResumeRadio', 'breakReminderMinutes', 'autoWallpaperStyle',
+        'carBrandBadge', 'carModelLabel', 'licensePlate',
+        'cinemaNightMode', 'bestZeroToHundredSec', 'ambientEdgeGlowEnabled',
+        'githubUpdateRepo', 'driverName', 'speedLimitAlertEnabled', 'speedLimitKmh',
+        'homePlace', 'workPlace', 'parkedCar',
+        'favoriteTvIds', 'favoriteRadioIds',
+        'createdAt', 'updatedAt'
+      ];
+    }
+
+    function userSettingsMutableKeys() {
+      return [
+        'displayName', 'email', 'photoUrl',
+        'fuelType', 'consumptionPer100Km', 'pricePerUnit',
+        'voiceAlertsEnabled', 'wittyVoiceEnabled',
+        'mapTileStyle', 'mapFollowHeading', 'odometerKm',
+        'themePreset', 'equalizerPreset', 'lastRadioStationId',
+        'autoResumeRadio', 'breakReminderMinutes', 'autoWallpaperStyle',
+        'carBrandBadge', 'carModelLabel', 'licensePlate',
+        'cinemaNightMode', 'bestZeroToHundredSec', 'ambientEdgeGlowEnabled',
+        'githubUpdateRepo', 'driverName', 'speedLimitAlertEnabled', 'speedLimitKmh',
+        'homePlace', 'workPlace', 'parkedCar',
+        'favoriteTvIds', 'favoriteRadioIds',
+        'updatedAt'
+      ];
+    }
+
+    function isValidFuelLog(data) {
+      return data.timestampMillis is int && data.timestampMillis >= 0 &&
+        isValidString(data.fuelType, 32) && data.fuelType.size() >= 1 &&
+        data.litersOrKwh is number && data.litersOrKwh > 0 && data.litersOrKwh <= 1000 &&
+        data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 500000 &&
+        isValidOptionalInt(data, 'odometerKm', 0, 10000000) &&
+        isValidString(data.stationName, 120);
+    }
+
+    function isValidReminder(data) {
+      return isValidString(data.title, 120) && data.title.size() >= 1 &&
+        isValidString(data.category, 40) && data.category.size() >= 1 &&
+        isValidOptionalInt(data, 'dueDateMillis', 0, 9999999999999) &&
+        isValidOptionalInt(data, 'dueOdometerKm', 0, 10000000) &&
+        isValidString(data.notes, 300) &&
+        data.completed is bool &&
+        data.createdAtMillis is int && data.createdAtMillis >= 0;
+    }
+
+    function isValidCustomChannel(data) {
+      return data.kind in ['TV', 'RADIO'] &&
+        isValidString(data.name, 120) && data.name.size() >= 1 &&
+        isValidString(data.category, 60) &&
+        isValidOptionalString(data, 'country', 60) &&
+        isValidOptionalString(data, 'genre', 60) &&
+        isValidString(data.streamUrl, 1000) && data.streamUrl.size() >= 4;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(userSettingsAllowedKeys()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidUserSettings(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().keys().hasOnly(userSettingsAllowedKeys()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(userSettingsMutableKeys());
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /fuel_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) &&
+          incoming().keys().hasAll(['timestampMillis', 'fuelType', 'litersOrKwh', 'totalCost', 'stationName', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['timestampMillis', 'fuelType', 'litersOrKwh', 'totalCost', 'odometerKm', 'stationName', 'createdAt', 'updatedAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidFuelLog(incoming());
+        allow update: if isOwner(userId) && isValidId(logId) &&
+          isValidFuelLog(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['timestampMillis', 'fuelType', 'litersOrKwh', 'totalCost', 'odometerKm', 'stationName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      match /reminders/{reminderId} {
+        allow get: if isOwner(userId) && isValidId(reminderId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(reminderId) &&
+          incoming().keys().hasAll(['title', 'category', 'notes', 'completed', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['title', 'category', 'dueDateMillis', 'dueOdometerKm', 'notes', 'completed', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidReminder(incoming());
+        allow update: if isOwner(userId) && isValidId(reminderId) &&
+          isValidReminder(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdAtMillis == existing().createdAtMillis &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'dueDateMillis', 'dueOdometerKm', 'notes', 'completed', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(reminderId);
+      }
+
+      match /custom_channels/{channelId} {
+        allow get: if isOwner(userId) && isValidId(channelId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(channelId) &&
+          incoming().keys().hasAll(['kind', 'name', 'category', 'streamUrl', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['kind', 'name', 'category', 'country', 'genre', 'streamUrl', 'createdAt', 'updatedAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidCustomChannel(incoming());
+        allow update: if isOwner(userId) && isValidId(channelId) &&
+          isValidCustomChannel(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'name', 'category', 'country', 'genre', 'streamUrl', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(channelId);
+      }
+    }
+  }
+}

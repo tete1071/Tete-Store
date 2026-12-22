@@ -12,6 +12,9 @@ interface GarageDao {
     @Query("SELECT * FROM maintenance_reminders ORDER BY isCompleted ASC, COALESCE(dueDateMillis, 9999999999999) ASC")
     fun observeReminders(): Flow<List<MaintenanceReminderEntity>>
 
+    @Query("SELECT * FROM maintenance_reminders ORDER BY createdAtMillis DESC")
+    suspend fun getRemindersOnce(): List<MaintenanceReminderEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReminder(reminder: MaintenanceReminderEntity): Long
 
@@ -23,6 +26,9 @@ interface GarageDao {
 
     @Query("SELECT * FROM fuel_logs ORDER BY timestampMillis DESC")
     fun observeFuelLogs(): Flow<List<FuelLogEntity>>
+
+    @Query("SELECT * FROM fuel_logs ORDER BY timestampMillis DESC")
+    suspend fun getFuelLogsOnce(): List<FuelLogEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFuelLog(log: FuelLogEntity): Long

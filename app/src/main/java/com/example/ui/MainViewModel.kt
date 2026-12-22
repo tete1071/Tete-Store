@@ -19,9 +19,20 @@ import com.example.BuildConfig
 import com.example.YolDostuApplication
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
+import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.CloudSyncUiState
+import com.example.data.cloud.GoogleAuthManager
+import com.example.data.cloud.GoogleUserProfile
+import com.example.data.cloud.authStateFlow
+import com.example.data.cloud.toGoogleUserProfile
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import com.example.data.local.SettingsBackupManager
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
@@ -147,6 +158,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _backupUiState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
     val backupUiState: StateFlow<BackupUiState> = _backupUiState.asStateFlow()
 
+    private val _googleUser = MutableStateFlow<GoogleUserProfile?>(null)
+    val googleUser: StateFlow<GoogleUserProfile?> = _googleUser.asStateFlow()
+
+    private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Idle)
+    val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    val lastWittyRemark: StateFlow<String?> = app.voiceAlertManager.lastRemark
+
+    private var cloudSyncRepo: CloudSyncRepository? = null
+    private var autoSyncJob: Job? = null
+    private var authObserveJob: Job? = null
+    @Volatile
+    private var suppressAutoPushUntilMillis: Long = 0L
+    private var lastSyncedUid: String? = null
+
     private var sleepTimerJob: Job? = null
     private var passiveCallback: LocationCallback? = null
     private var initialWeatherFetchedForGps = false
@@ -178,6 +207,135 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshWeatherOnStartupAndGreet()
         checkForAppUpdateSilentlyOnStartup()
+        observeAuthAndCloudSync()
+    }
+
+    private fun ensureCloudRepo(): CloudSyncRepository? {
+        if (cloudSyncRepo != null) return cloudSyncRepo
+        return runCatching {
+            if (FirebaseApp.getApps(app).isEmpty()) return null
+            CloudSyncRepository(app).also { cloudSyncRepo = it }
+        }.getOrNull()
+    }
+
+    private fun observeAuthAndCloudSync() {
+        authObserveJob?.cancel()
+        if (runCatching { FirebaseApp.getApps(app).isEmpty() }.getOrDefault(true)) return
+        authObserveJob = viewModelScope.launch {
+            runCatching { Firebase.auth }.getOrNull()?.authStateFlow()?.collect { user ->
+                _googleUser.value = user?.toGoogleUserProfile()
+                if (user != null) {
+                    if (lastSyncedUid != user.uid) {
+                        lastSyncedUid = user.uid
+                        syncWithCloudAfterSignIn()
+                    }
+                    startAutoSettingsSync(user.uid)
+                } else {
+                    lastSyncedUid = null
+                    autoSyncJob?.cancel()
+                    autoSyncJob = null
+                    _cloudSyncState.value = CloudSyncUiState.Idle
+                }
+            }
+        }
+    }
+
+    private fun startAutoSettingsSync(uid: String) {
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            userPreferences.drop(1).collect { prefs ->
+                if (_googleUser.value?.uid != uid) return@collect
+                if (System.currentTimeMillis() < suppressAutoPushUntilMillis) return@collect
+                delay(2_500L)
+                val repo = ensureCloudRepo() ?: return@collect
+                val favTv = app.tvChannelRepository.getFavoriteIdsOnce()
+                val favRadio = app.radioRepository.getFavoriteIdsOnce()
+                repo.uploadSettingsOnly(prefs, favTv, favRadio)
+            }
+        }
+    }
+
+    private fun syncWithCloudAfterSignIn() {
+        val repo = ensureCloudRepo() ?: return
+        viewModelScope.launch {
+            _cloudSyncState.value = CloudSyncUiState.Syncing("Bulut verileri eşleniyor...")
+            suppressAutoPushUntilMillis = System.currentTimeMillis() + 6_000L
+            val result = repo.syncOnSignIn(
+                prefsRepo = app.userPreferencesRepository,
+                tvRepo = app.tvChannelRepository,
+                radioRepo = app.radioRepository,
+                garageRepo = app.garageRepository
+            )
+            _cloudSyncState.value = result.fold(
+                onSuccess = { msg -> CloudSyncUiState.Success(msg) },
+                onFailure = { err -> CloudSyncUiState.Error(err.localizedMessage ?: "Bulut eşitleme başarısız oldu.") }
+            )
+        }
+    }
+
+    fun onGoogleSignInError(message: String) {
+        _authError.value = message
+    }
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun syncAllToCloudNow() {
+        val repo = ensureCloudRepo() ?: run {
+            _cloudSyncState.value = CloudSyncUiState.Error("Firebase yapılandırması hazır değil.")
+            return
+        }
+        viewModelScope.launch {
+            _cloudSyncState.value = CloudSyncUiState.Syncing("Ayarlar ve kayıtlar buluta yedekleniyor...")
+            val result = repo.uploadAllToCloud(
+                prefsRepo = app.userPreferencesRepository,
+                tvRepo = app.tvChannelRepository,
+                radioRepo = app.radioRepository,
+                garageRepo = app.garageRepository
+            )
+            _cloudSyncState.value = result.fold(
+                onSuccess = { count -> CloudSyncUiState.Success("Buluta yedeklendi! ($count kayıt güncellendi)") },
+                onFailure = { err -> CloudSyncUiState.Error(err.localizedMessage ?: "Bulut yedeği başarısız.") }
+            )
+        }
+    }
+
+    fun restoreAllFromCloudNow() {
+        val repo = ensureCloudRepo() ?: run {
+            _cloudSyncState.value = CloudSyncUiState.Error("Firebase yapılandırması hazır değil.")
+            return
+        }
+        viewModelScope.launch {
+            _cloudSyncState.value = CloudSyncUiState.Syncing("Bulut yedeği geri yükleniyor...")
+            suppressAutoPushUntilMillis = System.currentTimeMillis() + 6_000L
+            val result = repo.restoreAllFromCloud(
+                prefsRepo = app.userPreferencesRepository,
+                tvRepo = app.tvChannelRepository,
+                radioRepo = app.radioRepository,
+                garageRepo = app.garageRepository
+            )
+            _cloudSyncState.value = result.fold(
+                onSuccess = { count -> CloudSyncUiState.Success("Geri yüklendi! ($count kayıt eşlendi)") },
+                onFailure = { err -> CloudSyncUiState.Error(err.localizedMessage ?: "Geri yükleme başarısız.") }
+            )
+        }
+    }
+
+    fun signOutGoogle(context: android.content.Context) {
+        GoogleAuthManager.signOut(
+            context = context,
+            scope = viewModelScope,
+            beforeSignOut = {
+                autoSyncJob?.cancel()
+                autoSyncJob = null
+                lastSyncedUid = null
+            },
+            onSignOutComplete = {
+                _googleUser.value = null
+                _cloudSyncState.value = CloudSyncUiState.Idle
+            }
+        )
     }
 
     private fun refreshWeatherOnStartupAndGreet() {
@@ -185,6 +343,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val prefs = app.userPreferencesRepository.preferences.first()
             app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
             app.voiceAlertManager.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
+            app.voiceAlertManager.isWittyModeEnabled = prefs.wittyVoiceEnabled
             app.voiceAlertManager.driverName = prefs.driverName
 
             // 1. Try telemetry coords first, then device last/current GPS fix.
@@ -215,10 +374,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawName = prefs.driverName,
                     locationName = info.locationName,
                     temperatureC = info.temperatureC,
-                    conditionText = info.conditionText
+                    conditionText = info.conditionText,
+                    witty = prefs.wittyVoiceEnabled
                 )
             } else {
-                com.example.location.VoiceAlertManager.formatWelcomeGreeting(rawName = prefs.driverName)
+                com.example.location.VoiceAlertManager.formatWelcomeGreeting(
+                    rawName = prefs.driverName,
+                    witty = prefs.wittyVoiceEnabled
+                )
             }
             app.voiceAlertManager.announceWelcomeBack(greeting)
         }
@@ -381,6 +544,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setWittyVoiceEnabled(enabled: Boolean) {
+        app.voiceAlertManager.isWittyModeEnabled = enabled
+        viewModelScope.launch {
+            app.userPreferencesRepository.setWittyVoiceEnabled(enabled)
+        }
+    }
+
+    fun testWittyRoadRemark() {
+        app.voiceAlertManager.speakRandomWittyDemo()
+    }
+
     fun testWelcomeGreeting(nameInput: String) {
         val cleaned = nameInput.trim().take(30)
         app.voiceAlertManager.driverName = cleaned
@@ -392,7 +566,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             rawName = cleaned,
             locationName = weatherInfo?.locationName,
             temperatureC = weatherInfo?.temperatureC,
-            conditionText = weatherInfo?.conditionText
+            conditionText = weatherInfo?.conditionText,
+            witty = userPreferences.value.wittyVoiceEnabled
         )
         app.voiceAlertManager.speakTestGreeting(greeting)
     }

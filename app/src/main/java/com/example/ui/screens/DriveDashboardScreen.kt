@@ -111,6 +111,8 @@ import com.example.data.radio.RadioStation
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.location.TripAnalyticsCalculator
+import com.example.data.cloud.GoogleUserProfile
+import com.example.ui.components.CompactGoogleSignInBanner
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.theme.LocalCockpitAccents
@@ -163,6 +165,8 @@ fun DriveDashboardScreen(
     updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
     updateBannerDismissed: Boolean = false,
     onDismissUpdateBanner: () -> Unit = {},
+    googleUser: GoogleUserProfile? = null,
+    onAuthError: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
@@ -304,6 +308,14 @@ fun DriveDashboardScreen(
                         )
                     }
                 }
+            }
+
+            if (!isFullscreen) {
+                CompactGoogleSignInBanner(
+                    googleUser = googleUser,
+                    onOpenAccountSettings = onOpenGarage,
+                    onAuthError = onAuthError
+                )
             }
 
             val availableUpdate = (updateUiState as? AppUpdateUiState.UpdateAvailable)?.info

@@ -286,6 +286,22 @@ class TvChannelRepository(private val context: Context) {
         return parsed.size
     }
 
+    suspend fun getCustomChannelsOnce(): List<TvChannel> {
+        val prefs = context.tvDataStore.data.first()
+        return parseCustomChannels(prefs[customChannelsKey].orEmpty())
+    }
+
+    suspend fun getFavoriteIdsOnce(): List<String> {
+        return context.tvDataStore.data.first()[favoriteChannelsKey].orEmpty().toList().take(200)
+    }
+
+    suspend fun replaceCustomAndFavorites(customChannels: List<TvChannel>, favoriteIds: Set<String>) {
+        context.tvDataStore.edit { prefs ->
+            prefs[customChannelsKey] = encodeCustomChannels(customChannels.distinctBy { it.id })
+            prefs[favoriteChannelsKey] = favoriteIds
+        }
+    }
+
     private fun parseCustomChannels(json: String): List<TvChannel> {
         if (json.isBlank()) return emptyList()
         return runCatching {

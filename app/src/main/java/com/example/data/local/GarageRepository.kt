@@ -26,4 +26,32 @@ class GarageRepository(private val garageDao: GarageDao) {
     suspend fun addRoutePin(pin: RoutePinEntity): Long = garageDao.insertPin(pin)
 
     suspend fun deleteRoutePin(id: Long) = garageDao.deletePin(id)
+
+    suspend fun getRemindersOnce(): List<MaintenanceReminderEntity> = garageDao.getRemindersOnce()
+
+    suspend fun getFuelLogsOnce(): List<FuelLogEntity> = garageDao.getFuelLogsOnce()
+
+    suspend fun mergeRemindersFromCloud(incoming: List<MaintenanceReminderEntity>) {
+        val existingKeys = garageDao.getRemindersOnce()
+            .map { "${it.createdAtMillis}|${it.title}" }
+            .toMutableSet()
+        incoming.forEach { reminder ->
+            val key = "${reminder.createdAtMillis}|${reminder.title}"
+            if (existingKeys.add(key)) {
+                garageDao.insertReminder(reminder.copy(id = 0))
+            }
+        }
+    }
+
+    suspend fun mergeFuelLogsFromCloud(incoming: List<FuelLogEntity>) {
+        val existingKeys = garageDao.getFuelLogsOnce()
+            .map { "${it.timestampMillis}|${it.totalCost}" }
+            .toMutableSet()
+        incoming.forEach { log ->
+            val key = "${log.timestampMillis}|${log.totalCost}"
+            if (existingKeys.add(key)) {
+                garageDao.insertFuelLog(log.copy(id = 0))
+            }
+        }
+    }
 }

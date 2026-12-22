@@ -519,6 +519,22 @@ class RadioRepository(private val context: Context) {
         return parsed.size
     }
 
+    suspend fun getCustomStationsOnce(): List<RadioStation> {
+        val prefs = context.radioDataStore.data.first()
+        return parseCustomStations(prefs[customRadiosKey].orEmpty())
+    }
+
+    suspend fun getFavoriteIdsOnce(): List<String> {
+        return context.radioDataStore.data.first()[favoriteRadiosKey].orEmpty().toList().take(200)
+    }
+
+    suspend fun replaceCustomAndFavorites(customStations: List<RadioStation>, favoriteIds: Set<String>) {
+        context.radioDataStore.edit { prefs ->
+            prefs[customRadiosKey] = encodeCustomStations(customStations.distinctBy { it.id })
+            prefs[favoriteRadiosKey] = favoriteIds
+        }
+    }
+
     private fun parseCustomStations(json: String): List<RadioStation> {
         if (json.isBlank()) return emptyList()
         return runCatching {

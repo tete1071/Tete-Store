@@ -89,6 +89,7 @@ class TelemetryStateHolder(
                     latestPrefs = prefs
                     voiceAlertManager?.isEnabled = prefs.voiceAlertsEnabled
                     voiceAlertManager?.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
+                    voiceAlertManager?.isWittyModeEnabled = prefs.wittyVoiceEnabled
                     voiceAlertManager?.driverName = prefs.driverName
                     _state.update { it.copy(speedLimitKmh = prefs.speedLimitKmh) }
                     launchTimer.syncBest(prefs.bestZeroToHundredSec)
@@ -522,6 +523,30 @@ class TelemetryStateHolder(
         }
         launchTimer.onSpeedSample(effectiveSpeed)
         recordSpeedSample(effectiveSpeed)
+        evaluateWittyRoadCondition(effectiveSpeed, smoothedSlope)
+    }
+
+    private fun evaluateWittyRoadCondition(speedKmh: Float, slopePercent: Float?) {
+        val current = _state.value
+        if (!current.isTracking || voiceAlertManager == null) return
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        when {
+            slopePercent != null && slopePercent >= 6.5f && speedKmh >= 20f -> {
+                voiceAlertManager.maybeAnnounceRoadCondition(RoadCondition.STEEP_CLIMB)
+            }
+            slopePercent != null && slopePercent <= -6.5f && speedKmh >= 25f -> {
+                voiceAlertManager.maybeAnnounceRoadCondition(RoadCondition.STEEP_DESCENT)
+            }
+            current.elapsedSeconds >= 180L && current.avgSpeedKmh in 4f..22f && current.liveIdleSeconds >= 45L -> {
+                voiceAlertManager.maybeAnnounceRoadCondition(RoadCondition.TRAFFIC_STOP_AND_GO)
+            }
+            current.elapsedSeconds >= 300L && speedKmh in 82f..115f && current.avgSpeedKmh >= 60f -> {
+                voiceAlertManager.maybeAnnounceRoadCondition(RoadCondition.SMOOTH_CRUISE)
+            }
+            hour in 23..4 && current.elapsedSeconds >= 60L && speedKmh >= 30f -> {
+                voiceAlertManager.maybeAnnounceRoadCondition(RoadCondition.NIGHT_DRIVE)
+            }
+        }
     }
 
     fun updateCarHardwareSpeed(speedKmh: Float?) {

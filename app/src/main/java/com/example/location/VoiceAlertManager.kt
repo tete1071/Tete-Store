@@ -6,7 +6,18 @@ import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
+
+enum class RoadCondition {
+    TRAFFIC_STOP_AND_GO,
+    STEEP_CLIMB,
+    STEEP_DESCENT,
+    SMOOTH_CRUISE,
+    NIGHT_DRIVE
+}
 
 class VoiceAlertManager(context: Context) {
 
@@ -18,6 +29,8 @@ class VoiceAlertManager(context: Context) {
     @Volatile
     var isSpeedLimitAlertEnabled: Boolean = true
     @Volatile
+    var isWittyModeEnabled: Boolean = true
+    @Volatile
     var driverName: String = ""
     @Volatile
     private var pendingWelcomeText: String? = null
@@ -27,9 +40,15 @@ class VoiceAlertManager(context: Context) {
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
+    private val _lastRemark = MutableStateFlow<String?>(null)
+    val lastRemark: StateFlow<String?> = _lastRemark.asStateFlow()
+
     private var lastSpeedAlertMillis: Long = 0L
     private var lastWeatherAlertMillis: Long = 0L
     private var lastTripAlertMillis: Long = 0L
+    private var lastAnyRoadMoodMillis: Long = 0L
+    private val lastConditionMillis = ConcurrentHashMap<RoadCondition, Long>()
+    private val lastPhraseIndex = ConcurrentHashMap<String, Int>()
 
     init {
         runCatching {
@@ -39,7 +58,7 @@ class VoiceAlertManager(context: Context) {
                     val res = tts?.setLanguage(trLocale)
                     isReady = res != TextToSpeech.LANG_MISSING_DATA &&
                         res != TextToSpeech.LANG_NOT_SUPPORTED
-                    tts?.setSpeechRate(1.05f)
+                    tts?.setSpeechRate(1.03f)
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             _isSpeaking.value = true
@@ -70,16 +89,44 @@ class VoiceAlertManager(context: Context) {
         }
     }
 
+    private fun pickUnique(bucket: String, phrases: List<String>): String {
+        if (phrases.isEmpty()) return ""
+        if (phrases.size == 1) return phrases[0]
+        val prev = lastPhraseIndex[bucket] ?: -1
+        var idx = Random.nextInt(phrases.size)
+        if (idx == prev) idx = (idx + 1) % phrases.size
+        lastPhraseIndex[bucket] = idx
+        return phrases[idx]
+    }
+
+    private fun callName(defaultText: String = ""): String {
+        val name = driverName.trim()
+        return if (name.isNotEmpty()) name else defaultText
+    }
+
     fun announceSpeedLimitExceeded(currentKmh: Int, limitKmh: Int) {
         if (!isEnabled || !isSpeedLimitAlertEnabled || !isReady || limitKmh <= 0) return
         val now = System.currentTimeMillis()
-        if (now - lastSpeedAlertMillis < 22_000L) return
+        if (now - lastSpeedAlertMillis < 24_000L) return
         lastSpeedAlertMillis = now
-        val name = driverName.trim()
-        val msg = if (name.isNotEmpty()) {
-            "$name, dikkat! Hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
+        val name = callName()
+        val prefix = if (name.isNotEmpty()) "$name, " else ""
+        val msg = if (isWittyModeEnabled) {
+            pickUnique(
+                "speed",
+                listOf(
+                    "${prefix}dikkat! Hız limiti $limitKmh ama biz $currentKmh ile uçuşa geçiyoruz sanki. Biraz gazı bırakalım.",
+                    "${prefix}radar görürse fotoğrafı pahalıya patlar! Limit $limitKmh, hızımız $currentKmh kilometre.",
+                    "${prefix}sabır kaptan, yol kaçmıyor. Limit $limitKmh, şu an $currentKmh ile gidiyoruz.",
+                    "${prefix}bütçeyi cezaya değil yakıta ayıralım. Limit $limitKmh, anlık hız $currentKmh kilometre."
+                )
+            )
         } else {
-            "Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
+            if (name.isNotEmpty()) {
+                "$name, dikkat! Hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
+            } else {
+                "Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
+            }
         }
         speak(msg, flush = false)
     }
@@ -89,7 +136,20 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastWeatherAlertMillis < 180_000L) return
         lastWeatherAlertMillis = now
-        speak("Hava uyarısı: $tip", flush = false)
+        val msg = if (isWittyModeEnabled) {
+            val lower = tip.lowercase(Locale.forLanguageTag("tr-TR"))
+            val quip = when {
+                "yağmur" in lower || "ıslak" in lower -> "Sileceklerle dans vakti! "
+                "kar" in lower || "buz" in lower -> "Penguenler bile kayıyor olabilir, dikkat! "
+                "sis" in lower -> "Gözler dört açık olsun, görüş kısıtlı. "
+                "rüzgar" in lower -> "Rüzgar direksiyonu yokluyor olabilir. "
+                else -> ""
+            }
+            "${quip}Hava notu: $tip"
+        } else {
+            "Hava uyarısı: $tip"
+        }
+        speak(msg, flush = false)
     }
 
     fun announceAutoTripStarted() {
@@ -97,7 +157,19 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastTripAlertMillis < 30_000L) return
         lastTripAlertMillis = now
-        speak("Android Auto bağlandı, yol kaydı başlatıldı. İyi sürüşler.", flush = false)
+        val msg = if (isWittyModeEnabled) {
+            pickUnique(
+                "trip_start",
+                listOf(
+                    "Android Auto bağlandı, yol kaydı başladı. Emniyet kemeri tamamsa sahne senin!",
+                    "Rota kaydı devrede. Direksiyon sende, keyif bizde. İyi sürüşler!",
+                    "Hazırız! Android Auto bağlandı, kilometreler yazılsın."
+                )
+            )
+        } else {
+            "Android Auto bağlandı, yol kaydı başlatıldı. İyi sürüşler."
+        }
+        speak(msg, flush = false)
     }
 
     fun announceParkedCarSaved() {
@@ -105,12 +177,102 @@ class VoiceAlertManager(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastTripAlertMillis < 10_000L) return
         lastTripAlertMillis = now
-        speak("Yolculuk tamamlandı, park yeriniz kaydedildi.", flush = false)
+        val msg = if (isWittyModeEnabled) {
+            pickUnique(
+                "parked",
+                listOf(
+                    "Yolculuk tamamlandı, park yerini aklıma yazdım. Anahtarı arabada unutma sakın!",
+                    "Güvenle vardık! Park konumu kaydedildi, farları kontrol etmeyi unutma.",
+                    "Görev tamam, arabanın yerini işaretledim. Görüşürüz!"
+                )
+            )
+        } else {
+            "Yolculuk tamamlandı, park yeriniz kaydedildi."
+        }
+        speak(msg, flush = false)
     }
 
     fun announceBreakReminder(minutesDriven: Int) {
         if (!isEnabled || !isReady) return
-        speak("Yaklaşık $minutesDriven dakikadır aralıksız araç kullanıyorsunuz. Kısa bir mola vermeniz önerilir.", flush = false)
+        val msg = if (isWittyModeEnabled) {
+            pickUnique(
+                "break",
+                listOf(
+                    "$minutesDriven dakikadır direksiyondasın, araba bile senden az yoruldu! Kısa bir çay molası ne dersin?",
+                    "Tam $minutesDriven dakika oldu. Bir kahve molası verip bacakları açma zamanı.",
+                    "$minutesDriven dakikadır aralıksız yoldasın kaptan. Küçük bir mola hem keyfi hem dikkati tazeler."
+                )
+            )
+        } else {
+            "Yaklaşık $minutesDriven dakikadır aralıksız araç kullanıyorsunuz. Kısa bir mola vermeniz önerilir."
+        }
+        speak(msg, flush = false)
+    }
+
+    fun maybeAnnounceRoadCondition(condition: RoadCondition) {
+        if (!isEnabled || !isWittyModeEnabled || !isReady) return
+        val now = System.currentTimeMillis()
+        // Keep road banter charming & rare: at least 4 min global, 12 min per condition.
+        if (now - lastAnyRoadMoodMillis < 240_000L) return
+        val lastSame = lastConditionMillis[condition] ?: 0L
+        if (now - lastSame < 720_000L) return
+        // Avoid talking right after a speed alert.
+        if (now - lastSpeedAlertMillis < 30_000L) return
+
+        val name = callName()
+        val prefix = if (name.isNotEmpty()) "$name, " else ""
+        val phrases = when (condition) {
+            RoadCondition.TRAFFIC_STOP_AND_GO -> listOf(
+                "${prefix}dur-kalk trafiği tam sabır testi. Derin bir nefes al, sevdiğin radyoyu aç.",
+                "${prefix}trafik biraz ağır ilerliyor. Yürüsek yakalardık ama burası daha konforlu!",
+                "${prefix}bu hızda yakıt koklayarak gidiyoruz, sakin kalalım, elbette açılır."
+            )
+            RoadCondition.STEEP_CLIMB -> listOf(
+                "${prefix}yokuş baya dikleşti, araba bugün bacak günü yapıyor gibi!",
+                "${prefix}tırmanış başladı, vitesine güven, zirve bizimdir.",
+                "${prefix}eğim yükseldi, hafiften dağ havasına doğru gidiyoruz."
+            )
+            RoadCondition.STEEP_DESCENT -> listOf(
+                "${prefix}iniş başladı, frenler yorulmasın, motor freni candır.",
+                "${prefix}yokuş aşağı akıyoruz ama kontrol her zamanki gibi bizde kalsın.",
+                "${prefix}güzel bir iniş, takip mesafesini biraz açarsak mis gibi olur."
+            )
+            RoadCondition.SMOOTH_CRUISE -> listOf(
+                "${prefix}tempon harika, tam uzun yol şarkısı havası!",
+                "${prefix}işte ideal sürüş, hem yakıt dostu hem keyifli.",
+                "${prefix}yol akıyor, tempo yerinde. Böyle devam kaptan!"
+            )
+            RoadCondition.NIGHT_DRIVE -> listOf(
+                "${prefix}gece sürüşü modu aktif. Farlar açık, kahve hazırsa yola devam.",
+                "${prefix}şehir uyuyor ama bizim yolumuz açık. Dikkatler zirvede olsun."
+            )
+        }
+        val msg = pickUnique("mood_${condition.name}", phrases)
+        if (msg.isNotBlank()) {
+            lastAnyRoadMoodMillis = now
+            lastConditionMillis[condition] = now
+            speak(msg, flush = false)
+        }
+    }
+
+    fun speakRandomWittyDemo(): String {
+        val name = callName()
+        val prefix = if (name.isNotEmpty()) "$name, " else ""
+        val demos = listOf(
+            "${prefix}trafik açılana kadar sabır katsayımızı yüksek tutuyoruz, müziği biraz açabiliriz!",
+            "${prefix}radar görürse gülümse diyeceğim ama fotoğrafı pahalıya patlıyor, hızı koruyalım.",
+            "${prefix}yokuş yukarı araba spor yapıyor, zirvede düz yol ödülümüz var.",
+            "${prefix}tempon harika, tam çay molası sonrasındaki rahatlık havası!",
+            "${prefix}yağmur çiseliyor, sileceklerle ritim tutabiliriz ama mesafeyi unutmayalım."
+        )
+        val msg = pickUnique("demo", demos)
+        _lastRemark.value = msg
+        if (isReady) {
+            speak(msg, flush = true)
+        } else {
+            pendingWelcomeText = msg
+        }
+        return msg
     }
 
     fun announceWelcomeBack(summary: String) {
@@ -139,6 +301,7 @@ class VoiceAlertManager(context: Context) {
     }
 
     private fun speak(text: String, flush: Boolean) {
+        _lastRemark.value = text
         runCatching {
             val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             tts?.speak(text, mode, null, "yoldostu_${System.currentTimeMillis()}")
@@ -161,15 +324,39 @@ class VoiceAlertManager(context: Context) {
             rawName: String,
             locationName: String? = null,
             temperatureC: Int? = null,
-            conditionText: String? = null
+            conditionText: String? = null,
+            witty: Boolean = true
         ): String {
             val name = rawName.trim()
-            val salutation = if (name.isNotEmpty()) "Hoş geldin $name." else "Hoş geldiniz."
-            return if (!locationName.isNullOrBlank() && temperatureC != null && !conditionText.isNullOrBlank()) {
-                "$salutation $locationName $temperatureC derece, $conditionText. İyi sürüşler."
-            } else {
-                "$salutation YolDostu yol asistanı hazır, iyi sürüşler."
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val greetingWord = when (hour) {
+                in 5..11 -> "Günaydın"
+                in 12..17 -> "Hoş geldin"
+                in 18..22 -> "İyi akşamlar"
+                else -> "İyi geceler"
             }
+            val salutation = if (name.isNotEmpty()) "$greetingWord $name." else "$greetingWord."
+            if (locationName.isNullOrBlank() || temperatureC == null || conditionText.isNullOrBlank()) {
+                return if (witty) {
+                    "$salutation YolDostu hazır, emniyet kemerini taktıysan maceraya başlayalım!"
+                } else {
+                    "$salutation YolDostu yol asistanı hazır, iyi sürüşler."
+                }
+            }
+            if (!witty) {
+                return "$salutation $locationName $temperatureC derece, $conditionText. İyi sürüşler."
+            }
+            val lower = conditionText.lowercase(Locale.forLanguageTag("tr-TR"))
+            val extra = when {
+                "yağmur" in lower || "sağanak" in lower -> "Sileceklerle dans başlıyor, mesafeyi koruyalım."
+                "kar" in lower -> "Dışarısı kartpostal gibi ama yollar kaygan olabilir, sakin gidelim."
+                "sis" in lower -> "Sisli hava, farlar açık ve gözler dört açık olsun."
+                temperatureC >= 32 -> "Baya sıcak, klima senden önce mesaiye başlamış gibi!"
+                temperatureC <= 3 -> "Hava buz gibi, motor ısınsın biraz, sonra keyifle yollardayız."
+                hour in 23..4 -> "Gece nöbeti başladı, kahve etkisindeyken dikkatli sürüşler."
+                else -> "Yol açık, keyifli sürüşler!"
+            }
+            return "$salutation $locationName $temperatureC derece, $conditionText. $extra"
         }
     }
 }

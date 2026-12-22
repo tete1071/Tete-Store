@@ -130,7 +130,8 @@ data class UserPreferences(
     val githubUpdateRepo: String = DEFAULT_GITHUB_UPDATE_REPO,
     val driverName: String = "",
     val speedLimitAlertEnabled: Boolean = true,
-    val speedLimitKmh: Int = 90
+    val speedLimitKmh: Int = 90,
+    val wittyVoiceEnabled: Boolean = true
 )
 
 const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
@@ -171,6 +172,7 @@ class UserPreferencesRepository(private val context: Context) {
         val driverName = stringPreferencesKey("driver_name")
         val speedLimitAlertEnabled = booleanPreferencesKey("speed_limit_alert_enabled")
         val speedLimitKmh = intPreferencesKey("speed_limit_kmh")
+        val wittyVoiceEnabled = booleanPreferencesKey("witty_voice_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -246,7 +248,8 @@ class UserPreferencesRepository(private val context: Context) {
             githubUpdateRepo = prefs[Keys.githubRepo]?.takeIf { it.isNotBlank() } ?: DEFAULT_GITHUB_UPDATE_REPO,
             driverName = prefs[Keys.driverName].orEmpty(),
             speedLimitAlertEnabled = prefs[Keys.speedLimitAlertEnabled] ?: true,
-            speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90
+            speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90,
+            wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true
         )
     }
 
@@ -373,6 +376,12 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setWittyVoiceEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.wittyVoiceEnabled] = enabled
+        }
+    }
+
     suspend fun saveBestZeroToHundredSec(seconds: Float) {
         if (seconds <= 0f) return
         context.userPrefsDataStore.edit { prefs ->
@@ -479,6 +488,7 @@ class UserPreferencesRepository(private val context: Context) {
             put("driverName", p.driverName)
             put("speedLimitAlertEnabled", p.speedLimitAlertEnabled)
             put("speedLimitKmh", p.speedLimitKmh)
+            put("wittyVoiceEnabled", p.wittyVoiceEnabled)
             p.homePlace?.let { h ->
                 put("homePlace", JSONObject().apply {
                     put("lat", h.latitude)
@@ -552,6 +562,7 @@ class UserPreferencesRepository(private val context: Context) {
             if (obj.has("driverName")) prefs[Keys.driverName] = obj.optString("driverName").trim().take(30)
             if (obj.has("speedLimitAlertEnabled")) prefs[Keys.speedLimitAlertEnabled] = obj.optBoolean("speedLimitAlertEnabled", true)
             if (obj.has("speedLimitKmh")) prefs[Keys.speedLimitKmh] = obj.optInt("speedLimitKmh", 90).coerceIn(0, 200)
+            if (obj.has("wittyVoiceEnabled")) prefs[Keys.wittyVoiceEnabled] = obj.optBoolean("wittyVoiceEnabled", true)
 
             obj.optJSONObject("homePlace")?.let { h ->
                 prefs[Keys.homeLat] = h.optDouble("lat")

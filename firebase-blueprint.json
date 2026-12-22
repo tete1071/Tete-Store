@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user cloud-synced YolDostu driving preferences, vehicle profile, saved places, and favorite media IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Google display name (optional)." },
+        "email": { "type": "string", "description": "Google account email (optional, owner-only PII)." },
+        "photoUrl": { "type": "string", "description": "Google profile photo URL (optional)." },
+        "fuelType": { "type": "string", "enum": ["GASOLINE", "DIESEL", "LPG", "ELECTRIC"] },
+        "consumptionPer100Km": { "type": "number", "description": "Average consumption per 100 km." },
+        "pricePerUnit": { "type": "number", "description": "Fuel or kWh unit price." },
+        "voiceAlertsEnabled": { "type": "boolean" },
+        "wittyVoiceEnabled": { "type": "boolean", "description": "Enable humorous road-condition voice remarks." },
+        "mapTileStyle": { "type": "string", "enum": ["DARK", "STANDARD", "RADAR"] },
+        "mapFollowHeading": { "type": "boolean" },
+        "odometerKm": { "type": "number" },
+        "themePreset": { "type": "string", "enum": ["NEON_CYBER", "SPORT_RED", "ECO_GREEN", "CLASSIC_WHITE"] },
+        "equalizerPreset": { "type": "string", "enum": ["NORMAL", "VOICE", "BASS_BOOST", "NIGHT"] },
+        "lastRadioStationId": { "type": "string" },
+        "autoResumeRadio": { "type": "boolean" },
+        "breakReminderMinutes": { "type": "integer" },
+        "autoWallpaperStyle": { "type": "string", "enum": ["NONE", "CARBON_CYAN", "SPORT_CRIMSON", "NIGHT_AURORA"] },
+        "carBrandBadge": { "type": "string" },
+        "carModelLabel": { "type": "string" },
+        "licensePlate": { "type": "string" },
+        "cinemaNightMode": { "type": "boolean" },
+        "bestZeroToHundredSec": { "type": "number" },
+        "ambientEdgeGlowEnabled": { "type": "boolean" },
+        "githubUpdateRepo": { "type": "string" },
+        "driverName": { "type": "string" },
+        "speedLimitAlertEnabled": { "type": "boolean" },
+        "speedLimitKmh": { "type": "integer" },
+        "homePlace": { "type": "object", "description": "Saved home coordinates and optional address." },
+        "workPlace": { "type": "object", "description": "Saved work coordinates and optional address." },
+        "parkedCar": { "type": "object", "description": "Last parked car coordinates, optional address, and savedAtMillis." },
+        "favoriteTvIds": { "type": "array", "description": "Favorite TV channel IDs (max 200)." },
+        "favoriteRadioIds": { "type": "array", "description": "Favorite radio station IDs (max 200)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "createdAt", "updatedAt"]
+    },
+    "FuelLog": {
+      "title": "FuelLog",
+      "description": "User fuel or EV charging expense record synced to cloud.",
+      "type": "object",
+      "properties": {
+        "timestampMillis": { "type": "integer" },
+        "fuelType": { "type": "string" },
+        "litersOrKwh": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "odometerKm": { "type": "integer" },
+        "stationName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["timestampMillis", "fuelType", "litersOrKwh", "totalCost", "stationName", "createdAt", "updatedAt"]
+    },
+    "MaintenanceReminder": {
+      "title": "MaintenanceReminder",
+      "description": "User maintenance, inspection, tire, or insurance reminder synced to cloud.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "dueDateMillis": { "type": "integer" },
+        "dueOdometerKm": { "type": "integer" },
+        "notes": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["title", "category", "notes", "completed", "createdAtMillis", "createdAt", "updatedAt"]
+    },
+    "CustomMediaChannel": {
+      "title": "CustomMediaChannel",
+      "description": "User-added custom radio station or live TV channel synced to cloud.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["TV", "RADIO"] },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "country": { "type": "string" },
+        "genre": { "type": "string" },
+        "streamUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["kind", "name", "category", "streamUrl", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Authenticated user's profile, preferences, saved places, and favorite media lists."
+    },
+    "/users/{userId}/fuel_logs/{logId}": {
+      "schema": { "$ref": "#/entities/FuelLog" },
+      "description": "Authenticated user's synced fuel and EV charging log entries."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/MaintenanceReminder" },
+      "description": "Authenticated user's synced vehicle maintenance reminders."
+    },
+    "/users/{userId}/custom_channels/{channelId}": {
+      "schema": { "$ref": "#/entities/CustomMediaChannel" },
+      "description": "Authenticated user's synced custom TV channels and radio stations."
+    }
+  }
+}
