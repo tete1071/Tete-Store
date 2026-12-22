@@ -92,6 +92,7 @@ import com.example.data.cloud.CloudSyncUiState
 import com.example.data.cloud.GoogleUserProfile
 import com.example.data.local.UserPreferences
 import com.example.location.TelemetryState
+import com.example.ui.components.BackgroundPermissionsCard
 import com.example.ui.components.GoogleAccountSyncCard
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.update.AppUpdateChecker
@@ -147,6 +148,10 @@ fun GarageAndFuelScreen(
     onCloudSyncNow: () -> Unit = {},
     onCloudRestoreNow: () -> Unit = {},
     onGoogleSignOut: () -> Unit = {},
+    isMirroring: Boolean = false,
+    onRequestRuntimePermissions: () -> Unit = {},
+    onStartMirrorFromPhone: () -> Unit = {},
+    onStopMirrorFromPhone: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -497,6 +502,14 @@ fun GarageAndFuelScreen(
                                     onSyncNow = onCloudSyncNow,
                                     onRestoreNow = onCloudRestoreNow,
                                     onSignOut = onGoogleSignOut
+                                )
+                            }
+                            item {
+                                BackgroundPermissionsCard(
+                                    isMirroring = isMirroring,
+                                    onRequestRuntimePermissions = onRequestRuntimePermissions,
+                                    onStartMirrorFromPhone = onStartMirrorFromPhone,
+                                    onStopMirrorFromPhone = onStopMirrorFromPhone
                                 )
                             }
                             item {

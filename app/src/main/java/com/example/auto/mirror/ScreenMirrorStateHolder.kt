@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 
 data class MirrorState(
     val isMirroring: Boolean = false,
+    val isScreenLocked: Boolean = false,
     val latestFrame: ImageBitmap? = null,
     val frameSequence: Long = 0L,
     val captureWidth: Int = 0,
@@ -24,6 +25,7 @@ class ScreenMirrorStateHolder {
         _state.update {
             it.copy(
                 isMirroring = true,
+                isScreenLocked = false,
                 captureWidth = width,
                 captureHeight = height,
                 errorMessage = null
@@ -44,6 +46,10 @@ class ScreenMirrorStateHolder {
         }
     }
 
+    fun setScreenLocked(locked: Boolean) {
+        _state.update { it.copy(isScreenLocked = locked) }
+    }
+
     fun setActiveAppLabel(label: String?) {
         _state.update { it.copy(activeAppLabel = label) }
     }
@@ -52,6 +58,7 @@ class ScreenMirrorStateHolder {
         _state.update {
             it.copy(
                 isMirroring = false,
+                isScreenLocked = false,
                 errorMessage = message
             )
         }
@@ -61,6 +68,7 @@ class ScreenMirrorStateHolder {
         _state.update {
             it.copy(
                 isMirroring = false,
+                isScreenLocked = false,
                 latestFrame = null
             )
         }

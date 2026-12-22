@@ -1,11 +1,14 @@
 package com.example.auto.mirror
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -18,8 +21,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.YolDostuApplication
@@ -31,7 +37,28 @@ class ScreenMirrorService : Service() {
     private var imageReader: ImageReader? = null
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var screenReceiverRegistered: Boolean = false
+    @Volatile
+    private var isScreenLocked: Boolean = false
     private var lastFramePushMs: Long = 0L
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    isScreenLocked = true
+                    holder()?.setScreenLocked(true)
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    val locked = isDeviceLocked()
+                    isScreenLocked = locked
+                    holder()?.setScreenLocked(locked)
+                    lastFramePushMs = 0L
+                }
+            }
+        }
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -41,6 +68,11 @@ class ScreenMirrorService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        registerScreenReceiverIfNeeded()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -64,13 +96,22 @@ class ScreenMirrorService : Service() {
                     return START_NOT_STICKY
                 }
 
+                acquireWakeLockSafe()
+                isScreenLocked = isDeviceLocked()
+                holder()?.setScreenLocked(isScreenLocked)
                 startProjection(resultCode, resultData)
             }
         }
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep active mirroring alive while user is connected to Android Auto.
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        unregisterScreenReceiverIfNeeded()
         stopMirroringInternal()
         super.onDestroy()
     }
@@ -79,7 +120,8 @@ class ScreenMirrorService : Service() {
         return runCatching {
             val notif = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
+                ServiceCompat.startForeground(
+                    this,
                     NOTIFICATION_ID,
                     notif,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -101,6 +143,7 @@ class ScreenMirrorService : Service() {
 
         if (projection == null) {
             appHolder?.setMirrorError("MediaProjection başlatılamadı.")
+            stopMirroringInternal()
             stopSelf()
             return
         }
@@ -121,9 +164,10 @@ class ScreenMirrorService : Service() {
             projection.registerCallback(projectionCallback, handler)
             val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
             reader.setOnImageAvailableListener({ ir ->
-                val now = System.currentTimeMillis()
                 val image = runCatching { ir.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
                 try {
+                    if (isScreenLocked) return@setOnImageAvailableListener
+                    val now = System.currentTimeMillis()
                     if (now - lastFramePushMs < MIN_FRAME_INTERVAL_MS) {
                         return@setOnImageAvailableListener
                     }
@@ -165,6 +209,9 @@ class ScreenMirrorService : Service() {
             imageReader = reader
             virtualDisplay = vd
             appHolder?.setMirroringStarted(capW, capH)
+            if (isScreenLocked) {
+                appHolder?.setScreenLocked(true)
+            }
         }.onFailure { err ->
             appHolder?.setMirrorError(err.localizedMessage ?: "Ekran yansıtma başlatılamadı.")
             stopMirroringInternal()
@@ -174,6 +221,7 @@ class ScreenMirrorService : Service() {
 
     private fun stopMirroringInternal() {
         stopProjectionResourcesOnly()
+        releaseWakeLockSafe()
         holder()?.setMirroringStopped()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
@@ -190,6 +238,59 @@ class ScreenMirrorService : Service() {
         runCatching { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
+    }
+
+    private fun acquireWakeLockSafe() {
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "YolDostu:ScreenMirrorWakeLock"
+                ).apply { setReferenceCounted(false) }
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(MAX_WAKE_LOCK_MS)
+            }
+        }
+    }
+
+    private fun releaseWakeLockSafe() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }
+    }
+
+    private fun registerScreenReceiverIfNeeded() {
+        if (screenReceiverRegistered) return
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                screenStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenReceiverIfNeeded() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenStateReceiver) }
+        screenReceiverRegistered = false
+    }
+
+    private fun isDeviceLocked(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return (pm?.isInteractive == false) || (km?.isKeyguardLocked == true)
     }
 
     private fun holder(): ScreenMirrorStateHolder? {
@@ -222,6 +323,7 @@ class ScreenMirrorService : Service() {
             .setContentText(getString(R.string.notif_mirror_text))
             .setSmallIcon(R.drawable.ic_car_speed)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingOpen)
             .addAction(R.drawable.ic_car_stop, "Durdur", pendingStop)
             .build()
@@ -235,6 +337,7 @@ class ScreenMirrorService : Service() {
         private const val NOTIFICATION_ID = 2002
         private const val MAX_CAPTURE_DIMENSION = 900
         private const val MIN_FRAME_INTERVAL_MS = 55L
+        private const val MAX_WAKE_LOCK_MS = 4L * 60L * 60L * 1000L
 
         fun start(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenMirrorService::class.java).apply {

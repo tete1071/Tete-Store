@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -31,6 +32,7 @@ class TripTrackingService : Service() {
     private lateinit var fusedClient: FusedLocationProviderClient
     private lateinit var telemetryHolder: TelemetryStateHolder
     private var locationCallback: LocationCallback? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotificationUpdateMs: Long = 0L
 
     override fun onCreate() {
@@ -67,6 +69,7 @@ class TripTrackingService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
+                acquireWakeLockSafe()
                 if (intent == null) {
                     telemetryHolder.restoreActiveTripIfNeeded()
                 }
@@ -190,9 +193,38 @@ class TripTrackingService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep foreground tracking alive while connected to Android Auto or recording a trip.
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         stopLocationUpdates()
+        releaseWakeLockSafe()
         super.onDestroy()
+    }
+
+    private fun acquireWakeLockSafe() {
+        runCatching {
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "YolDostu:TripTrackingWakeLock"
+                ).apply { setReferenceCounted(false) }
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(MAX_WAKE_LOCK_MS)
+            }
+        }
+    }
+
+    private fun releaseWakeLockSafe() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -202,5 +234,6 @@ class TripTrackingService : Service() {
         const val ACTION_STOP = "com.example.location.ACTION_STOP"
         const val NOTIFICATION_ID = 2001
         private const val NOTIF_UPDATE_INTERVAL_MS = 10_000L
+        private const val MAX_WAKE_LOCK_MS = 8L * 60L * 60L * 1000L
     }
 }

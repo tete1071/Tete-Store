@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -2140,7 +2141,14 @@ private fun AutoSurfacePhoneAppsView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { subMode = AutoAppsSubMode.IN_APP_YOUTUBE },
+                    onClick = {
+                        if (mirrorState.isMirroring) {
+                            actions?.onLaunchPhoneApp("com.google.android.youtube", "YouTube")
+                            subMode = AutoAppsSubMode.LIVE_MIRROR
+                        } else {
+                            subMode = AutoAppsSubMode.IN_APP_YOUTUBE
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (subMode == AutoAppsSubMode.IN_APP_YOUTUBE) accents.coral else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = Color.White
@@ -2155,7 +2163,14 @@ private fun AutoSurfacePhoneAppsView(
                 }
 
                 Button(
-                    onClick = { subMode = AutoAppsSubMode.IN_APP_YT_MUSIC },
+                    onClick = {
+                        if (mirrorState.isMirroring) {
+                            actions?.onLaunchPhoneApp("com.google.android.apps.youtube.music", "YT Music")
+                            subMode = AutoAppsSubMode.LIVE_MIRROR
+                        } else {
+                            subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (subMode == AutoAppsSubMode.IN_APP_YT_MUSIC) accents.amber else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (subMode == AutoAppsSubMode.IN_APP_YT_MUSIC) Color.Black else Color.White
@@ -2301,7 +2316,7 @@ private fun AutoSurfacePhoneAppsView(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Çökme yaşamamak için tarayıcı doğrudan araç ekranında açılmaz. Uygulamayı telefondan başlatıp canlı ekran yansıtma ile görüntüleyebilirsiniz.",
+                            text = "Android güvenlik kuralı gereği canlı ekran yansıtma her yeni oturumda telefonda 1 kez onay ister. Onayladıktan sonra YouTube, YT Music ve diğer uygulamalar tekrar onay istemeden yansır.",
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
@@ -2311,11 +2326,14 @@ private fun AutoSurfacePhoneAppsView(
                                 val pkg = if (isMusic) "com.google.android.apps.youtube.music" else "com.google.android.youtube"
                                 val lbl = if (isMusic) "YT Music" else "YouTube"
                                 actions?.onLaunchPhoneApp(pkg, lbl)
+                                if (!mirrorState.isMirroring) {
+                                    actions?.onRequestMirrorPermissionFromAuto()
+                                }
                                 subMode = AutoAppsSubMode.LIVE_MIRROR
                             },
                             modifier = Modifier.height(48.dp)
                         ) {
-                            Text("Telefon Ekranından Yansıt")
+                            Text(if (mirrorState.isMirroring) "Aç ve Yansıt" else "İzin Ver ve Yansıt")
                         }
                     }
                 }
@@ -2397,8 +2415,22 @@ private fun AutoSurfacePhoneAppsView(
                                     Card(
                                         onClick = {
                                             when (entry.packageName) {
-                                                "com.google.android.youtube" -> subMode = AutoAppsSubMode.IN_APP_YOUTUBE
-                                                "com.google.android.apps.youtube.music" -> subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
+                                                "com.google.android.youtube" -> {
+                                                    if (mirrorState.isMirroring) {
+                                                        actions?.onLaunchPhoneApp(entry.packageName, entry.label)
+                                                        subMode = AutoAppsSubMode.LIVE_MIRROR
+                                                    } else {
+                                                        subMode = AutoAppsSubMode.IN_APP_YOUTUBE
+                                                    }
+                                                }
+                                                "com.google.android.apps.youtube.music" -> {
+                                                    if (mirrorState.isMirroring) {
+                                                        actions?.onLaunchPhoneApp(entry.packageName, entry.label)
+                                                        subMode = AutoAppsSubMode.LIVE_MIRROR
+                                                    } else {
+                                                        subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
+                                                    }
+                                                }
                                                 else -> {
                                                     actions?.onLaunchPhoneApp(entry.packageName, entry.label)
                                                     subMode = AutoAppsSubMode.LIVE_MIRROR
@@ -2554,6 +2586,40 @@ private fun AutoInteractiveMirrorPane(
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White
                     )
+                }
+            }
+
+            if (mirrorState.isScreenLocked) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.80f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = accents.amber,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = "Telefon Ekranı Kilitli",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "YolDostu arka planda bağlı kalmaya devam ediyor. Telefonun kilidini açınca yansıtma kaldığı yerden sürer.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.82f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         } else {

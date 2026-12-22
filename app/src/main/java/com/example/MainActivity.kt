@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -63,6 +64,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.auto.mirror.MirrorPermissionActivity
+import com.example.auto.mirror.ScreenMirrorService
 import com.example.data.cloud.GoogleAuthManager
 import com.example.data.poi.PoiUiState
 import com.example.ui.MainViewModel
@@ -196,6 +199,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val lastWittyRemark by viewModel.lastWittyRemark.collectAsStateWithLifecycle()
+    val app = remember(context) { context.applicationContext as YolDostuApplication }
+    val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -243,6 +248,20 @@ private fun YolDostuApp(viewModel: MainViewModel) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("yoldostu_onboarding", Context.MODE_PRIVATE)
+        val alreadyRequested = prefs.getBoolean("has_requested_initial_permissions", false)
+        val missingNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (!alreadyRequested && (!hasLocationPermission || missingNotifications)) {
+            prefs.edit().putBoolean("has_requested_initial_permissions", true).apply()
+            requestPermissions()
+        }
     }
 
     LaunchedEffect(hasLocationPermission) {
@@ -473,6 +492,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onCloudSyncNow = { viewModel.syncAllToCloudNow() },
                             onCloudRestoreNow = { viewModel.restoreAllFromCloudNow() },
                             onGoogleSignOut = { viewModel.signOutGoogle(context) },
+                            isMirroring = mirrorState.isMirroring,
+                            onRequestRuntimePermissions = { requestPermissions() },
+                            onStartMirrorFromPhone = { MirrorPermissionActivity.launch(context) },
+                            onStopMirrorFromPhone = { ScreenMirrorService.stop(context) },
                             onBack = { navController.popBackStack() }
                         )
                     }

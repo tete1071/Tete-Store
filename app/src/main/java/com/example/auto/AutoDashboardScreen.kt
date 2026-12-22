@@ -559,7 +559,12 @@ class AutoDashboardScreen(
                     isMirrorViewActive = true
                 )
             }
-            CarToast.makeText(carContext, "$label açılıyor", CarToast.LENGTH_SHORT).show()
+            val msg = if (app.screenMirrorHolder.state.value.isMirroring) {
+                "$label açıldı • Canlı yansıtma devam ediyor"
+            } else {
+                "$label açıldı • Görüntü için canlı yansıtmayı 1 kez başlatın"
+            }
+            CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
         } else {
             CarToast.makeText(carContext, "$label başlatılamadı", CarToast.LENGTH_SHORT).show()
         }
@@ -596,12 +601,33 @@ class AutoDashboardScreen(
     }
 
     override fun onRequestMirrorPermissionFromAuto() {
+        if (app.screenMirrorHolder.state.value.isMirroring) {
+            surfaceState?.update {
+                it.copy(
+                    activeTabId = TAB_APPS,
+                    isMirrorViewActive = true
+                )
+            }
+            CarToast.makeText(
+                carContext,
+                "Canlı yansıtma zaten aktif.",
+                CarToast.LENGTH_SHORT
+            ).show()
+            invalidateSafe()
+            return
+        }
+
+        val pm = carContext.getSystemService(android.os.PowerManager::class.java)
+        val km = carContext.getSystemService(android.app.KeyguardManager::class.java)
+        val isLocked = (pm?.isInteractive == false) || (km?.isKeyguardLocked == true)
+
         MirrorPermissionActivity.launch(app)
-        CarToast.makeText(
-            carContext,
-            "Telefonda ekran yansıtma iznini onaylayın.",
-            CarToast.LENGTH_LONG
-        ).show()
+        val msg = if (isLocked) {
+            "Telefon ekranının kilidini açıp yansıtma onayına dokunun."
+        } else {
+            "Telefonda 1 kez ekran yansıtma iznini onaylayın."
+        }
+        CarToast.makeText(carContext, msg, CarToast.LENGTH_LONG).show()
     }
 
     override fun onRefreshPhoneApps() {

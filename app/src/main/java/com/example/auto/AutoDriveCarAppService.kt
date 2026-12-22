@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
@@ -77,6 +78,7 @@ class AutoDriveSession(
     private var presentation: Presentation? = null
     private var composeViewRef: ComposeView? = null
     private var connectionObserverRegistered: Boolean = false
+    private var sessionWakeLock: PowerManager.WakeLock? = null
     private var lastScrollUptimeMs: Long = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -317,6 +319,7 @@ class AutoDriveSession(
                 Log.w(TAG, "Failed to observe CarConnection type", error)
             }
         }
+        acquireSessionWakeLockSafe()
         app.telemetryHolder.updateAutoConnection(true)
         app.telemetryHolder.ensureAutoTripStarted()
 
@@ -364,7 +367,31 @@ class AutoDriveSession(
         mainHandler.removeCallbacksAndMessages(null)
         actionsState.value = null
         releasePresentation()
+        releaseSessionWakeLockSafe()
         super.onDestroy(owner)
+    }
+
+    private fun acquireSessionWakeLockSafe() {
+        runCatching {
+            val pm = carContext.getSystemService(PowerManager::class.java) ?: return
+            if (sessionWakeLock == null) {
+                sessionWakeLock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "YolDostu:AutoSessionWakeLock"
+                ).apply { setReferenceCounted(false) }
+            }
+            if (sessionWakeLock?.isHeld == false) {
+                sessionWakeLock?.acquire(MAX_SESSION_WAKE_LOCK_MS)
+            }
+        }
+    }
+
+    private fun releaseSessionWakeLockSafe() {
+        runCatching {
+            if (sessionWakeLock?.isHeld == true) {
+                sessionWakeLock?.release()
+            }
+        }
     }
 
     private fun invalidateTopScreenSafe() {
@@ -386,5 +413,6 @@ class AutoDriveSession(
 
     companion object {
         private const val TAG = "AutoDriveSession"
+        private const val MAX_SESSION_WAKE_LOCK_MS = 6L * 60L * 60L * 1000L
     }
 }
