@@ -102,15 +102,22 @@ class CloudSyncRepository(
         garageRepo: GarageRepository
     ): Result<Int> {
         val docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var currentStep = "ayarlar"
         return try {
             val uid = requireUserId()
-            val count = uploadAllInternal(uid, prefsRepo, tvRepo, radioRepo, garageRepo)
+            val count = uploadAllInternal(uid, prefsRepo, tvRepo, radioRepo, garageRepo) { step ->
+                currentStep = step
+            }
             Result.success(count)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+            handleFirestoreError(e, OperationType.WRITE, "$docPath [$currentStep]")
+            val friendly = IllegalStateException(
+                "Bulut yedek ($currentStep): ${e.localizedMessage ?: "Erişim reddedildi."}",
+                e
+            )
+            Result.failure(friendly)
         }
     }
 
@@ -143,8 +150,10 @@ class CloudSyncRepository(
         prefsRepo: UserPreferencesRepository,
         tvRepo: TvChannelRepository,
         radioRepo: RadioRepository,
-        garageRepo: GarageRepository
+        garageRepo: GarageRepository,
+        onStep: (String) -> Unit = {}
     ): Int {
+        onStep("ayarlar")
         val prefsJson = prefsRepo.exportBackupJson()
         val favTv = tvRepo.getFavoriteIdsOnce().take(200)
         val favRadio = radioRepo.getFavoriteIdsOnce().take(200)
@@ -160,6 +169,7 @@ class CloudSyncRepository(
         var syncedCount = 1
 
         // Sync fuel logs (bounded to latest 150 entries)
+        onStep("yakıt kayıtları")
         val fuelLogs = garageRepo.getFuelLogsOnce().take(150)
         val fuelCol = userRef.collection("fuel_logs")
         val existingFuelIds = fuelCol.get().await().documents.map { it.id }.toSet()
@@ -187,6 +197,7 @@ class CloudSyncRepository(
         }
 
         // Sync maintenance reminders (bounded to 100 entries)
+        onStep("bakım hatırlatıcıları")
         val reminders = garageRepo.getRemindersOnce().take(100)
         val remCol = userRef.collection("reminders")
         val existingRemIds = remCol.get().await().documents.map { it.id }.toSet()
@@ -215,6 +226,7 @@ class CloudSyncRepository(
         }
 
         // Sync custom TV & radio channels (bounded to 150 each)
+        onStep("özel kanallar")
         val customCol = userRef.collection("custom_channels")
         val existingChannelIds = customCol.get().await().documents.map { it.id }.toSet()
         val tvChannels = tvRepo.getCustomChannelsOnce().take(150)

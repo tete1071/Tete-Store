@@ -132,7 +132,7 @@ fun GeminiAssistantCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Esprili Yorum", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Yorum Al", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onRequestBriefing,
@@ -147,7 +147,7 @@ fun GeminiAssistantCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sürüş Brifingi", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Brifing", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 

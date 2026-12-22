@@ -168,7 +168,7 @@ fun AppUpdateSettingsCard(
                         Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
                     }
                     Spacer(modifier = Modifier.padding(horizontal = 3.dp))
-                    Text("Güncelleme Kontrol Et", maxLines = 1)
+                    Text("Kontrol Et", maxLines = 1)
                 }
             }
 
