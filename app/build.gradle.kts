@@ -76,6 +76,13 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
+// Allow CI builds (e.g. GitHub Actions) to succeed with a warning if google-services.json
+// is not committed; when present, Firebase and Google Sign-In are configured normally.
+googleServices {
+  missingGoogleServicesStrategy =
+    com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
+}
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
