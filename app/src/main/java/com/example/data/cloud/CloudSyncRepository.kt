@@ -17,6 +17,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -43,6 +44,17 @@ class CloudSyncRepository(
             ?: throw IllegalStateException("Bulut eşitleme için önce Google ile giriş yapılmalıdır.")
     }
 
+    private fun formatCloudError(prefix: String, step: String, e: Exception): IllegalStateException {
+        val codeSuffix = (generateSequence(e as Throwable) { it.cause }
+            .firstOrNull { it is FirebaseFirestoreException } as? FirebaseFirestoreException)
+            ?.code
+            ?.name
+            ?.let { " [$it]" }
+            .orEmpty()
+        val raw = e.localizedMessage ?: "Erişim reddedildi."
+        return IllegalStateException("$prefix ($step)$codeSuffix: $raw", e)
+    }
+
     suspend fun syncOnSignIn(
         prefsRepo: UserPreferencesRepository,
         tvRepo: TvChannelRepository,
@@ -50,22 +62,27 @@ class CloudSyncRepository(
         garageRepo: GarageRepository
     ): Result<String> {
         val docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var currentStep = "ayarlar okuma"
         return try {
             val uid = requireUserId()
             val userRef = db.collection("users").document(uid)
             val snapshot = userRef.get().await()
             if (snapshot.exists()) {
-                val restoredCount = restoreInternal(uid, snapshot, prefsRepo, tvRepo, radioRepo, garageRepo)
+                val restoredCount = restoreInternal(uid, snapshot, prefsRepo, tvRepo, radioRepo, garageRepo) { step ->
+                    currentStep = step
+                }
                 Result.success("Bulut yedeği geri yüklendi ($restoredCount kayıt eşlendi).")
             } else {
-                val uploadedCount = uploadAllInternal(uid, prefsRepo, tvRepo, radioRepo, garageRepo)
+                val uploadedCount = uploadAllInternal(uid, prefsRepo, tvRepo, radioRepo, garageRepo) { step ->
+                    currentStep = step
+                }
                 Result.success("İlk bulut yedeği oluşturuldu ($uploadedCount kayıt saklandı).")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+            handleFirestoreError(e, OperationType.WRITE, "$docPath [$currentStep]")
+            Result.failure(formatCloudError("Bulut eşitleme", currentStep, e))
         }
     }
 
@@ -77,9 +94,11 @@ class CloudSyncRepository(
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: return Result.failure(IllegalStateException("Oturum açık değil."))
         val docPath = "users/$uid"
+        var currentStep = "ayarlar okuma"
         return try {
             val userRef = db.collection("users").document(uid)
             val exists = userRef.get().await().exists()
+            currentStep = if (exists) "ayarlar güncelleme" else "ayarlar oluşturma"
             val payload = buildUserSettingsMap(uid, prefs, favoriteTvIds, favoriteRadioIds, isCreate = !exists)
             if (exists) {
                 userRef.update(payload).await()
@@ -90,8 +109,8 @@ class CloudSyncRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+            handleFirestoreError(e, OperationType.UPDATE, "$docPath [$currentStep]")
+            Result.failure(formatCloudError("Ayar eşitleme", currentStep, e))
         }
     }
 
@@ -113,11 +132,7 @@ class CloudSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "$docPath [$currentStep]")
-            val friendly = IllegalStateException(
-                "Bulut yedek ($currentStep): ${e.localizedMessage ?: "Erişim reddedildi."}",
-                e
-            )
-            Result.failure(friendly)
+            Result.failure(formatCloudError("Bulut yedek", currentStep, e))
         }
     }
 
@@ -128,6 +143,7 @@ class CloudSyncRepository(
         garageRepo: GarageRepository
     ): Result<Int> {
         val docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var currentStep = "ayarlar okuma"
         return try {
             val uid = requireUserId()
             val userRef = db.collection("users").document(uid)
@@ -135,13 +151,15 @@ class CloudSyncRepository(
             if (!snapshot.exists()) {
                 return Result.failure(IllegalStateException("Bu Google hesabında henüz kayıtlı bir yedek bulunamadı."))
             }
-            val count = restoreInternal(uid, snapshot, prefsRepo, tvRepo, radioRepo, garageRepo)
+            val count = restoreInternal(uid, snapshot, prefsRepo, tvRepo, radioRepo, garageRepo) { step ->
+                currentStep = step
+            }
             Result.success(count)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, docPath)
-            Result.failure(e)
+            handleFirestoreError(e, OperationType.GET, "$docPath [$currentStep]")
+            Result.failure(formatCloudError("Geri yükleme", currentStep, e))
         }
     }
 
@@ -153,12 +171,13 @@ class CloudSyncRepository(
         garageRepo: GarageRepository,
         onStep: (String) -> Unit = {}
     ): Int {
-        onStep("ayarlar")
+        onStep("ayarlar okuma")
         val prefsJson = prefsRepo.exportBackupJson()
         val favTv = tvRepo.getFavoriteIdsOnce().take(200)
         val favRadio = radioRepo.getFavoriteIdsOnce().take(200)
         val userRef = db.collection("users").document(uid)
         val exists = userRef.get().await().exists()
+        onStep(if (exists) "ayarlar güncelleme" else "ayarlar oluşturma")
         val userPayload = buildUserSettingsMapFromJson(uid, prefsJson, favTv, favRadio, isCreate = !exists)
         if (exists) {
             userRef.update(userPayload).await()
@@ -287,8 +306,10 @@ class CloudSyncRepository(
         prefsRepo: UserPreferencesRepository,
         tvRepo: TvChannelRepository,
         radioRepo: RadioRepository,
-        garageRepo: GarageRepository
+        garageRepo: GarageRepository,
+        onStep: (String) -> Unit = {}
     ): Int {
+        onStep("ayarlar uygulama")
         val data = userDoc.data ?: return 0
         val prefsJson = JSONObject()
         listOf(
@@ -356,6 +377,7 @@ class CloudSyncRepository(
         var restored = 1
 
         // Restore custom channels & merge with favorites
+        onStep("özel kanallar okuma")
         val channelDocs = userRef.collection("custom_channels").get().await().documents
         val cloudTv = mutableListOf<TvChannel>()
         val cloudRadio = mutableListOf<RadioStation>()
@@ -402,6 +424,7 @@ class CloudSyncRepository(
         }
 
         // Restore fuel logs (deduplicated)
+        onStep("yakıt kayıtları okuma")
         val fuelDocs = userRef.collection("fuel_logs").get().await().documents
         val cloudFuel = fuelDocs.mapNotNull { doc ->
             val m = doc.data ?: return@mapNotNull null
@@ -420,6 +443,7 @@ class CloudSyncRepository(
         }
 
         // Restore maintenance reminders (deduplicated)
+        onStep("bakım hatırlatıcıları okuma")
         val remDocs = userRef.collection("reminders").get().await().documents
         val cloudReminders = remDocs.mapNotNull { doc ->
             val m = doc.data ?: return@mapNotNull null
@@ -550,26 +574,38 @@ class CloudSyncRepository(
             "speedLimitAlertEnabled" to obj.optBoolean("speedLimitAlertEnabled", true),
             "speedLimitKmh" to obj.optInt("speedLimitKmh", 90).coerceIn(0, 200),
             "homePlace" to obj.optJSONObject("homePlace")?.let { h ->
-                mutableMapOf<String, Any?>(
-                    "lat" to h.optDouble("lat").coerceIn(-90.0, 90.0),
-                    "lon" to h.optDouble("lon").coerceIn(-180.0, 180.0),
-                    "address" to h.optString("address").takeIf { it.isNotBlank() }?.take(240)
-                ).filterValues { it != null }
+                val lat = h.optDouble("lat").takeIf { it.isFinite() }?.coerceIn(-90.0, 90.0)
+                val lon = h.optDouble("lon").takeIf { it.isFinite() }?.coerceIn(-180.0, 180.0)
+                if (lat != null && lon != null) {
+                    mutableMapOf<String, Any?>(
+                        "lat" to lat,
+                        "lon" to lon,
+                        "address" to h.optString("address").takeIf { it.isNotBlank() }?.take(240)
+                    ).filterValues { it != null }
+                } else null
             },
             "workPlace" to obj.optJSONObject("workPlace")?.let { w ->
-                mutableMapOf<String, Any?>(
-                    "lat" to w.optDouble("lat").coerceIn(-90.0, 90.0),
-                    "lon" to w.optDouble("lon").coerceIn(-180.0, 180.0),
-                    "address" to w.optString("address").takeIf { it.isNotBlank() }?.take(240)
-                ).filterValues { it != null }
+                val lat = w.optDouble("lat").takeIf { it.isFinite() }?.coerceIn(-90.0, 90.0)
+                val lon = w.optDouble("lon").takeIf { it.isFinite() }?.coerceIn(-180.0, 180.0)
+                if (lat != null && lon != null) {
+                    mutableMapOf<String, Any?>(
+                        "lat" to lat,
+                        "lon" to lon,
+                        "address" to w.optString("address").takeIf { it.isNotBlank() }?.take(240)
+                    ).filterValues { it != null }
+                } else null
             },
             "parkedCar" to obj.optJSONObject("parkedCar")?.let { pc ->
-                mutableMapOf<String, Any?>(
-                    "lat" to pc.optDouble("lat").coerceIn(-90.0, 90.0),
-                    "lon" to pc.optDouble("lon").coerceIn(-180.0, 180.0),
-                    "savedAtMillis" to pc.optLong("savedAtMillis", System.currentTimeMillis()).coerceAtLeast(0L),
-                    "address" to pc.optString("address").takeIf { it.isNotBlank() }?.take(240)
-                ).filterValues { it != null }
+                val lat = pc.optDouble("lat").takeIf { it.isFinite() }?.coerceIn(-90.0, 90.0)
+                val lon = pc.optDouble("lon").takeIf { it.isFinite() }?.coerceIn(-180.0, 180.0)
+                if (lat != null && lon != null) {
+                    mutableMapOf<String, Any?>(
+                        "lat" to lat,
+                        "lon" to lon,
+                        "savedAtMillis" to pc.optLong("savedAtMillis", System.currentTimeMillis()).coerceAtLeast(0L),
+                        "address" to pc.optString("address").takeIf { it.isNotBlank() }?.take(240)
+                    ).filterValues { it != null }
+                } else null
             },
             "favoriteTvIds" to favoriteTvIds.take(200),
             "favoriteRadioIds" to favoriteRadioIds.take(200),

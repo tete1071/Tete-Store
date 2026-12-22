@@ -8,6 +8,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.tasks.await
 
 private const val TAG = "AppCheckInit"
 
@@ -17,9 +18,16 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
-// Distinguishes a registered harness debug token from an unregistered UUID generated on a user phone.
-private const val HARNESS_PREFS = "yoldostu_appcheck_meta"
-private const val HARNESS_TOKEN_FLAG = "has_harness_debug_token"
+@Volatile
+var activeAppCheckProvider: String = "uninitialized"
+    private set
+
+data class AppCheckDiagnosis(
+    val provider: String,
+    val tokenAcquired: Boolean,
+    val errorMessage: String? = null,
+    val debugSecret: String? = null
+)
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
@@ -31,7 +39,6 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-            val metaPrefs = context.getSharedPreferences(HARNESS_PREFS, Context.MODE_PRIVATE)
 
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
@@ -43,23 +50,15 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
-                metaPrefs.edit()
-                    .putBoolean(HARNESS_TOKEN_FLAG, true)
-                    .commit()
                 Log.d(TAG, "App Check debug secret configured from Intent extra.")
-                appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
-                return
+            } else {
+                Log.w(TAG, "No debug token found in Intent extra; using SDK debug secret.")
             }
 
-            if (metaPrefs.getBoolean(HARNESS_TOKEN_FLAG, false)) {
-                appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
-                Log.d(TAG, "Reusing previously registered harness debug App Check token.")
-                return
-            }
-
-            // Debug APKs installed directly on user devices (e.g., via GitHub Actions) do not receive
-            // FIREBASE_APPCHECK_DEBUG_TOKEN; fall back to reCAPTCHA Enterprise instead of an unregistered UUID.
-            Log.w(TAG, "No harness debug token found; falling back to reCAPTCHA Enterprise provider.")
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            activeAppCheckProvider = "debug"
+            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            return
         }
 
         val resId = context.resources.getIdentifier(
@@ -73,14 +72,51 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 appCheck.installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
+                activeAppCheckProvider = "recaptcha"
                 Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
             } else {
+                activeAppCheckProvider = "missing_site_key"
                 Log.e(TAG, "recaptcha_site_key resource string is blank or pending publish.")
             }
         } else {
+            activeAppCheckProvider = "missing_site_key"
             Log.e(TAG, "recaptcha_site_key string resource not found in package.")
         }
     } catch (e: Exception) {
+        activeAppCheckProvider = "init_error"
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
+    }
+}
+
+fun getLocalAppCheckDebugToken(context: Context): String? {
+    if (!BuildConfig.DEBUG) return null
+    return runCatching {
+        if (FirebaseApp.getApps(context).isEmpty()) return null
+        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        val prefs = context.getSharedPreferences(
+            "$DEBUG_STORE_PREFIX$persistenceKey",
+            Context.MODE_PRIVATE
+        )
+        prefs.getString(DEBUG_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+}
+
+suspend fun diagnoseAppCheck(context: Context): AppCheckDiagnosis {
+    val provider = activeAppCheckProvider
+    return try {
+        val result = FirebaseAppCheck.getInstance().getAppCheckToken(false).await()
+        AppCheckDiagnosis(
+            provider = provider,
+            tokenAcquired = result.token.isNotBlank(),
+            debugSecret = getLocalAppCheckDebugToken(context)
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "App Check token diagnosis failed (provider=$provider): ${e.message}", e)
+        AppCheckDiagnosis(
+            provider = provider,
+            tokenAcquired = false,
+            errorMessage = e.localizedMessage ?: e.javaClass.simpleName,
+            debugSecret = getLocalAppCheckDebugToken(context)
+        )
     }
 }

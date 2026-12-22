@@ -21,6 +21,7 @@ import com.example.YolDostuApplication
 import com.example.ai.DrivingContextSnapshot
 import com.example.ai.GeminiAssistantUiState
 import com.example.ai.GeminiRoadAssistant
+import com.example.ai.diagnoseAppCheck
 import com.example.location.VoiceTtsStatus
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
@@ -267,6 +268,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun enrichCloudError(err: Throwable): String {
+        val base = err.localizedMessage ?: "Bulut eşitleme başarısız oldu."
+        if (!base.contains("PERMISSION_DENIED", ignoreCase = true)) {
+            return base
+        }
+        val diag = diagnoseAppCheck(app)
+        return when {
+            !diag.tokenAcquired ->
+                "$base\nApp Check (${diag.provider}): token alınamadı (${diag.errorMessage ?: "bilinmeyen hata"})."
+            diag.provider == "debug" && !diag.debugSecret.isNullOrBlank() ->
+                "$base\nApp Check (debug) aktif — cihaz token'ı Firebase Console > App Check'te kayıtlı olmalı."
+            else ->
+                "$base\nApp Check (${diag.provider}): token alındı."
+        }
+    }
+
     private fun syncWithCloudAfterSignIn() {
         val repo = ensureCloudRepo() ?: return
         viewModelScope.launch {
@@ -280,7 +297,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             _cloudSyncState.value = result.fold(
                 onSuccess = { msg -> CloudSyncUiState.Success(msg) },
-                onFailure = { err -> CloudSyncUiState.Error(err.localizedMessage ?: "Bulut eşitleme başarısız oldu.") }
+                onFailure = { err -> CloudSyncUiState.Error(enrichCloudError(err)) }
             )
         }
     }
@@ -308,7 +325,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             _cloudSyncState.value = result.fold(
                 onSuccess = { count -> CloudSyncUiState.Success("Buluta yedeklendi! ($count kayıt güncellendi)") },
-                onFailure = { err -> CloudSyncUiState.Error(err.localizedMessage ?: "Bulut yedeği başarısız.") }
+                onFailure = { err -> CloudSyncUiState.Error(enrichCloudError(err)) }
             )
         }
     }
@@ -329,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             _cloudSyncState.value = result.fold(
                 onSuccess = { count -> CloudSyncUiState.Success("Geri yüklendi! ($count kayıt eşlendi)") },
-                onFailure = { err -> CloudSyncUiState.Error(err.localizedMessage ?: "Geri yükleme başarısız.") }
+                onFailure = { err -> CloudSyncUiState.Error(enrichCloudError(err)) }
             )
         }
     }
@@ -644,9 +661,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Gemini assistant failed", e)
-                _geminiState.value = GeminiAssistantUiState.Error(
-                    e.localizedMessage ?: "Gemini yanıtı alınamadı."
-                )
+                val rawMessage = e.localizedMessage ?: "Gemini yanıtı alınamadı."
+                val isAppCheckError = rawMessage.contains("App Check", ignoreCase = true) ||
+                    rawMessage.contains("attestation", ignoreCase = true)
+                if (isAppCheckError) {
+                    val diag = diagnoseAppCheck(app)
+                    val hint = if (diag.provider == "debug" && !diag.debugSecret.isNullOrBlank()) {
+                        "$rawMessage\n\nBu debug APK için aşağıdaki token'ı kopyalayıp Firebase Console > App Check > Manage debug tokens bölümüne ekleyin."
+                    } else if (!diag.tokenAcquired && !diag.errorMessage.isNullOrBlank()) {
+                        "$rawMessage\nApp Check (${diag.provider}): ${diag.errorMessage}"
+                    } else {
+                        "$rawMessage\nApp Check sağlayıcısı: ${diag.provider}"
+                    }
+                    _geminiState.value = GeminiAssistantUiState.Error(
+                        message = hint,
+                        debugToken = diag.debugSecret
+                    )
+                } else {
+                    _geminiState.value = GeminiAssistantUiState.Error(rawMessage)
+                }
             }
         }
     }

@@ -40,7 +40,10 @@ sealed interface GeminiAssistantUiState {
     data object Loading : GeminiAssistantUiState
     data class Streaming(val text: String) : GeminiAssistantUiState
     data class Success(val text: String) : GeminiAssistantUiState
-    data class Error(val message: String) : GeminiAssistantUiState
+    data class Error(
+        val message: String,
+        val debugToken: String? = null
+    ) : GeminiAssistantUiState
 }
 
 data class DrivingContextSnapshot(
