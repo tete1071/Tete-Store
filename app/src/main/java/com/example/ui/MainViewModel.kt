@@ -15,8 +15,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import android.util.Log
 import com.example.BuildConfig
 import com.example.YolDostuApplication
+import com.example.ai.DrivingContextSnapshot
+import com.example.ai.GeminiAssistantUiState
+import com.example.ai.GeminiRoadAssistant
+import com.example.location.VoiceTtsStatus
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
 import com.example.data.cloud.CloudSyncRepository
@@ -64,7 +69,9 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Job
@@ -167,6 +174,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val authError: StateFlow<String?> = _authError.asStateFlow()
 
     val lastWittyRemark: StateFlow<String?> = app.voiceAlertManager.lastRemark
+    val ttsStatus: StateFlow<VoiceTtsStatus> = app.voiceAlertManager.ttsStatus
+
+    private val geminiAssistant = GeminiRoadAssistant()
+    private val _geminiState = MutableStateFlow<GeminiAssistantUiState>(GeminiAssistantUiState.Idle)
+    val geminiState: StateFlow<GeminiAssistantUiState> = _geminiState.asStateFlow()
+    private var geminiJob: Job? = null
 
     private var cloudSyncRepo: CloudSyncRepository? = null
     private var autoSyncJob: Job? = null
@@ -552,6 +565,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun testWittyRoadRemark() {
         app.voiceAlertManager.speakRandomWittyDemo()
+    }
+
+    private fun buildDrivingSnapshot(): DrivingContextSnapshot {
+        val tel = telemetryState.value
+        val prefs = userPreferences.value
+        val weatherInfo = (weatherState.value as? WeatherUiState.Success)?.info?.takeIf { it.isFromRealLocation }
+        val weatherText = weatherInfo?.let {
+            "${it.locationName}, ${it.temperatureC}°C, ${it.conditionText}"
+        }
+        return DrivingContextSnapshot(
+            driverName = prefs.driverName,
+            speedKmh = tel.currentSpeedKmh.toInt(),
+            speedLimitKmh = tel.speedLimitKmh,
+            avgSpeedKmh = tel.avgSpeedKmh.toInt(),
+            distanceKm = tel.distanceMeters / 1000.0,
+            elapsedMinutes = (tel.elapsedSeconds / 60L).toInt(),
+            slopePercent = tel.roadSlopePercent,
+            weatherSummary = weatherText,
+            carModel = prefs.carModelLabel.ifBlank { prefs.carBrandBadge.label },
+            wittyMode = prefs.wittyVoiceEnabled
+        )
+    }
+
+    fun requestGeminiRoadRemark() {
+        runGeminiRequest { snapshot, onPartial ->
+            geminiAssistant.streamRoadRemark(snapshot, onPartial)
+        }
+    }
+
+    fun requestGeminiBriefing() {
+        runGeminiRequest { snapshot, onPartial ->
+            geminiAssistant.streamBriefing(snapshot, onPartial)
+        }
+    }
+
+    fun askGeminiRoadAssistant(question: String) {
+        val cleaned = question.trim()
+        if (cleaned.isBlank()) return
+        runGeminiRequest { snapshot, onPartial ->
+            geminiAssistant.streamReply(cleaned, snapshot, onPartial)
+        }
+    }
+
+    fun clearGeminiState() {
+        geminiJob?.cancel()
+        geminiJob = null
+        _geminiState.value = GeminiAssistantUiState.Idle
+    }
+
+    private fun runGeminiRequest(
+        block: suspend (DrivingContextSnapshot, (String) -> Unit) -> String
+    ) {
+        geminiJob?.cancel()
+        val snapshot = buildDrivingSnapshot()
+        geminiJob = viewModelScope.launch {
+            _geminiState.value = GeminiAssistantUiState.Loading
+            try {
+                val reply = block(snapshot) { partial ->
+                    if (partial.isNotBlank()) {
+                        _geminiState.value = GeminiAssistantUiState.Streaming(partial)
+                    }
+                }
+                if (reply.isNotBlank()) {
+                    _geminiState.value = GeminiAssistantUiState.Success(reply)
+                    app.voiceAlertManager.speakExternalRemark(reply, flush = true)
+                } else {
+                    _geminiState.value = GeminiAssistantUiState.Error(
+                        "Gemini boş yanıt döndürdü. Lütfen tekrar deneyin."
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("MainViewModel", "Gemini assistant timed out", e)
+                _geminiState.value = GeminiAssistantUiState.Error(
+                    "Bağlantı zaman aşımına uğradı. İnterneti kontrol edip tekrar deneyin."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Gemini assistant failed", e)
+                _geminiState.value = GeminiAssistantUiState.Error(
+                    e.localizedMessage ?: "Gemini yanıtı alınamadı."
+                )
+            }
+        }
     }
 
     fun testWelcomeGreeting(nameInput: String) {

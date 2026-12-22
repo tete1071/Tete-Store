@@ -24,11 +24,13 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -64,6 +67,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.ai.configureAppCheck
 import com.example.auto.mirror.MirrorPermissionActivity
 import com.example.auto.mirror.ScreenMirrorService
 import com.example.data.cloud.GoogleAuthManager
@@ -78,6 +82,7 @@ import com.example.ui.screens.HudMirrorScreen
 import com.example.ui.screens.LiveTvScreen
 import com.example.ui.screens.NearbyPoiScreen
 import com.example.ui.screens.PerformanceAndSensorsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TripDetailScreen
 import com.example.ui.screens.TripsScreen
 import com.example.ui.screens.WeatherScreen
@@ -91,6 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Must run before setContent, ViewModels, or any Firebase operation.
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         val app = application as YolDostuApplication
@@ -125,6 +132,7 @@ private const val ROUTE_ROUTES = "routes"
 private const val ROUTE_WEATHER = "weather"
 private const val ROUTE_RADIO = "radio"
 private const val ROUTE_TV = "tv"
+private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_TRIP_DETAIL = "trip_detail/{tripId}"
 private const val ROUTE_GARAGE = "garage"
 private const val ROUTE_PERFORMANCE = "performance"
@@ -199,6 +207,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val lastWittyRemark by viewModel.lastWittyRemark.collectAsStateWithLifecycle()
+    val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
+    val ttsStatus by viewModel.ttsStatus.collectAsStateWithLifecycle()
     val app = remember(context) { context.applicationContext as YolDostuApplication }
     val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -283,7 +293,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
             NavTab(ROUTE_ROUTES, R.string.nav_routes, Icons.Rounded.Route, Icons.Outlined.Route),
             NavTab(ROUTE_WEATHER, R.string.nav_weather, Icons.Rounded.Cloud, Icons.Outlined.Cloud),
             NavTab(ROUTE_RADIO, R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio),
-            NavTab(ROUTE_TV, R.string.nav_tv, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv)
+            NavTab(ROUTE_TV, R.string.nav_tv, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv),
+            NavTab(ROUTE_SETTINGS, R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings)
         )
     }
 
@@ -322,7 +333,14 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                                         contentDescription = label
                                     )
                                 },
-                                label = { Text(label) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag("nav_tab_${tab.route}")
                             )
                         }
@@ -386,6 +404,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onDropPin = { cat, lbl -> viewModel.dropRoutePin(cat, lbl) },
                             onAcknowledgeBreak = { viewModel.acknowledgeBreakReminder() },
                             onOpenGarage = { navController.navigate(ROUTE_GARAGE) },
+                            onOpenSettings = { navigateTab(ROUTE_SETTINGS) },
                             onOpenPerformance = { navController.navigate(ROUTE_PERFORMANCE) },
                             onOpenPois = { navController.navigate(ROUTE_POIS) },
                             onOpenHud = { navController.navigate(ROUTE_HUD) },
@@ -628,6 +647,51 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onClearCustomChannels = { viewModel.clearCustomTvChannels() },
                             onClearM3uState = { viewModel.clearM3uImportState() },
                             onConfirmPassenger = { viewModel.confirmPassengerOverride() }
+                        )
+                    }
+
+                    composable(ROUTE_SETTINGS) {
+                        SettingsScreen(
+                            userPreferences = userPreferences,
+                            googleUser = googleUser,
+                            cloudSyncState = cloudSyncState,
+                            authError = authError,
+                            onAuthError = { viewModel.onGoogleSignInError(it) },
+                            onClearAuthError = { viewModel.clearAuthError() },
+                            onCloudSyncNow = { viewModel.syncAllToCloudNow() },
+                            onCloudRestoreNow = { viewModel.restoreAllFromCloudNow() },
+                            onGoogleSignOut = { viewModel.signOutGoogle(context) },
+                            updateUiState = updateUiState,
+                            onSaveUpdateRepo = { viewModel.setGithubUpdateRepo(it) },
+                            onCheckForUpdate = { viewModel.checkForAppUpdate(it) },
+                            backupUiState = backupUiState,
+                            onExportBackup = { viewModel.exportSettingsBackup(it) },
+                            onImportBackup = { viewModel.importSettingsBackup(it) },
+                            geminiState = geminiState,
+                            ttsStatus = ttsStatus,
+                            onRequestGeminiRemark = { viewModel.requestGeminiRoadRemark() },
+                            onRequestGeminiBriefing = { viewModel.requestGeminiBriefing() },
+                            onAskGeminiQuestion = { viewModel.askGeminiRoadAssistant(it) },
+                            onClearGeminiState = { viewModel.clearGeminiState() },
+                            lastWittyRemark = lastWittyRemark,
+                            onSaveDriverName = { viewModel.setDriverName(it) },
+                            onTestWelcomeVoice = { viewModel.testWelcomeGreeting(it) },
+                            onToggleSpeedLimitAlert = { viewModel.setSpeedLimitAlertEnabled(it) },
+                            onSelectSpeedLimit = { viewModel.setSpeedLimit(it) },
+                            onToggleWittyVoice = { viewModel.setWittyVoiceEnabled(it) },
+                            onTestWittyVoice = { viewModel.testWittyRoadRemark() },
+                            isMirroring = mirrorState.isMirroring,
+                            onRequestRuntimePermissions = { requestPermissions() },
+                            onStartMirrorFromPhone = { MirrorPermissionActivity.launch(context) },
+                            onStopMirrorFromPhone = { ScreenMirrorService.stop(context) },
+                            onSelectThemePreset = { viewModel.setThemePreset(it) },
+                            onSelectWallpaperStyle = { viewModel.setAutoWallpaperStyle(it) },
+                            onSelectCarBrandBadge = { viewModel.setCarBrandBadge(it) },
+                            onToggleCinemaNightMode = { viewModel.setCinemaNightMode(it) },
+                            onToggleAmbientEdgeGlow = { viewModel.setAmbientEdgeGlowEnabled(it) },
+                            onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
+                            onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
+                            onOpenGarage = { navController.navigate(ROUTE_GARAGE) }
                         )
                     }
                 }

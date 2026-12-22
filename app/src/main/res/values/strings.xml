@@ -5,7 +5,8 @@
     <string name="nav_routes">Rotalar</string>
     <string name="nav_weather">Hava</string>
     <string name="nav_radio">Radyo</string>
-    <string name="nav_tv">Canlı TV</string>
+    <string name="nav_tv">TV</string>
+    <string name="nav_settings">Ayarlar</string>
 
     <string name="radio_title">Dünya Radyoları</string>
     <string name="radio_search_hint">İstasyon, ülke veya tür ara...</string>

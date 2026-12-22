@@ -147,6 +147,7 @@ fun DriveDashboardScreen(
     onDropPin: (category: String, label: String) -> Unit = { _, _ -> },
     onAcknowledgeBreak: () -> Unit = {},
     onOpenGarage: () -> Unit = {},
+    onOpenSettings: () -> Unit = onOpenGarage,
     onOpenPerformance: () -> Unit = {},
     onOpenPois: () -> Unit = {},
     onOpenHud: () -> Unit = {},
@@ -313,7 +314,7 @@ fun DriveDashboardScreen(
             if (!isFullscreen) {
                 CompactGoogleSignInBanner(
                     googleUser = googleUser,
-                    onOpenAccountSettings = onOpenGarage,
+                    onOpenAccountSettings = onOpenSettings,
                     onAuthError = onAuthError
                 )
             }

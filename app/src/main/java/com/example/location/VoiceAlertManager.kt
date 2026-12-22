@@ -1,6 +1,12 @@
 package com.example.location
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 enum class RoadCondition {
@@ -19,11 +26,39 @@ enum class RoadCondition {
     NIGHT_DRIVE
 }
 
+enum class VoiceTtsStatus {
+    INITIALIZING,
+    READY_TR,
+    READY_FALLBACK,
+    UNAVAILABLE
+}
+
 class VoiceAlertManager(context: Context) {
 
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val guidanceAudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val activeUtterances = AtomicInteger(0)
+    private var hasAudioFocus: Boolean = false
+
+    private val initLock = Any()
+    @Volatile
     private var tts: TextToSpeech? = null
     @Volatile
+    private var isInitializing: Boolean = false
+    @Volatile
     private var isReady: Boolean = false
+    @Volatile
+    private var lastInitAttemptMillis: Long = 0L
+    @Volatile
+    private var isShutdown: Boolean = false
+
     @Volatile
     var isEnabled: Boolean = true
     @Volatile
@@ -35,10 +70,15 @@ class VoiceAlertManager(context: Context) {
     @Volatile
     private var pendingWelcomeText: String? = null
     @Volatile
+    private var pendingPriorityText: String? = null
+    @Volatile
     private var hasSpokenSessionWelcome: Boolean = false
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _ttsStatus = MutableStateFlow(VoiceTtsStatus.INITIALIZING)
+    val ttsStatus: StateFlow<VoiceTtsStatus> = _ttsStatus.asStateFlow()
 
     private val _lastRemark = MutableStateFlow<String?>(null)
     val lastRemark: StateFlow<String?> = _lastRemark.asStateFlow()
@@ -49,42 +89,187 @@ class VoiceAlertManager(context: Context) {
     private var lastAnyRoadMoodMillis: Long = 0L
     private val lastConditionMillis = ConcurrentHashMap<RoadCondition, Long>()
     private val lastPhraseIndex = ConcurrentHashMap<String, Int>()
+    private val utteranceCounter = AtomicInteger(0)
 
     init {
-        runCatching {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val trLocale = Locale.forLanguageTag("tr-TR")
-                    val res = tts?.setLanguage(trLocale)
-                    isReady = res != TextToSpeech.LANG_MISSING_DATA &&
-                        res != TextToSpeech.LANG_NOT_SUPPORTED
-                    tts?.setSpeechRate(1.03f)
-                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                            _isSpeaking.value = true
-                        }
+        ensureInitialized(force = true)
+    }
 
-                        override fun onDone(utteranceId: String?) {
-                            _isSpeaking.value = false
-                        }
+    private fun ensureInitialized(force: Boolean = false) {
+        if (isShutdown) return
+        val now = System.currentTimeMillis()
+        synchronized(initLock) {
+            if (isReady && tts != null) return
+            if (isInitializing) return
+            if (!force && now - lastInitAttemptMillis < INIT_RETRY_COOLDOWN_MS) return
+            isInitializing = true
+            lastInitAttemptMillis = now
+            _ttsStatus.value = VoiceTtsStatus.INITIALIZING
+        }
 
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            _isSpeaking.value = false
-                        }
-
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            _isSpeaking.value = false
-                        }
-                    })
-
-                    val queued = pendingWelcomeText
-                    if (isReady && isEnabled && !queued.isNullOrBlank() && !hasSpokenSessionWelcome) {
-                        hasSpokenSessionWelcome = true
-                        pendingWelcomeText = null
-                        speak(queued, flush = false)
-                    }
+        mainHandler.post {
+            if (isShutdown) {
+                synchronized(initLock) { isInitializing = false }
+                return@post
+            }
+            runCatching {
+                runCatching { tts?.shutdown() }
+                tts = TextToSpeech(appContext) { status ->
+                    handleInitResult(status)
                 }
+            }.onFailure {
+                synchronized(initLock) {
+                    isInitializing = false
+                    isReady = false
+                }
+                _ttsStatus.value = VoiceTtsStatus.UNAVAILABLE
+            }
+        }
+    }
+
+    private fun handleInitResult(status: Int) {
+        if (isShutdown) {
+            synchronized(initLock) {
+                isInitializing = false
+                isReady = false
+            }
+            runCatching { tts?.shutdown() }
+            tts = null
+            return
+        }
+
+        val engine = tts
+        if (status != TextToSpeech.SUCCESS || engine == null) {
+            synchronized(initLock) {
+                isInitializing = false
+                isReady = false
+            }
+            _ttsStatus.value = VoiceTtsStatus.UNAVAILABLE
+            return
+        }
+
+        val readyStatus = configureEngine(engine)
+        synchronized(initLock) {
+            isInitializing = false
+            isReady = readyStatus != VoiceTtsStatus.UNAVAILABLE
+        }
+        _ttsStatus.value = readyStatus
+
+        if (readyStatus != VoiceTtsStatus.UNAVAILABLE) {
+            val priority = pendingPriorityText
+            val queuedWelcome = pendingWelcomeText
+            pendingPriorityText = null
+            if (!priority.isNullOrBlank()) {
+                speak(priority, flush = true)
+            } else if (isEnabled && !queuedWelcome.isNullOrBlank() && !hasSpokenSessionWelcome) {
+                hasSpokenSessionWelcome = true
+                pendingWelcomeText = null
+                speak(queuedWelcome, flush = false)
+            }
+        }
+    }
+
+    private fun configureEngine(engine: TextToSpeech): VoiceTtsStatus {
+        runCatching {
+            engine.setAudioAttributes(guidanceAudioAttributes)
+            engine.setSpeechRate(1.02f)
+            engine.setPitch(1.0f)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    _isSpeaking.value = true
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    onUtteranceFinished()
+                }
+
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    onUtteranceFinished()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    onUtteranceFinished(hadError = true)
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    onUtteranceFinished(hadError = true)
+                }
+            })
+        }
+
+        val trLocale = Locale.forLanguageTag("tr-TR")
+        val trResult = runCatching { engine.setLanguage(trLocale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        if (trResult != TextToSpeech.LANG_MISSING_DATA &&
+            trResult != TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            return VoiceTtsStatus.READY_TR
+        }
+
+        val fallbackLocale = Locale.getDefault()
+        val fallbackResult = runCatching { engine.setLanguage(fallbackLocale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        return if (fallbackResult != TextToSpeech.LANG_MISSING_DATA &&
+            fallbackResult != TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            VoiceTtsStatus.READY_FALLBACK
+        } else {
+            VoiceTtsStatus.UNAVAILABLE
+        }
+    }
+
+    private fun onUtteranceFinished(hadError: Boolean = false) {
+        val remaining = activeUtterances.decrementAndGet().coerceAtLeast(0)
+        if (remaining == 0) {
+            activeUtterances.set(0)
+            _isSpeaking.value = false
+            abandonAudioFocus()
+        }
+        if (hadError && !isShutdown) {
+            synchronized(initLock) {
+                isReady = false
+            }
+            ensureInitialized(force = false)
+        }
+    }
+
+    private fun requestAudioFocus() {
+        val manager = audioManager ?: return
+        if (hasAudioFocus) return
+        val granted = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = audioFocusRequest ?: AudioFocusRequest.Builder(
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+                    .setAudioAttributes(guidanceAudioAttributes)
+                    .setWillPauseWhenDucked(false)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build()
+                    .also { audioFocusRequest = it }
+                manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_NOTIFICATION,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        }.getOrDefault(false)
+        hasAudioFocus = granted
+    }
+
+    private fun abandonAudioFocus() {
+        val manager = audioManager ?: return
+        if (!hasAudioFocus) return
+        hasAudioFocus = false
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(null)
             }
         }
     }
@@ -105,7 +290,11 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceSpeedLimitExceeded(currentKmh: Int, limitKmh: Int) {
-        if (!isEnabled || !isSpeedLimitAlertEnabled || !isReady || limitKmh <= 0) return
+        if (!isEnabled || !isSpeedLimitAlertEnabled || limitKmh <= 0) return
+        if (!isReady) {
+            ensureInitialized()
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastSpeedAlertMillis < 24_000L) return
         lastSpeedAlertMillis = now
@@ -132,7 +321,11 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceWeatherHazard(tip: String) {
-        if (!isEnabled || !isReady || tip.isBlank()) return
+        if (!isEnabled || tip.isBlank()) return
+        if (!isReady) {
+            ensureInitialized()
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastWeatherAlertMillis < 180_000L) return
         lastWeatherAlertMillis = now
@@ -153,7 +346,11 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceAutoTripStarted() {
-        if (!isEnabled || !isReady) return
+        if (!isEnabled) return
+        if (!isReady) {
+            ensureInitialized()
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastTripAlertMillis < 30_000L) return
         lastTripAlertMillis = now
@@ -173,7 +370,11 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceParkedCarSaved() {
-        if (!isEnabled || !isReady) return
+        if (!isEnabled) return
+        if (!isReady) {
+            ensureInitialized()
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastTripAlertMillis < 10_000L) return
         lastTripAlertMillis = now
@@ -193,7 +394,11 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun announceBreakReminder(minutesDriven: Int) {
-        if (!isEnabled || !isReady) return
+        if (!isEnabled) return
+        if (!isReady) {
+            ensureInitialized()
+            return
+        }
         val msg = if (isWittyModeEnabled) {
             pickUnique(
                 "break",
@@ -210,7 +415,11 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun maybeAnnounceRoadCondition(condition: RoadCondition) {
-        if (!isEnabled || !isWittyModeEnabled || !isReady) return
+        if (!isEnabled || !isWittyModeEnabled) return
+        if (!isReady) {
+            ensureInitialized()
+            return
+        }
         val now = System.currentTimeMillis()
         // Keep road banter charming & rare: at least 4 min global, 12 min per condition.
         if (now - lastAnyRoadMoodMillis < 240_000L) return
@@ -270,7 +479,8 @@ class VoiceAlertManager(context: Context) {
         if (isReady) {
             speak(msg, flush = true)
         } else {
-            pendingWelcomeText = msg
+            pendingPriorityText = msg
+            ensureInitialized(force = true)
         }
         return msg
     }
@@ -283,43 +493,85 @@ class VoiceAlertManager(context: Context) {
             speak(summary, flush = false)
         } else {
             pendingWelcomeText = summary
+            ensureInitialized()
         }
     }
 
     fun speakTestGreeting(summary: String) {
         if (summary.isBlank()) return
+        _lastRemark.value = summary
         if (isReady) {
             speak(summary, flush = true)
         } else {
-            pendingWelcomeText = summary
+            pendingPriorityText = summary
+            ensureInitialized(force = true)
+        }
+    }
+
+    fun speakExternalRemark(text: String, flush: Boolean = true) {
+        val cleaned = text.trim()
+        if (!isEnabled || cleaned.isBlank()) return
+        _lastRemark.value = cleaned
+        if (isReady) {
+            speak(cleaned, flush = flush)
+        } else {
+            pendingPriorityText = cleaned
+            ensureInitialized(force = true)
         }
     }
 
     fun stopSpeaking() {
         runCatching { tts?.stop() }
+        activeUtterances.set(0)
         _isSpeaking.value = false
+        abandonAudioFocus()
     }
 
     private fun speak(text: String, flush: Boolean) {
+        if (isShutdown || text.isBlank()) return
+        val engine = tts
+        if (!isReady || engine == null) {
+            ensureInitialized()
+            return
+        }
         _lastRemark.value = text
-        runCatching {
-            val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            tts?.speak(text, mode, null, "yoldostu_${System.currentTimeMillis()}")
+        requestAudioFocus()
+        if (flush) {
+            activeUtterances.set(1)
+        } else {
+            activeUtterances.incrementAndGet()
+        }
+        val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        val utteranceId = "yoldostu_${utteranceCounter.incrementAndGet()}"
+        val result = runCatching {
+            engine.speak(text, mode, null, utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
+        if (result == TextToSpeech.ERROR) {
+            onUtteranceFinished(hadError = true)
         }
     }
 
     fun shutdown() {
+        isShutdown = true
+        pendingWelcomeText = null
+        pendingPriorityText = null
+        activeUtterances.set(0)
+        _isSpeaking.value = false
+        abandonAudioFocus()
         runCatching {
             tts?.stop()
             tts?.shutdown()
         }
-        pendingWelcomeText = null
-        _isSpeaking.value = false
-        tts = null
-        isReady = false
+        synchronized(initLock) {
+            tts = null
+            isReady = false
+            isInitializing = false
+        }
     }
 
     companion object {
+        private const val INIT_RETRY_COOLDOWN_MS = 5_000L
+
         fun formatWelcomeGreeting(
             rawName: String,
             locationName: String? = null,
