@@ -31,6 +31,7 @@ import com.example.data.cloud.GoogleAuthManager
 import com.example.data.cloud.GoogleUserProfile
 import com.example.data.cloud.authStateFlow
 import com.example.data.cloud.toGoogleUserProfile
+import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
@@ -555,6 +556,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAmbientEdgeGlowEnabled(enabled: Boolean) {
         viewModelScope.launch {
             app.userPreferencesRepository.setAmbientEdgeGlowEnabled(enabled)
+        }
+    }
+
+    fun setAutoRightPanelMode(mode: AutoRightPanelMode) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setAutoRightPanelMode(mode)
         }
     }
 

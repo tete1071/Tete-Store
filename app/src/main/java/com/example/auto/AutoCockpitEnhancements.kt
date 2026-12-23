@@ -103,6 +103,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
+import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
@@ -1303,9 +1304,11 @@ fun AutoStyleCustomizerDialog(
     licensePlate: String = "",
     cinemaNightMode: Boolean,
     ambientEdgeGlowEnabled: Boolean = true,
+    activeRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
     onSelectTheme: (CockpitThemePreset) -> Unit,
     onSelectWallpaper: (AutoWallpaperStyle) -> Unit,
     onSelectBrand: (CarBrandBadge) -> Unit,
+    onSelectRightPanelMode: (AutoRightPanelMode) -> Unit = {},
     onToggleCinemaNightMode: () -> Unit,
     onToggleAmbientEdgeGlow: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -1421,6 +1424,19 @@ fun AutoStyleCustomizerDialog(
                         Switch(
                             checked = ambientEdgeGlowEnabled,
                             onCheckedChange = { onToggleAmbientEdgeGlow() }
+                        )
+                    }
+                }
+
+                // Right panel mode selector (Harita / YouTube / YT Music)
+                Text("Sağ Panel (Harita / Medya)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AutoRightPanelMode.entries, key = { it.name }) { mode ->
+                        FilterChip(
+                            selected = activeRightPanelMode == mode,
+                            onClick = { onSelectRightPanelMode(mode) },
+                            label = { Text(mode.label, maxLines = 1) },
+                            modifier = Modifier.height(48.dp)
                         )
                     }
                 }

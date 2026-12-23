@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ai.GeminiAssistantUiState
+import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
@@ -72,6 +73,7 @@ fun SettingsScreen(
     onRequestRuntimePermissions: () -> Unit,
     onStartMirrorFromPhone: () -> Unit,
     onStopMirrorFromPhone: () -> Unit,
+    onSelectAutoRightPanelMode: (AutoRightPanelMode) -> Unit = {},
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit,
     onSelectCarBrandBadge: (CarBrandBadge) -> Unit,
@@ -154,6 +156,7 @@ fun SettingsScreen(
                 item {
                     ThemeAndDriveSettingsCard(
                         userPreferences = userPreferences,
+                        onSelectAutoRightPanelMode = onSelectAutoRightPanelMode,
                         onSelectThemePreset = onSelectThemePreset,
                         onSelectWallpaperStyle = onSelectWallpaperStyle,
                         onSelectCarBrandBadge = onSelectCarBrandBadge,

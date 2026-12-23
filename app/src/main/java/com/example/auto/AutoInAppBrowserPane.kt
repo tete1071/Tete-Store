@@ -11,10 +11,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,11 +25,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -91,6 +96,9 @@ fun AutoInAppBrowserPane(
     scrollEvents: SharedFlow<Float>?,
     onSwitchMode: (isMusic: Boolean) -> Unit,
     onExitToApps: () -> Unit,
+    compact: Boolean = false,
+    onShowMap: (() -> Unit)? = null,
+    onExpand: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
@@ -122,92 +130,247 @@ fun AutoInAppBrowserPane(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color(0xFF0A0E14))
     ) {
-        // Compact car-friendly browser bar (no screen-mirror permission needed)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilledIconButton(
-                onClick = {
-                    val view = webViewRef
-                    if (view != null && view.canGoBack()) {
-                        view.goBack()
-                    } else {
-                        onExitToApps()
-                    }
-                },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
-            }
-
-            FilledIconButton(
-                onClick = { webViewRef?.loadUrl(homeUrl) },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(Icons.Rounded.Home, contentDescription = "Ana Sayfa")
-            }
-
-            FilledIconButton(
-                onClick = {
-                    initFailed = false
-                    webViewRef?.reload()
-                },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
-            }
-
-            Column(
+        if (compact) {
+            // Sleek single-line header for the embedded cockpit map/media card
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 6.dp)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = pageTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Uygulama içi tarayıcı • Telefon ekranı gerekmez",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accents.emerald,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                FilledIconButton(
+                    onClick = {
+                        val view = webViewRef
+                        if (view != null && view.canGoBack()) {
+                            view.goBack()
+                        } else {
+                            onShowMap?.invoke() ?: onExitToApps()
+                        }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Geri",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
 
-            Button(
-                onClick = { onSwitchMode(!isMusic) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isMusic) accents.coral else accents.amber,
-                    contentColor = if (isMusic) Color.White else Color.Black
-                ),
-                modifier = Modifier.height(48.dp)
+                FilledIconButton(
+                    onClick = { webViewRef?.loadUrl(homeUrl) },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Home,
+                        contentDescription = "Ana Sayfa",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                FilledIconButton(
+                    onClick = {
+                        initFailed = false
+                        webViewRef?.reload()
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Yenile",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (onShowMap != null) {
+                    Surface(
+                        onClick = onShowMap,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.45f)),
+                        shape = CircleShape,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Map,
+                                contentDescription = "Harita",
+                                tint = accents.cyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Harita",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { onSwitchMode(!isMusic) },
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isMusic) accents.coral else accents.amber,
+                        contentColor = if (isMusic) Color.White else Color.Black
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isMusic) "YT" else "Müzik",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                if (onExpand != null) {
+                    FilledIconButton(
+                        onClick = onExpand,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = "Tam Ekran Aç",
+                            tint = accents.cyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            // Full car-friendly browser bar (no screen-mirror permission needed)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = if (isMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isMusic) "YouTube" else "YT Music", maxLines = 1)
+                FilledIconButton(
+                    onClick = {
+                        val view = webViewRef
+                        if (view != null && view.canGoBack()) {
+                            view.goBack()
+                        } else {
+                            onExitToApps()
+                        }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
+                }
+
+                FilledIconButton(
+                    onClick = { webViewRef?.loadUrl(homeUrl) },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Home, contentDescription = "Ana Sayfa")
+                }
+
+                FilledIconButton(
+                    onClick = {
+                        initFailed = false
+                        webViewRef?.reload()
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                ) {
+                    Text(
+                        text = pageTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Uygulama içi tarayıcı • Telefon ekranı gerekmez",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accents.emerald,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (onShowMap != null) {
+                    Surface(
+                        onClick = onShowMap,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Rounded.Map, contentDescription = null, tint = accents.cyan, modifier = Modifier.size(18.dp))
+                            Text("Harita", style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1)
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { onSwitchMode(!isMusic) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isMusic) accents.coral else accents.amber,
+                        contentColor = if (isMusic) Color.White else Color.Black
+                    ),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isMusic) "YouTube" else "YT Music", maxLines = 1)
+                }
             }
         }
 
@@ -215,7 +378,9 @@ fun AutoInAppBrowserPane(
             LinearProgressIndicator(
                 progress = { progress / 100f },
                 color = if (isMusic) accents.amber else accents.coral,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
             )
         }
 
@@ -224,25 +389,30 @@ fun AutoInAppBrowserPane(
                 color = accents.amber.copy(alpha = 0.16f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(8.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                shape = RoundedCornerShape(6.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WarningAmber,
                         contentDescription = null,
                         tint = accents.amber,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (compact) 14.dp else 18.dp)
                     )
                     Text(
-                        text = "Sürüş sırasında gözünüzü yoldan ayırmayın. Sadece ses için YT Music kullanabilirsiniz.",
+                        text = if (compact) {
+                            "Sürüş güvenliği: Gözünüzü yoldan ayırmayın."
+                        } else {
+                            "Sürüş sırasında gözünüzü yoldan ayırmayın. Sadece ses için YT Music kullanabilirsiniz."
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = accents.amber,
-                        maxLines = 2
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -253,32 +423,46 @@ fun AutoInAppBrowserPane(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(20.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = "Gömülü tarayıcı bu araç ekranında başlatılamadı.",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Tekrar deneyebilir veya Uygulamalar listesinden telefon görünümünü açabilirsiniz.",
+                        text = "Tekrar deneyebilir veya Harita görünümüne dönebilirsiniz.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            initFailed = false
-                            lastLoadedMode = null
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("Tekrar Dene")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                initFailed = false
+                                lastLoadedMode = null
+                            },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Tekrar Dene")
+                        }
+                        if (onShowMap != null) {
+                            Button(
+                                onClick = onShowMap,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Harita")
+                            }
+                        }
                     }
                 }
             } else {

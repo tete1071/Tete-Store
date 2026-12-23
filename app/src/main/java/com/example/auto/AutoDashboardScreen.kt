@@ -33,6 +33,7 @@ import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
 import com.example.auto.mirror.MirrorPermissionActivity
+import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
@@ -384,7 +385,8 @@ class AutoDashboardScreen(
                     } else {
                         current.pipMode
                     },
-                    isMirrorViewActive = tabId == TAB_APPS && app.screenMirrorHolder.state.value.isMirroring
+                    isMirrorViewActive = tabId == TAB_APPS && app.screenMirrorHolder.state.value.isMirroring,
+                    expandBrowserOnAppsOpen = false
                 )
             }
         }
@@ -694,6 +696,39 @@ class AutoDashboardScreen(
         surfaceState?.update { it.copy(showStyleDialog = show) }
     }
 
+    override fun onSetRightPanelContent(content: AutoRightPanelContent) {
+        surfaceState?.update { it.copy(rightPanelOverride = content, expandBrowserOnAppsOpen = false) }
+    }
+
+    override fun onSetAutoRightPanelMode(mode: AutoRightPanelMode) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setAutoRightPanelMode(mode)
+        }
+        surfaceState?.update {
+            it.copy(
+                rightPanelOverride = AutoRightPanelContent.DEFAULT,
+                expandBrowserOnAppsOpen = false
+            )
+        }
+        CarToast.makeText(carContext, "Sağ panel: ${mode.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onOpenBrowserFullscreen(isMusic: Boolean) {
+        activeTabId = TAB_APPS
+        surfaceState?.update {
+            it.copy(
+                activeTabId = TAB_APPS,
+                rightPanelOverride = if (isMusic) AutoRightPanelContent.YT_MUSIC else AutoRightPanelContent.YOUTUBE,
+                expandBrowserOnAppsOpen = true,
+                isMirrorViewActive = false,
+                isTvVideoActive = false,
+                showTvChannelGrid = false,
+                showStyleDialog = false
+            )
+        }
+        invalidateSafe()
+    }
+
     override fun onSetPipMode(mode: AutoPipMode) {
         if (mode == AutoPipMode.TV) {
             mediaController?.pause()
@@ -819,24 +854,8 @@ class AutoDashboardScreen(
             }
 
             else -> {
-                mapActionStripBuilder
-                    .addAction(
-                        Action.Builder()
-                            .setIcon(
-                                tintedIcon(
-                                    if (telemetry.isTracking) R.drawable.ic_car_stop else R.drawable.ic_car_play,
-                                    if (telemetry.isTracking) CarColor.RED else CarColor.PRIMARY
-                                )
-                            )
-                            .setOnClickListener { onToggleTrip() }
-                            .build()
-                    )
-                    .addAction(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_car_speed, CarColor.YELLOW))
-                            .setOnClickListener { onCycleSpeedLimit() }
-                            .build()
-                    )
+                // Bitir/Başlat and Limit buttons are already placed prominently inside the speedometer card.
+                // Keeping MapActionStrip minimal avoids covering the radio bar and bottom quick-action dock.
             }
         }
 

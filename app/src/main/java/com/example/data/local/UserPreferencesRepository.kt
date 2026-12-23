@@ -54,6 +54,13 @@ enum class AutoWallpaperStyle(val label: String) {
     NIGHT_AURORA("Gece Aurora")
 }
 
+enum class AutoRightPanelMode(val label: String, val description: String) {
+    AUTO_MEDIA("Otomatik (YT/Müzik)", "YouTube veya YT Music açıldığında harita yerine sağ panelde oynatır"),
+    MAP("Sadece Harita", "Sağ panelde varsayılan olarak canlı harita görünür"),
+    YOUTUBE("YouTube", "Android Auto açıldığında sağ panelde YouTube oynatır"),
+    YT_MUSIC("YT Music", "Android Auto açıldığında sağ panelde YT Music oynatır")
+}
+
 enum class CarBrandBadge(val label: String, val monogram: String) {
     YOLDOSTU("YolDostu", "YD"),
     MAZDA("Mazda", "MZ"),
@@ -131,7 +138,8 @@ data class UserPreferences(
     val driverName: String = "",
     val speedLimitAlertEnabled: Boolean = true,
     val speedLimitKmh: Int = 90,
-    val wittyVoiceEnabled: Boolean = true
+    val wittyVoiceEnabled: Boolean = true,
+    val autoRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA
 )
 
 const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
@@ -173,6 +181,7 @@ class UserPreferencesRepository(private val context: Context) {
         val speedLimitAlertEnabled = booleanPreferencesKey("speed_limit_alert_enabled")
         val speedLimitKmh = intPreferencesKey("speed_limit_kmh")
         val wittyVoiceEnabled = booleanPreferencesKey("witty_voice_enabled")
+        val autoRightPanelMode = stringPreferencesKey("auto_right_panel_mode")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -196,6 +205,9 @@ class UserPreferencesRepository(private val context: Context) {
         val brand = runCatching {
             CarBrandBadge.valueOf(prefs[Keys.carBrand] ?: CarBrandBadge.MAZDA.name)
         }.getOrDefault(CarBrandBadge.MAZDA)
+        val rightPanelMode = runCatching {
+            AutoRightPanelMode.valueOf(prefs[Keys.autoRightPanelMode] ?: AutoRightPanelMode.AUTO_MEDIA.name)
+        }.getOrDefault(AutoRightPanelMode.AUTO_MEDIA)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -249,7 +261,8 @@ class UserPreferencesRepository(private val context: Context) {
             driverName = prefs[Keys.driverName].orEmpty(),
             speedLimitAlertEnabled = prefs[Keys.speedLimitAlertEnabled] ?: true,
             speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90,
-            wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true
+            wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true,
+            autoRightPanelMode = rightPanelMode
         )
     }
 
@@ -342,6 +355,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAmbientEdgeGlowEnabled(enabled: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.ambientEdgeGlow] = enabled
+        }
+    }
+
+    suspend fun setAutoRightPanelMode(mode: AutoRightPanelMode) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.autoRightPanelMode] = mode.name
         }
     }
 
@@ -489,6 +508,7 @@ class UserPreferencesRepository(private val context: Context) {
             put("speedLimitAlertEnabled", p.speedLimitAlertEnabled)
             put("speedLimitKmh", p.speedLimitKmh)
             put("wittyVoiceEnabled", p.wittyVoiceEnabled)
+            put("autoRightPanelMode", p.autoRightPanelMode.name)
             p.homePlace?.let { h ->
                 put("homePlace", JSONObject().apply {
                     put("lat", h.latitude)
@@ -563,6 +583,9 @@ class UserPreferencesRepository(private val context: Context) {
             if (obj.has("speedLimitAlertEnabled")) prefs[Keys.speedLimitAlertEnabled] = obj.optBoolean("speedLimitAlertEnabled", true)
             if (obj.has("speedLimitKmh")) prefs[Keys.speedLimitKmh] = obj.optInt("speedLimitKmh", 90).coerceIn(0, 200)
             if (obj.has("wittyVoiceEnabled")) prefs[Keys.wittyVoiceEnabled] = obj.optBoolean("wittyVoiceEnabled", true)
+            obj.optString("autoRightPanelMode").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { AutoRightPanelMode.valueOf(raw) }.getOrNull()?.let { prefs[Keys.autoRightPanelMode] = it.name }
+            }
 
             obj.optJSONObject("homePlace")?.let { h ->
                 prefs[Keys.homeLat] = h.optDouble("lat")

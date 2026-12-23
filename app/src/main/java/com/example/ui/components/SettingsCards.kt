@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.auto.AutoBrandBadgeEmblem
+import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
@@ -600,6 +601,7 @@ fun BackupRestoreSettingsCard(
 @Composable
 fun ThemeAndDriveSettingsCard(
     userPreferences: UserPreferences,
+    onSelectAutoRightPanelMode: (AutoRightPanelMode) -> Unit = {},
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit,
     onSelectCarBrandBadge: (CarBrandBadge) -> Unit,
@@ -612,6 +614,34 @@ fun ThemeAndDriveSettingsCard(
     val accents = LocalCockpitAccents.current
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Android Auto Sağ Panel (Harita / Medya)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    userPreferences.autoRightPanelMode.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AutoRightPanelMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = userPreferences.autoRightPanelMode == mode,
+                            onClick = { onSelectAutoRightPanelMode(mode) },
+                            label = { Text(mode.label) },
+                            modifier = Modifier.testTag("auto_right_panel_mode_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
         Card(shape = RoundedCornerShape(16.dp)) {
             Column(
                 modifier = Modifier.padding(14.dp),
