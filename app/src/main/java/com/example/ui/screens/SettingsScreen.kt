@@ -42,6 +42,7 @@ import com.example.ui.components.AppUpdateSettingsCard
 import com.example.ui.components.BackgroundPermissionsCard
 import com.example.ui.components.BackupRestoreSettingsCard
 import com.example.ui.components.GeminiAssistantCard
+import com.example.ui.components.NavigationTrafficSettingsCard
 import com.example.ui.components.ThemeAndDriveSettingsCard
 import com.example.ui.components.VoiceAssistantSettingsCard
 import com.example.ui.theme.LocalCockpitAccents
@@ -83,6 +84,8 @@ fun SettingsScreen(
     onToggleAmbientEdgeGlow: (Boolean) -> Unit,
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
+    onToggleTrafficLayer: (Boolean) -> Unit = {},
+    onSaveTomTomApiKey: (String) -> Unit = {},
     onOpenGarage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -123,6 +126,14 @@ fun SettingsScreen(
                         updateUiState = updateUiState,
                         onSaveUpdateRepo = onSaveUpdateRepo,
                         onCheckForUpdate = onCheckForUpdate
+                    )
+                }
+                item {
+                    NavigationTrafficSettingsCard(
+                        trafficLayerEnabled = userPreferences.trafficLayerEnabled,
+                        tomtomApiKey = userPreferences.tomtomApiKey,
+                        onToggleTrafficLayer = onToggleTrafficLayer,
+                        onSaveTomTomApiKey = onSaveTomTomApiKey
                     )
                 }
                 item {

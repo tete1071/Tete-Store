@@ -104,7 +104,10 @@ fun RoutePathCanvas(
     onToggleFullscreen: (() -> Unit)? = null,
     isFullscreen: Boolean = false,
     pois: List<NearbyPoi> = emptyList(),
-    routePins: List<RoutePinEntity> = emptyList()
+    routePins: List<RoutePinEntity> = emptyList(),
+    navigationRoute: List<Pair<Double, Double>> = emptyList(),
+    showTrafficLayer: Boolean = false,
+    tomtomApiKey: String = ""
 ) {
     val context = LocalContext.current
     val accents = LocalCockpitAccents.current
@@ -116,6 +119,10 @@ fun RoutePathCanvas(
     var panOffsetPx by remember { mutableStateOf(Offset.Zero) }
 
     val loadedTiles = remember { mutableStateMapOf<TileCoord, Bitmap>() }
+    val loadedTrafficTiles = remember { mutableStateMapOf<TileCoord, Bitmap>() }
+    var trafficRefreshTick by remember { mutableIntStateOf(0) }
+    val cleanTrafficKey = remember(tomtomApiKey) { tomtomApiKey.trim() }
+    val trafficActive = showTrafficLayer && cleanTrafficKey.isNotEmpty() && tileStyle != MapTileStyle.RADAR
 
     // Continuous angle tracking to avoid 359 -> 0 degree jump when rotating map
     var continuousTargetAngle by remember { mutableFloatStateOf(0f) }
@@ -130,8 +137,11 @@ fun RoutePathCanvas(
         label = "mapRotation"
     )
 
-    val allBoundPoints = remember(points, comparisonPoints, parkedCar, currentLat, currentLon, pois, routePins) {
+    val allBoundPoints = remember(points, comparisonPoints, parkedCar, currentLat, currentLon, pois, routePins, navigationRoute) {
         buildList {
+            if (navigationRoute.size >= 2) {
+                navigationRoute.forEach { if (it.first.isFinite() && it.second.isFinite()) add(it) }
+            }
             points.forEach { if (it.latitude.isFinite() && it.longitude.isFinite()) add(it.latitude to it.longitude) }
             comparisonPoints.forEach { if (it.latitude.isFinite() && it.longitude.isFinite()) add(it.latitude to it.longitude) }
             if (isEmpty() && currentLat != null && currentLon != null && currentLat.isFinite() && currentLon.isFinite()) {
@@ -217,6 +227,32 @@ fun RoutePathCanvas(
         }
     }
 
+    LaunchedEffect(trafficActive, cleanTrafficKey) {
+        loadedTrafficTiles.clear()
+        if (!trafficActive) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(120_000L)
+            trafficRefreshTick += 1
+        }
+    }
+
+    LaunchedEffect(visibleTiles, trafficActive, cleanTrafficKey, trafficRefreshTick) {
+        if (!trafficActive) return@LaunchedEffect
+        visibleTiles.forEach { tile ->
+            val cached = TrafficTileCache.getCachedBitmap(cleanTrafficKey, tile.z, tile.x, tile.y)
+            if (cached != null) {
+                loadedTrafficTiles[tile] = cached
+            } else {
+                launch {
+                    val bmp = TrafficTileCache.loadTile(cleanTrafficKey, tile.z, tile.x, tile.y)
+                    if (bmp != null) {
+                        loadedTrafficTiles[tile] = bmp
+                    }
+                }
+            }
+        }
+    }
+
     val gestureModifier = if (interactive) {
         Modifier.pointerInput(Unit) {
             detectTransformGestures { _, pan, zoom, _ ->
@@ -266,6 +302,25 @@ fun RoutePathCanvas(
                             dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
                             colorFilter = tileFilter
                         )
+                    }
+
+                    // Overlay live transparent TomTom traffic flow tiles (never inverted so red/yellow/green stay vivid)
+                    if (trafficActive && loadedTrafficTiles.isNotEmpty()) {
+                        visibleTiles.forEach { tile ->
+                            val bmp = loadedTrafficTiles[tile] ?: return@forEach
+                            if (bmp.isRecycled) return@forEach
+                            val tileWorldX = tile.x * tileSizeOnScreen.toDouble()
+                            val tileWorldY = tile.y * tileSizeOnScreen.toDouble()
+                            val left = (size.width / 2f + (tileWorldX - centerWorldX) + camera.panPx.x).toFloat()
+                            val top = (size.height / 2f + (tileWorldY - centerWorldY) + camera.panPx.y).toFloat()
+
+                            drawImage(
+                                image = bmp.asImageBitmap(),
+                                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                                dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
+                                alpha = 0.92f
+                            )
+                        }
                     }
                 }
 
@@ -327,6 +382,40 @@ fun RoutePathCanvas(
                                 pathEffect = compDash
                             )
                         }
+                    }
+
+                    // Active in-app turn-by-turn navigation route polyline
+                    if (navigationRoute.size >= 2) {
+                        val navPath = Path().apply {
+                            val firstOff = latLonToScreen(navigationRoute.first().first, navigationRoute.first().second)
+                            moveTo(firstOff.x, firstOff.y)
+                            for (i in 1 until navigationRoute.size) {
+                                val off = latLonToScreen(navigationRoute[i].first, navigationRoute[i].second)
+                                lineTo(off.x, off.y)
+                            }
+                        }
+                        drawPath(
+                            path = navPath,
+                            color = Color(0xFF061626).copy(alpha = 0.85f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 11.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            )
+                        )
+                        drawPath(
+                            path = navPath,
+                            color = Color(0xFF22D3EE),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 6.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            )
+                        )
+                        val destOff = latLonToScreen(navigationRoute.last().first, navigationRoute.last().second)
+                        drawCircle(color = accents.coral.copy(alpha = 0.3f), radius = 16.dp.toPx(), center = destOff)
+                        drawCircle(color = Color.White, radius = 9.dp.toPx(), center = destOff)
+                        drawCircle(color = accents.coral, radius = 6.dp.toPx(), center = destOff)
                     }
 
                     // Main route segments colored by speed
@@ -455,7 +544,7 @@ fun RoutePathCanvas(
             }
         }
 
-        if (points.isEmpty() && currentLat == null && parkedCar == null && pois.isEmpty() && routePins.isEmpty()) {
+        if (points.isEmpty() && currentLat == null && parkedCar == null && pois.isEmpty() && routePins.isEmpty() && navigationRoute.isEmpty()) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -551,7 +640,7 @@ fun RoutePathCanvas(
                     .padding(6.dp)
             ) {
                 Text(
-                    text = "© OpenStreetMap",
+                    text = if (trafficActive && loadedTrafficTiles.isNotEmpty()) "© OSM • TomTom Trafik" else "© OpenStreetMap",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.78f),
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)

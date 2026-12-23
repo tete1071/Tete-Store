@@ -11,6 +11,7 @@ import com.example.data.local.GarageRepository
 import com.example.data.local.TripRepository
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.local.YolDostuDatabase
+import com.example.data.navigation.InAppNavigationManager
 import com.example.data.poi.OverpassPoiRepository
 import com.example.data.radio.RadioRepository
 import com.example.data.tv.TvChannelRepository
@@ -47,6 +48,8 @@ class YolDostuApplication : Application() {
         private set
     lateinit var phoneAppsRepository: PhoneAppsRepository
         private set
+    lateinit var navigationManager: InAppNavigationManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -71,6 +74,11 @@ class YolDostuApplication : Application() {
         telemetryHolder.restoreActiveTripIfNeeded()
         screenMirrorHolder = ScreenMirrorStateHolder()
         phoneAppsRepository = PhoneAppsRepository(this)
+        navigationManager = InAppNavigationManager(
+            telemetryHolder = telemetryHolder,
+            userPreferencesRepository = userPreferencesRepository,
+            voiceAlertManager = voiceAlertManager
+        )
 
         if (hasCarConnectionProvider(this)) {
             runCatching {

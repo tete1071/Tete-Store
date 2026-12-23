@@ -72,10 +72,12 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -118,6 +120,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -168,8 +171,10 @@ import com.example.auto.voice.AutoVoiceUiState
 import com.example.media.ActiveMediaTarget
 import com.example.media.AutoWebMediaBridge
 import com.example.media.WebMediaState
+import com.example.data.navigation.InAppNavigationState
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
+import com.example.ui.components.TrafficTileCache
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
@@ -205,6 +210,7 @@ data class AutoSurfaceState(
     val pipMode: AutoPipMode = AutoPipMode.NONE,
     val showStyleDialog: Boolean = false,
     val showEmergencyOverlay: Boolean = false,
+    val showNavigationSearch: Boolean = false,
     val voiceUiState: AutoVoiceUiState = AutoVoiceUiState(),
     val pendingBrowserSearch: PendingBrowserSearch? = null,
     val showBrandSplash: Boolean = false,
@@ -246,6 +252,9 @@ interface AutoSurfaceActions {
     fun onTriggerVoiceAssistant()
     fun onCancelVoiceAssistant()
     fun onToggleEmergencyOverlay(show: Boolean)
+    fun onToggleNavigationSearch(show: Boolean)
+    fun onToggleTrafficLayer()
+    fun onCancelNavigationRoute()
     fun onSetRightPanelContent(content: AutoRightPanelContent)
     fun onSetAutoRightPanelMode(mode: AutoRightPanelMode)
     fun onSetAutoHomeLayout(layout: AutoHomeLayout)
@@ -283,6 +292,8 @@ fun AutoSurfaceCockpit(
     val density = LocalDensity.current
     val browserSlotController = remember { AutoBrowserSlotController() }
     val webMediaState by AutoWebMediaBridge.state.collectAsStateWithLifecycle()
+    val navState by app.navigationManager.state.collectAsStateWithLifecycle()
+    val trafficStatus by TrafficTileCache.status.collectAsStateWithLifecycle()
 
     val isFullScreenVideo = (surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
         surfaceState.isTvVideoActive &&
@@ -368,6 +379,9 @@ fun AutoSurfaceCockpit(
                     headingUp = surfaceState.headingUp,
                     pois = pois,
                     pins = pins,
+                    navState = navState,
+                    trafficEnabled = userPrefs.trafficLayerEnabled,
+                    tomtomApiKey = userPrefs.tomtomApiKey,
                     actions = actions,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -473,6 +487,9 @@ fun AutoSurfaceCockpit(
                                 scrollEvents = scrollEvents,
                                 pois = pois,
                                 pins = pins,
+                                navState = navState,
+                                trafficEnabled = userPrefs.trafficLayerEnabled,
+                                tomtomApiKey = userPrefs.tomtomApiKey,
                                 actions = actions,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -534,6 +551,9 @@ fun AutoSurfaceCockpit(
                                 scrollEvents = scrollEvents,
                                 pois = pois,
                                 pins = pins,
+                                navState = navState,
+                                trafficEnabled = userPrefs.trafficLayerEnabled,
+                                tomtomApiKey = userPrefs.tomtomApiKey,
                                 actions = actions,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -581,6 +601,7 @@ fun AutoSurfaceCockpit(
             surfaceState.showStyleDialog ||
             surfaceState.showBrandSplash ||
             surfaceState.showEmergencyOverlay ||
+            surfaceState.showNavigationSearch ||
             surfaceState.voiceUiState.isVisible
         AutoPersistentBrowserOverlay(
             controller = browserSlotController,
@@ -668,6 +689,44 @@ fun AutoSurfaceCockpit(
             modifier = Modifier.fillMaxSize()
         )
 
+        AutoNavigationSearchOverlay(
+            visible = surfaceState.showNavigationSearch,
+            navState = navState,
+            trafficStatus = trafficStatus,
+            trafficEnabled = userPrefs.trafficLayerEnabled,
+            hasTomTomKey = userPrefs.tomtomApiKey.isNotBlank(),
+            homePlace = userPrefs.homePlace,
+            workPlace = userPrefs.workPlace,
+            pois = pois,
+            onSearch = { app.navigationManager.search(it) },
+            onSelectResult = { res ->
+                app.navigationManager.startRouteTo(res)
+                actions?.onToggleNavigationSearch(false)
+                actions?.onSetRightPanelContent(AutoRightPanelContent.MAP)
+                actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
+                if (!surfaceState.isMapFullscreen) actions?.onToggleMapFullscreen()
+            },
+            onSelectSavedPlace = { place, label ->
+                val sLat = telemetry.lastLatitude
+                val sLon = telemetry.lastLongitude
+                if (sLat != null && sLon != null) {
+                    app.navigationManager.startRouteToCoords(sLat, sLon, place.latitude, place.longitude, label)
+                    actions?.onToggleNavigationSearch(false)
+                    actions?.onSetRightPanelContent(AutoRightPanelContent.MAP)
+                    actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
+                    if (!surfaceState.isMapFullscreen) actions?.onToggleMapFullscreen()
+                }
+            },
+            onToggleTraffic = { actions?.onToggleTrafficLayer() },
+            onVoiceDestination = {
+                actions?.onToggleNavigationSearch(false)
+                actions?.onTriggerVoiceAssistant()
+            },
+            onCancelRoute = { actions?.onCancelNavigationRoute() },
+            onDismiss = { actions?.onToggleNavigationSearch(false) },
+            modifier = Modifier.fillMaxSize()
+        )
+
         AutoBrandWelcomeSplash(
             visible = surfaceState.showBrandSplash,
             badge = userPrefs.carBrandBadge,
@@ -688,12 +747,16 @@ private fun AutoSurfaceFullscreenMapView(
     headingUp: Boolean,
     pois: List<NearbyPoi>,
     pins: List<RoutePinEntity>,
+    navState: InAppNavigationState,
+    trafficEnabled: Boolean,
+    tomtomApiKey: String,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
     val speed = telemetry.currentSpeedKmh.roundToInt()
     val isOver = telemetry.speedLimitKmh > 0 && speed > telemetry.speedLimitKmh
+    val hasTrafficKey = tomtomApiKey.isNotBlank()
 
     Box(modifier = modifier.background(Color.Black)) {
         RoutePathCanvas(
@@ -710,8 +773,23 @@ private fun AutoSurfaceFullscreenMapView(
             isFullscreen = true,
             pois = pois,
             routePins = pins,
+            navigationRoute = navState.activeRoute?.points.orEmpty(),
+            showTrafficLayer = trafficEnabled,
+            tomtomApiKey = tomtomApiKey,
             modifier = Modifier.fillMaxSize()
         )
+
+        if (navState.activeRoute != null) {
+            AutoTurnGuidanceBanner(
+                navState = navState,
+                compact = false,
+                onCancelRoute = { actions?.onCancelNavigationRoute() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(start = 150.dp, end = 120.dp, top = 46.dp)
+                    .widthIn(max = 560.dp)
+            )
+        }
 
         Surface(
             color = Color.Black.copy(alpha = 0.78f),
@@ -743,7 +821,7 @@ private fun AutoSurfaceFullscreenMapView(
         }
 
         Surface(
-            color = Color.Black.copy(alpha = 0.78f),
+            color = Color.Black.copy(alpha = 0.82f),
             shape = MaterialTheme.shapes.large,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -754,13 +832,42 @@ private fun AutoSurfaceFullscreenMapView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Button(
+                    onClick = { actions?.onToggleNavigationSearch(true) },
+                    colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auto_map_search_button")
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Adres Ara", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { actions?.onToggleTrafficLayer() },
+                    border = BorderStroke(1.dp, if (trafficEnabled && hasTrafficKey) accents.emerald else accents.cardBorder),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auto_map_traffic_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Traffic,
+                        contentDescription = null,
+                        tint = if (trafficEnabled && hasTrafficKey) accents.emerald else Color.White
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (trafficEnabled && hasTrafficKey) "Trafik" else "Trafik",
+                        color = if (trafficEnabled && hasTrafficKey) accents.emerald else Color.White
+                    )
+                }
                 OutlinedButton(
                     onClick = { actions?.onDropQuickPin("BREAK", "Mola") },
                     modifier = Modifier.height(48.dp)
                 ) {
                     Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, tint = accents.cyan)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Mola İğnesi", color = Color.White)
+                    Text("Mola", color = Color.White)
                 }
                 OutlinedButton(
                     onClick = { actions?.onDropQuickPin("RADAR", "Radar") },
@@ -802,6 +909,9 @@ private fun AutoSurfaceSpeedCockpit(
     scrollEvents: SharedFlow<Float>?,
     pois: List<NearbyPoi>,
     pins: List<RoutePinEntity>,
+    navState: InAppNavigationState = InAppNavigationState(),
+    trafficEnabled: Boolean = false,
+    tomtomApiKey: String = "",
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
@@ -1111,8 +1221,22 @@ private fun AutoSurfaceSpeedCockpit(
                                             onToggleFullscreen = { actions?.onToggleMapFullscreen() },
                                             pois = pois,
                                             routePins = pins,
+                                            navigationRoute = navState.activeRoute?.points.orEmpty(),
+                                            showTrafficLayer = trafficEnabled,
+                                            tomtomApiKey = tomtomApiKey,
                                             modifier = Modifier.fillMaxSize()
                                         )
+
+                                        if (navState.activeRoute != null) {
+                                            AutoTurnGuidanceBanner(
+                                                navState = navState,
+                                                compact = true,
+                                                onCancelRoute = { actions?.onCancelNavigationRoute() },
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                            )
+                                        }
 
                                         // Floating sleek switcher: Harita | YT | Müzik
                                         Row(
@@ -1203,6 +1327,32 @@ private fun AutoSurfaceSpeedCockpit(
                                                             )
                                                             Text(
                                                                 text = "Müzik",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = Color.White,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                    Surface(
+                                                        onClick = { actions?.onToggleNavigationSearch(true) },
+                                                        color = Color.Transparent,
+                                                        shape = CircleShape,
+                                                        modifier = Modifier.height(48.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Search,
+                                                                contentDescription = "Adres Ara",
+                                                                tint = accents.emerald,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                            Text(
+                                                                text = "Rota",
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontWeight = FontWeight.Bold,
                                                                 color = Color.White,

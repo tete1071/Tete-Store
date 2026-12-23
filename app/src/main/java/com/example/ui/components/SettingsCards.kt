@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -842,3 +843,94 @@ fun ThemeAndDriveSettingsCard(
         }
     }
 }
+
+@Composable
+fun NavigationTrafficSettingsCard(
+    trafficLayerEnabled: Boolean,
+    tomtomApiKey: String,
+    onToggleTrafficLayer: (Boolean) -> Unit,
+    onSaveTomTomApiKey: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    var keyDraft by remember(tomtomApiKey) { mutableStateOf(tomtomApiKey) }
+    val hasKey = tomtomApiKey.isNotBlank()
+
+    Card(shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Traffic,
+                        contentDescription = null,
+                        tint = if (hasKey && trafficLayerEnabled) accents.emerald else accents.amber
+                    )
+                    Column {
+                        Text(
+                            text = "Navigasyon & Canlı Trafik",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (hasKey) {
+                                "TomTom canlı trafik ve trafik duyarlı rota aktif."
+                            } else {
+                                "Ücretsiz adres arama ve rota aktif. Canlı trafik renkleri için TomTom anahtarı ekleyin."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasKey) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = trafficLayerEnabled,
+                    onCheckedChange = onToggleTrafficLayer
+                )
+            }
+
+            OutlinedTextField(
+                value = keyDraft,
+                onValueChange = { keyDraft = it },
+                label = { Text("TomTom API Anahtarı (İsteğe Bağlı)") },
+                placeholder = { Text("developer.tomtom.com ücretsiz anahtar") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_tomtom_api_key_input")
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onSaveTomTomApiKey(keyDraft.trim()) },
+                    modifier = Modifier.testTag("settings_tomtom_save_button")
+                ) {
+                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Kaydet")
+                }
+                if (hasKey || keyDraft.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            keyDraft = ""
+                            onSaveTomTomApiKey("")
+                        }
+                    ) {
+                        Text("Temizle")
+                    }
+                }
+            }
+        }
+    }
+}
+

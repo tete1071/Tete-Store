@@ -676,6 +676,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onToggleAmbientEdgeGlow = { viewModel.setAmbientEdgeGlowEnabled(it) },
                             onToggleAutoResumeRadio = { viewModel.setAutoResumeRadio(it) },
                             onSelectBreakMinutes = { viewModel.setBreakReminderMinutes(it) },
+                            onToggleTrafficLayer = { viewModel.setTrafficLayerEnabled(it) },
+                            onSaveTomTomApiKey = { viewModel.setTomTomApiKey(it) },
                             onOpenGarage = { navController.navigate(ROUTE_GARAGE) }
                         )
                     }

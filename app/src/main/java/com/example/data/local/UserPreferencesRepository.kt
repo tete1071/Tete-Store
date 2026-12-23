@@ -149,7 +149,9 @@ data class UserPreferences(
     val speedLimitKmh: Int = 90,
     val wittyVoiceEnabled: Boolean = true,
     val autoRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
-    val autoHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT
+    val autoHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
+    val tomtomApiKey: String = "",
+    val trafficLayerEnabled: Boolean = true
 )
 
 const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
@@ -193,6 +195,8 @@ class UserPreferencesRepository(private val context: Context) {
         val wittyVoiceEnabled = booleanPreferencesKey("witty_voice_enabled")
         val autoRightPanelMode = stringPreferencesKey("auto_right_panel_mode")
         val autoHomeLayout = stringPreferencesKey("auto_home_layout")
+        val tomtomApiKey = stringPreferencesKey("tomtom_api_key")
+        val trafficLayerEnabled = booleanPreferencesKey("traffic_layer_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -277,7 +281,9 @@ class UserPreferencesRepository(private val context: Context) {
             speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90,
             wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true,
             autoRightPanelMode = rightPanelMode,
-            autoHomeLayout = homeLayout
+            autoHomeLayout = homeLayout,
+            tomtomApiKey = prefs[Keys.tomtomApiKey].orEmpty(),
+            trafficLayerEnabled = prefs[Keys.trafficLayerEnabled] ?: true
         )
     }
 
@@ -304,6 +310,19 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setMapFollowHeading(followHeading: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.mapHeading] = followHeading
+        }
+    }
+
+    suspend fun setTomTomApiKey(apiKey: String) {
+        context.userPrefsDataStore.edit { prefs ->
+            val clean = apiKey.trim().take(128)
+            if (clean.isEmpty()) prefs.remove(Keys.tomtomApiKey) else prefs[Keys.tomtomApiKey] = clean
+        }
+    }
+
+    suspend fun setTrafficLayerEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.trafficLayerEnabled] = enabled
         }
     }
 
@@ -531,6 +550,7 @@ class UserPreferencesRepository(private val context: Context) {
             put("wittyVoiceEnabled", p.wittyVoiceEnabled)
             put("autoRightPanelMode", p.autoRightPanelMode.name)
             put("autoHomeLayout", p.autoHomeLayout.name)
+            put("trafficLayerEnabled", p.trafficLayerEnabled)
             p.homePlace?.let { h ->
                 put("homePlace", JSONObject().apply {
                     put("lat", h.latitude)
@@ -611,6 +631,7 @@ class UserPreferencesRepository(private val context: Context) {
             obj.optString("autoHomeLayout").takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { AutoHomeLayout.valueOf(raw) }.getOrNull()?.let { prefs[Keys.autoHomeLayout] = it.name }
             }
+            if (obj.has("trafficLayerEnabled")) prefs[Keys.trafficLayerEnabled] = obj.optBoolean("trafficLayerEnabled", true)
 
             obj.optJSONObject("homePlace")?.let { h ->
                 prefs[Keys.homeLat] = h.optDouble("lat")

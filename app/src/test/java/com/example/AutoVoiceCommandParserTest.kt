@@ -90,6 +90,34 @@ class AutoVoiceCommandParserTest {
             AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_WEATHER),
             AutoVoiceCommandParser.parse("hava durumu", stations, tvChannels)
         )
+        assertEquals(
+            AutoVoiceCommand.NavigateTo("kadikoy"),
+            AutoVoiceCommandParser.parse("Kadıköy'e git", stations, tvChannels)
+        )
+        assertEquals(
+            AutoVoiceCommand.NavigateTo("kadikoy"),
+            AutoVoiceCommandParser.parse("Kadıköye git", stations, tvChannels)
+        )
+        assertEquals(
+            AutoVoiceCommand.NavigateTo("sabiha gokcen"),
+            AutoVoiceCommandParser.parse("Sabiha Gökçen'e rota çiz", stations, tvChannels)
+        )
+        assertEquals(
+            AutoVoiceCommand.NavigateHome,
+            AutoVoiceCommandParser.parse("eve git", stations, tvChannels)
+        )
+        assertEquals(
+            AutoVoiceCommand.CancelNavigation,
+            AutoVoiceCommandParser.parse("navigasyonu iptal et", stations, tvChannels)
+        )
+        assertEquals(
+            AutoVoiceCommand.ToggleTrafficLayer(true),
+            AutoVoiceCommandParser.parse("trafiği aç", stations, tvChannels)
+        )
+        assertEquals(
+            AutoVoiceCommand.ToggleTrafficLayer(false),
+            AutoVoiceCommandParser.parse("trafik kapat", stations, tvChannels)
+        )
         val unknown = AutoVoiceCommandParser.parse("bugün pazartesi", stations, tvChannels)
         assertTrue(unknown is AutoVoiceCommand.Unknown)
     }

@@ -518,6 +518,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setTomTomApiKey(apiKey: String) {
+        com.example.ui.components.TrafficTileCache.clearAuthError()
+        viewModelScope.launch {
+            app.userPreferencesRepository.setTomTomApiKey(apiKey)
+        }
+    }
+
+    fun setTrafficLayerEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setTrafficLayerEnabled(enabled)
+        }
+    }
+
     fun setThemePreset(preset: CockpitThemePreset) {
         viewModelScope.launch {
             app.userPreferencesRepository.setThemePreset(preset)

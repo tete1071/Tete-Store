@@ -28,6 +28,11 @@ sealed interface AutoVoiceCommand {
     data object StopTrip : AutoVoiceCommand
     data object ResetTrip : AutoVoiceCommand
     data object OpenEmergency : AutoVoiceCommand
+    data class NavigateTo(val destinationQuery: String) : AutoVoiceCommand
+    data object NavigateHome : AutoVoiceCommand
+    data object NavigateWork : AutoVoiceCommand
+    data object CancelNavigation : AutoVoiceCommand
+    data class ToggleTrafficLayer(val enable: Boolean) : AutoVoiceCommand
     data class Unknown(val rawText: String) : AutoVoiceCommand
 }
 
@@ -82,6 +87,30 @@ object AutoVoiceCommandParser {
             norm.contains("sos") || norm.contains("yardim cagir") || norm == "yardim"
         ) {
             return AutoVoiceCommand.OpenEmergency
+        }
+
+        // 1b. In-app navigation & traffic controls
+        if (norm.contains("trafik") || norm.contains("trafigi")) {
+            if (norm.contains("kapat") || norm.contains("gizle") || norm.contains("iptal")) {
+                return AutoVoiceCommand.ToggleTrafficLayer(false)
+            }
+            if (norm.contains("ac") || norm.contains("goster")) {
+                return AutoVoiceCommand.ToggleTrafficLayer(true)
+            }
+        }
+        if ((norm.contains("navigasyon") || norm.contains("rota")) &&
+            (norm.contains("iptal") || norm.contains("kapat") || norm.contains("bitir") || norm.contains("durdur") || norm.contains("sil"))
+        ) {
+            return AutoVoiceCommand.CancelNavigation
+        }
+        if (norm == "eve git" || norm == "ev rotasi" || norm == "eve gotur" || norm == "ev adresine git") {
+            return AutoVoiceCommand.NavigateHome
+        }
+        if (norm == "ise git" || norm == "is rotasi" || norm == "ise gotur" || norm == "is yerine git") {
+            return AutoVoiceCommand.NavigateWork
+        }
+        extractNavigationDestination(norm)?.let { dest ->
+            return AutoVoiceCommand.NavigateTo(dest)
         }
 
         // 2. YouTube Music / YouTube search & launch
@@ -271,6 +300,53 @@ object AutoVoiceCommandParser {
             .filter { it.isNotBlank() && it !in FILLER_TOKENS }
             .joinToString(" ")
             .trim()
+    }
+
+    private fun extractNavigationDestination(norm: String): String? {
+        // Avoid colliding with screen/app commands
+        if (norm.contains("ekran") || norm.contains("ayar") || norm.contains("radyo") ||
+            norm.contains("youtube") || norm.contains("muzik") || norm.contains("tv") ||
+            norm.contains("hava") || norm.contains("spor") || norm.contains("harita") ||
+            norm.contains("uygulama") || norm.contains("ana ekran") || norm.contains("kokpit")
+        ) {
+            return null
+        }
+        val patterns = listOf(
+            Regex("""^(.+?)\s+(?:git|gotur|rota ciz|rota olustur|rota yap|navigasyon ac|navigasyon baslat|rota)$"""),
+            Regex("""^(?:navigasyon|rota ciz|rota olustur|rota)\s+(.+)$""")
+        )
+        for (regex in patterns) {
+            val match = regex.find(norm) ?: continue
+            var dest = match.groupValues[1].trim()
+            // Strip common Turkish dative suffixes ("kadikoye" -> "kadikoy", "taksime" -> "taksim", "ankaraya" -> "ankara")
+            dest = dest
+                .replace(Regex("""\b(adresine|yerine|noktasina|tarafina|yonune)\b"""), "")
+                .trim()
+            val cleaned = dest.split(" ")
+                .filter { it.isNotBlank() && it !in setOf("bana", "lutfen", "hemen", "simdi", "beni", "sur", "icin", "olarak", "e", "a", "ye", "ya") }
+                .joinToString(" ")
+                .trim()
+            if (cleaned.length >= 3) {
+                return stripTurkishDativeSuffix(cleaned)
+            }
+        }
+        return null
+    }
+
+    private fun stripTurkishDativeSuffix(phrase: String): String {
+        val tokens = phrase.split(" ").toMutableList()
+        if (tokens.isEmpty()) return phrase
+        val last = tokens.last()
+        tokens[tokens.lastIndex] = when {
+            last.length >= 6 && last.endsWith("koye") ->
+                last.dropLast(1)
+            last.length >= 6 && (last.endsWith("ye") || last.endsWith("ya") || last.endsWith("na") || last.endsWith("ne")) ->
+                last.dropLast(2)
+            last.length >= 6 && (last.endsWith("e") || last.endsWith("a")) ->
+                last.dropLast(1)
+            else -> last
+        }
+        return tokens.joinToString(" ").trim()
     }
 
     private fun matchScore(query: String, queryTokens: List<String>, candidate: String): Double {

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
@@ -88,6 +89,7 @@ import com.example.data.poi.NearbyPoi
 import com.example.data.radio.RadioStation
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
+import com.example.data.navigation.InAppNavigationState
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.theme.LocalCockpitAccents
@@ -269,6 +271,9 @@ fun AutoMediaFirstHomeLayout(
     scrollEvents: SharedFlow<Float>?,
     pois: List<NearbyPoi>,
     pins: List<RoutePinEntity>,
+    navState: InAppNavigationState = InAppNavigationState(),
+    trafficEnabled: Boolean = false,
+    tomtomApiKey: String = "",
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
@@ -570,20 +575,35 @@ fun AutoMediaFirstHomeLayout(
                         }
 
                         MediaStageMode.MAP -> {
-                            RoutePathCanvas(
-                                points = telemetry.livePoints,
-                                tileStyle = tileStyle,
-                                speedLimitKmh = telemetry.speedLimitKmh,
-                                currentLat = telemetry.lastLatitude,
-                                currentLon = telemetry.lastLongitude,
-                                bearingDegrees = telemetry.bearingDegrees,
-                                headingUp = headingUp,
-                                onToggleHeadingUp = { actions?.onToggleHeadingUp() },
-                                onToggleFullscreen = { actions?.onToggleMapFullscreen() },
-                                pois = pois,
-                                routePins = pins,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                RoutePathCanvas(
+                                    points = telemetry.livePoints,
+                                    tileStyle = tileStyle,
+                                    speedLimitKmh = telemetry.speedLimitKmh,
+                                    currentLat = telemetry.lastLatitude,
+                                    currentLon = telemetry.lastLongitude,
+                                    bearingDegrees = telemetry.bearingDegrees,
+                                    headingUp = headingUp,
+                                    onToggleHeadingUp = { actions?.onToggleHeadingUp() },
+                                    onToggleFullscreen = { actions?.onToggleMapFullscreen() },
+                                    pois = pois,
+                                    routePins = pins,
+                                    navigationRoute = navState.activeRoute?.points.orEmpty(),
+                                    showTrafficLayer = trafficEnabled,
+                                    tomtomApiKey = tomtomApiKey,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (navState.activeRoute != null) {
+                                    AutoTurnGuidanceBanner(
+                                        navState = navState,
+                                        compact = true,
+                                        onCancelRoute = { actions?.onCancelNavigationRoute() },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(6.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -616,6 +636,16 @@ fun AutoMediaFirstHomeLayout(
                 Icon(Icons.Rounded.Speed, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
                 Text("Spor", color = accents.amber, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { actions?.onToggleNavigationSearch(true) },
+                border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.7f)),
+                shape = CircleShape,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = "Adres Ara", tint = accents.emerald, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Rota", color = accents.emerald, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             Button(
                 onClick = { actions?.onTriggerVoiceAssistant() },
@@ -1451,6 +1481,17 @@ fun AutoMinimalClusterHomeLayout(
                 Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
                 Text("YT Music", color = Color.White, maxLines = 1)
+            }
+
+            OutlinedButton(
+                onClick = { actions?.onToggleNavigationSearch(true) },
+                border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.7f)),
+                shape = CircleShape,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = "Adres Ara", tint = accents.emerald, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Rota", color = accents.emerald, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
             Button(

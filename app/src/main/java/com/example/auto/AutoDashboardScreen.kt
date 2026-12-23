@@ -762,10 +762,49 @@ class AutoDashboardScreen(
         if (show) {
             voiceAssistant.cancelAndDismiss()
         }
-        surfaceState?.update { it.copy(showEmergencyOverlay = show, showStyleDialog = false) }
+        surfaceState?.update {
+            it.copy(
+                showEmergencyOverlay = show,
+                showStyleDialog = false,
+                showNavigationSearch = if (show) false else it.showNavigationSearch
+            )
+        }
         if (show) {
             speakFeedback("Acil durum ekranı açıldı.")
         }
+    }
+
+    override fun onToggleNavigationSearch(show: Boolean) {
+        if (show) {
+            voiceAssistant.cancelAndDismiss()
+        }
+        surfaceState?.update {
+            it.copy(
+                showNavigationSearch = show,
+                showStyleDialog = false,
+                showEmergencyOverlay = if (show) false else it.showEmergencyOverlay
+            )
+        }
+    }
+
+    override fun onToggleTrafficLayer() {
+        lifecycleScope.launch {
+            val prefs = app.userPreferencesRepository.preferences.first()
+            val next = !prefs.trafficLayerEnabled
+            app.userPreferencesRepository.setTrafficLayerEnabled(next)
+            speakFeedback(
+                when {
+                    !next -> "Canlı trafik katmanı kapatıldı."
+                    prefs.tomtomApiKey.isBlank() -> "Canlı trafik için Ayarlar ekranından TomTom API anahtarı ekleyin."
+                    else -> "Canlı trafik katmanı açıldı."
+                }
+            )
+        }
+    }
+
+    override fun onCancelNavigationRoute() {
+        app.navigationManager.cancelRoute()
+        speakFeedback("Navigasyon iptal edildi.")
     }
 
     private fun speakFeedback(message: String) {
@@ -989,6 +1028,75 @@ class AutoDashboardScreen(
                 restoreAudioAfterVoice()
                 onToggleEmergencyOverlay(true)
                 "Acil durum ekranı açılıyor."
+            }
+            is AutoVoiceCommand.NavigateTo -> {
+                restoreAudioAfterVoice()
+                activeTabId = TAB_SPEED
+                surfaceState?.update {
+                    it.copy(
+                        activeTabId = TAB_SPEED,
+                        isMapFullscreen = true,
+                        showNavigationSearch = false,
+                        rightPanelOverride = AutoRightPanelContent.MAP,
+                        isTvVideoActive = false
+                    )
+                }
+                app.navigationManager.startRouteByQuery(cmd.destinationQuery) { ok, msg ->
+                    if (!ok) speakFeedback(msg)
+                }
+                "${cmd.destinationQuery} için rota aranıyor."
+            }
+            AutoVoiceCommand.NavigateHome -> {
+                restoreAudioAfterVoice()
+                lifecycleScope.launch {
+                    val prefs = app.userPreferencesRepository.preferences.first()
+                    val home = prefs.homePlace
+                    val sLat = telemetry.lastLatitude
+                    val sLon = telemetry.lastLongitude
+                    if (home == null) {
+                        speakFeedback("Kayıtlı ev adresi bulunamadı. Ayarlar'dan ekleyebilirsiniz.")
+                    } else if (sLat == null || sLon == null) {
+                        speakFeedback("GPS konumu bekleniyor.")
+                    } else {
+                        surfaceState?.update {
+                            it.copy(activeTabId = TAB_SPEED, isMapFullscreen = true, showNavigationSearch = false, rightPanelOverride = AutoRightPanelContent.MAP)
+                        }
+                        app.navigationManager.startRouteToCoords(sLat, sLon, home.latitude, home.longitude, "Ev")
+                    }
+                }
+                "Ev rotası hazırlanıyor."
+            }
+            AutoVoiceCommand.NavigateWork -> {
+                restoreAudioAfterVoice()
+                lifecycleScope.launch {
+                    val prefs = app.userPreferencesRepository.preferences.first()
+                    val work = prefs.workPlace
+                    val sLat = telemetry.lastLatitude
+                    val sLon = telemetry.lastLongitude
+                    if (work == null) {
+                        speakFeedback("Kayıtlı iş adresi bulunamadı. Ayarlar'dan ekleyebilirsiniz.")
+                    } else if (sLat == null || sLon == null) {
+                        speakFeedback("GPS konumu bekleniyor.")
+                    } else {
+                        surfaceState?.update {
+                            it.copy(activeTabId = TAB_SPEED, isMapFullscreen = true, showNavigationSearch = false, rightPanelOverride = AutoRightPanelContent.MAP)
+                        }
+                        app.navigationManager.startRouteToCoords(sLat, sLon, work.latitude, work.longitude, "İş")
+                    }
+                }
+                "İş rotası hazırlanıyor."
+            }
+            AutoVoiceCommand.CancelNavigation -> {
+                restoreAudioAfterVoice()
+                app.navigationManager.cancelRoute()
+                "Navigasyon iptal edildi."
+            }
+            is AutoVoiceCommand.ToggleTrafficLayer -> {
+                restoreAudioAfterVoice()
+                lifecycleScope.launch {
+                    app.userPreferencesRepository.setTrafficLayerEnabled(cmd.enable)
+                }
+                if (cmd.enable) "Canlı trafik katmanı açıldı." else "Canlı trafik katmanı kapatıldı."
             }
             is AutoVoiceCommand.Unknown -> {
                 restoreAudioAfterVoice()
