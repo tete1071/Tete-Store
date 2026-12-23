@@ -11,6 +11,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +25,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,24 +37,34 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,13 +72,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.media.AutoWebMediaBridge
+import com.example.media.AutoWebMediaJs
+import com.example.media.WebMediaAction
+import com.example.media.WebMediaState
 import com.example.ui.theme.LocalCockpitAccents
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.roundToInt
 
@@ -88,7 +118,49 @@ private fun isAllowedBrowserUrl(uri: Uri): Boolean {
     return ALLOWED_IN_APP_HOSTS.any { host == it || host.endsWith(".$it") }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@Stable
+data class AutoBrowserSlotSpec(
+    val ownerId: Any,
+    val isMusic: Boolean,
+    val compact: Boolean,
+    val cornerRadiusDp: Float,
+    val boundsInRoot: Rect?,
+    val onSwitchMode: (isMusic: Boolean) -> Unit,
+    val onShowMap: (() -> Unit)?,
+    val onExpand: (() -> Unit)?,
+    val onExitToApps: () -> Unit
+)
+
+@Stable
+class AutoBrowserSlotController {
+    var activeSlot by mutableStateOf<AutoBrowserSlotSpec?>(null)
+        private set
+
+    var rootOriginInRoot by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+
+    val isSlotVisible: Boolean
+        get() {
+            val bounds = activeSlot?.boundsInRoot ?: return false
+            return bounds.width > 8f && bounds.height > 8f
+        }
+
+    fun updateSlot(spec: AutoBrowserSlotSpec) {
+        activeSlot = spec
+    }
+
+    fun clearSlot(ownerId: Any) {
+        if (activeSlot?.ownerId === ownerId) {
+            activeSlot = null
+        }
+    }
+}
+
+val LocalAutoBrowserSlotController = compositionLocalOf<AutoBrowserSlotController?> { null }
+
+/**
+ * Lightweight placeholder placed inside any cockpit card/tab that should show YouTube or YT Music.
+ * Leaving composition only parks the persistent WebView invisibly — playback continues uninterrupted!
+ */
 @Composable
 fun AutoInAppBrowserPane(
     isMusic: Boolean,
@@ -99,452 +171,853 @@ fun AutoInAppBrowserPane(
     compact: Boolean = false,
     onShowMap: (() -> Unit)? = null,
     onExpand: (() -> Unit)? = null,
+    cornerRadiusDp: Float = 18f,
     modifier: Modifier = Modifier
 ) {
-    val accents = LocalCockpitAccents.current
-    val homeUrl = if (isMusic) YT_MUSIC_HOME_URL else YOUTUBE_HOME_URL
+    val controller = LocalAutoBrowserSlotController.current
+    if (controller == null) {
+        // Fallback for standalone preview/usage without a root persistent host
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF0A0E14)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (isMusic) "YouTube Music" else "YouTube",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        return
+    }
+
+    val ownerId = remember { Any() }
+    var lastBounds by remember { mutableStateOf<Rect?>(null) }
+
+    LaunchedEffect(isMusic, compact, cornerRadiusDp, lastBounds, onSwitchMode, onShowMap, onExpand, onExitToApps) {
+        controller.updateSlot(
+            AutoBrowserSlotSpec(
+                ownerId = ownerId,
+                isMusic = isMusic,
+                compact = compact,
+                cornerRadiusDp = cornerRadiusDp,
+                boundsInRoot = lastBounds,
+                onSwitchMode = onSwitchMode,
+                onShowMap = onShowMap,
+                onExpand = onExpand,
+                onExitToApps = onExitToApps
+            )
+        )
+    }
+
+    DisposableEffect(controller, ownerId) {
+        onDispose {
+            controller.clearSlot(ownerId)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0E14))
+            .onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                if (rect.width > 4f && rect.height > 4f && rect != lastBounds) {
+                    lastBounds = rect
+                    controller.updateSlot(
+                        AutoBrowserSlotSpec(
+                            ownerId = ownerId,
+                            isMusic = isMusic,
+                            compact = compact,
+                            cornerRadiusDp = cornerRadiusDp,
+                            boundsInRoot = rect,
+                            onSwitchMode = onSwitchMode,
+                            onShowMap = onShowMap,
+                            onExpand = onExpand,
+                            onExitToApps = onExitToApps
+                        )
+                    )
+                }
+            }
+    )
+}
+
+/**
+ * Single persistent WebView host rendered once at the root of [AutoSurfaceCockpit].
+ * Switching between Harita, Spor, Hava, Radyo, TV, or home layouts parks the WebView off-slot
+ * without pausing or destroying it so YouTube / YT Music audio never cuts off.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun AutoPersistentBrowserOverlay(
+    controller: AutoBrowserSlotController,
+    speedKmh: Float,
+    scrollEvents: SharedFlow<Float>?,
+    forceParked: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val slot = controller.activeSlot
+    val bounds = slot?.boundsInRoot
+    val isVisible = !forceParked && slot != null && bounds != null && bounds.width > 8f && bounds.height > 8f
+
+    var hasEverBeenOpened by remember { mutableStateOf(false) }
+    var activeIsMusic by remember { mutableStateOf(true) }
+    var lastLoadedMode by remember { mutableStateOf<Boolean?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
-    var pageTitle by remember(isMusic) { mutableStateOf(if (isMusic) "YouTube Music" else "YouTube") }
-    var initFailed by remember(isMusic) { mutableStateOf(false) }
-    var lastLoadedMode by remember { mutableStateOf<Boolean?>(null) }
+    var pageTitle by remember { mutableStateOf("YouTube Music") }
+    var currentUrl by remember { mutableStateOf("") }
+    var initFailed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(scrollEvents, webViewRef) {
+    val ownerToken = remember { Any() }
+
+    if (slot != null && !hasEverBeenOpened) {
+        hasEverBeenOpened = true
+        activeIsMusic = slot.isMusic
+        pageTitle = if (slot.isMusic) "YouTube Music" else "YouTube"
+    }
+
+    LaunchedEffect(slot?.isMusic) {
+        val target = slot?.isMusic ?: return@LaunchedEffect
+        if (target != activeIsMusic) {
+            activeIsMusic = target
+            pageTitle = if (target) "YouTube Music" else "YouTube"
+        }
+    }
+
+    // Do NOT create the WebView until the user opens YouTube / YT Music at least once
+    // (saves RAM & keeps startup snappy on head units).
+    if (!hasEverBeenOpened) return
+
+    val homeUrl = if (activeIsMusic) YT_MUSIC_HOME_URL else YOUTUBE_HOME_URL
+    val accents = LocalCockpitAccents.current
+    val density = LocalDensity.current
+
+    // Register steering-wheel / MediaSession handlers against the live persistent WebView
+    DisposableEffect(webViewRef, ownerToken) {
+        val wv = webViewRef
+        if (wv != null) {
+            AutoWebMediaBridge.registerHandlers(
+                ownerToken = ownerToken,
+                onAction = { action ->
+                    wv.post {
+                        runCatching {
+                            wv.evaluateJavascript(AutoWebMediaJs.jsForAction(action), null)
+                        }
+                    }
+                },
+                onPauseOnly = {
+                    wv.post {
+                        runCatching {
+                            wv.evaluateJavascript(AutoWebMediaJs.PAUSE_ONLY, null)
+                        }
+                    }
+                }
+            )
+        }
+        onDispose {
+            AutoWebMediaBridge.clearHandlers(ownerToken)
+        }
+    }
+
+    // Destroy the single WebView strictly when AutoSurfaceCockpit itself is disposed (session ends)
+    DisposableEffect(Unit) {
+        onDispose {
+            AutoWebMediaBridge.clearHandlers(ownerToken)
+            AutoWebMediaBridge.resetSession()
+            webViewRef?.let { wv ->
+                runCatching {
+                    wv.stopLoading()
+                    wv.onPause()
+                    wv.removeAllViews()
+                    wv.destroy()
+                }
+            }
+            webViewRef = null
+        }
+    }
+
+    LaunchedEffect(scrollEvents, webViewRef, isVisible) {
+        if (!isVisible) return@LaunchedEffect
         val view = webViewRef ?: return@LaunchedEffect
         scrollEvents?.collect { delta ->
             view.scrollBy(0, delta.roundToInt())
         }
     }
 
-    LaunchedEffect(isMusic, webViewRef) {
+    // Only load a new home URL when actually switching between YouTube <-> YT Music.
+    // Re-showing the same mode after visiting Harita/Spor preserves the playing track!
+    LaunchedEffect(activeIsMusic, webViewRef) {
         val view = webViewRef ?: return@LaunchedEffect
-        if (lastLoadedMode != isMusic) {
-            lastLoadedMode = isMusic
+        if (lastLoadedMode != activeIsMusic) {
+            lastLoadedMode = activeIsMusic
             runCatching {
-                view.settings.userAgentString = if (isMusic) AUTO_DESKTOP_USER_AGENT else null
+                view.settings.userAgentString = if (activeIsMusic) AUTO_DESKTOP_USER_AGENT else null
                 view.loadUrl(homeUrl)
+                AutoWebMediaBridge.updateWebStatus(
+                    isMusic = activeIsMusic,
+                    isPlaying = false,
+                    title = if (activeIsMusic) "YouTube Music" else "YouTube",
+                    url = homeUrl,
+                    hasLoadedSession = true
+                )
             }
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
+    // Lightweight JS playback state & track title poll (works both visible & parked in background!)
+    LaunchedEffect(webViewRef, activeIsMusic) {
+        val view = webViewRef ?: return@LaunchedEffect
+        while (true) {
+            delay(1_200L)
+            runCatching {
+                view.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
+                    val parsed = AutoWebMediaJs.parsePollResult(raw) ?: return@evaluateJavascript
+                    val (playing, detectedTitle) = parsed
+                    val effectiveTitle = detectedTitle.ifBlank { pageTitle }
+                    if (detectedTitle.isNotBlank() && detectedTitle != pageTitle) {
+                        pageTitle = detectedTitle
+                    }
+                    AutoWebMediaBridge.updateWebStatus(
+                        isMusic = activeIsMusic,
+                        isPlaying = playing,
+                        title = effectiveTitle,
+                        url = currentUrl.ifBlank { homeUrl },
+                        hasLoadedSession = true
+                    )
+                }
+            }
+        }
+    }
+
+    val boxModifier = if (isVisible && bounds != null) {
+        val localLeft = (bounds.left - controller.rootOriginInRoot.x).roundToInt()
+        val localTop = (bounds.top - controller.rootOriginInRoot.y).roundToInt()
+        val widthDp = with(density) { bounds.width.toDp() }
+        val heightDp = with(density) { bounds.height.toDp() }
+        val radius = (slot.cornerRadiusDp).dp
+        Modifier
+            .offset { IntOffset(localLeft, localTop) }
+            .size(widthDp, heightDp)
+            .clip(RoundedCornerShape(radius))
             .background(Color(0xFF0A0E14))
-    ) {
-        if (compact) {
-            // Sleek single-line header for the embedded cockpit map/media card
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                FilledIconButton(
-                    onClick = {
-                        val view = webViewRef
-                        if (view != null && view.canGoBack()) {
-                            view.goBack()
-                        } else {
-                            onShowMap?.invoke() ?: onExitToApps()
-                        }
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Geri",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+    } else {
+        // Keep attached at 1dp x 1dp with alpha 0f so audio stays alive and touch events are never blocked
+        Modifier
+            .offset { IntOffset(-8, -8) }
+            .size(1.dp, 1.dp)
+            .graphicsLayer { alpha = 0f }
+    }
 
-                FilledIconButton(
-                    onClick = { webViewRef?.loadUrl(homeUrl) },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Home,
-                        contentDescription = "Ana Sayfa",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+    val compact = slot?.compact == true
 
-                FilledIconButton(
-                    onClick = {
-                        initFailed = false
-                        webViewRef?.reload()
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Yenile",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                if (onShowMap != null) {
-                    Surface(
-                        onClick = onShowMap,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.45f)),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
+    Box(modifier = modifier.then(boxModifier)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (isVisible && slot != null) {
+                if (compact) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        FilledIconButton(
+                            onClick = {
+                                val view = webViewRef
+                                if (view != null && view.canGoBack()) {
+                                    view.goBack()
+                                } else {
+                                    slot.onShowMap?.invoke() ?: slot.onExitToApps()
+                                }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Map,
-                                contentDescription = "Harita",
-                                tint = accents.cyan,
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Geri",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = { webViewRef?.loadUrl(homeUrl) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Home,
+                                contentDescription = "Ana Sayfa",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                initFailed = false
+                                webViewRef?.reload()
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Yenile",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                AutoWebMediaBridge.stopAndHandOffToRadio()
+                                slot.onShowMap?.invoke() ?: slot.onExitToApps()
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.coral.copy(alpha = 0.22f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Durdur ve Kapat",
+                                tint = accents.coral,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (slot.onShowMap != null) {
+                            Surface(
+                                onClick = slot.onShowMap,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.45f)),
+                                shape = CircleShape,
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Map,
+                                        contentDescription = "Harita (müzik devam eder)",
+                                        tint = accents.cyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Harita",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = { slot.onSwitchMode(!activeIsMusic) },
+                            contentPadding = PaddingValues(horizontal = 9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (activeIsMusic) accents.coral else accents.amber,
+                                contentColor = if (activeIsMusic) Color.White else Color.Black
+                            ),
+                            shape = CircleShape,
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (activeIsMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
+                                contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Harita",
+                                text = if (activeIsMusic) "YT" else "Müzik",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
                         }
+
+                        if (slot.onExpand != null) {
+                            FilledIconButton(
+                                onClick = slot.onExpand,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInFull,
+                                    contentDescription = "Tam Ekran Aç",
+                                    tint = accents.cyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilledIconButton(
+                            onClick = {
+                                val view = webViewRef
+                                if (view != null && view.canGoBack()) {
+                                    view.goBack()
+                                } else {
+                                    slot.onExitToApps()
+                                }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
+                        }
+
+                        FilledIconButton(
+                            onClick = { webViewRef?.loadUrl(homeUrl) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Home, contentDescription = "Ana Sayfa")
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                initFailed = false
+                                webViewRef?.reload()
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
+                        }
+
+                        FilledIconButton(
+                            onClick = { AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki")
+                        }
+
+                        FilledIconButton(
+                            onClick = { AutoWebMediaBridge.executeAction(WebMediaAction.NEXT) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki")
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = pageTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Arka planda kesintisiz çalar • Direksiyon tuşları aktif",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accents.emerald,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                AutoWebMediaBridge.stopAndHandOffToRadio()
+                                slot.onShowMap?.invoke() ?: slot.onExitToApps()
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.coral.copy(alpha = 0.22f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Durdur",
+                                tint = accents.coral
+                            )
+                        }
+
+                        if (slot.onShowMap != null) {
+                            Surface(
+                                onClick = slot.onShowMap,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Map, contentDescription = null, tint = accents.cyan, modifier = Modifier.size(18.dp))
+                                    Text("Harita", style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1)
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = { slot.onSwitchMode(!activeIsMusic) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (activeIsMusic) accents.coral else accents.amber,
+                                contentColor = if (activeIsMusic) Color.White else Color.Black
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (activeIsMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (activeIsMusic) "YouTube" else "YT Music", maxLines = 1)
+                        }
                     }
                 }
 
-                Button(
-                    onClick = { onSwitchMode(!isMusic) },
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isMusic) accents.coral else accents.amber,
-                        contentColor = if (isMusic) Color.White else Color.Black
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (isMusic) "YT" else "Müzik",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                if (progress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { progress / 100f },
+                        color = if (activeIsMusic) accents.amber else accents.coral,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
                     )
                 }
 
-                if (onExpand != null) {
-                    FilledIconButton(
-                        onClick = onExpand,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                        ),
-                        modifier = Modifier.size(48.dp)
+                if (!activeIsMusic && speedKmh > 10f) {
+                    Surface(
+                        color = accents.amber.copy(alpha = 0.16f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInFull,
-                            contentDescription = "Tam Ekran Aç",
-                            tint = accents.cyan,
-                            modifier = Modifier.size(18.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = accents.amber,
+                                modifier = Modifier.size(if (compact) 14.dp else 18.dp)
+                            )
+                            Text(
+                                text = if (compact) {
+                                    "Sürüş güvenliği: Gözünüzü yoldan ayırmayın."
+                                } else {
+                                    "Sürüş sırasında gözünüzü yoldan ayırmayın. Sadece ses için YT Music kullanabilirsiniz."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accents.amber,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (initFailed && isVisible) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "Gömülü tarayıcı bu araç ekranında başlatılamadı.",
+                            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Tekrar deneyebilir veya Harita görünümüne dönebilirsiniz.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    initFailed = false
+                                    lastLoadedMode = null
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Tekrar Dene")
+                            }
+                            if (slot?.onShowMap != null) {
+                                Button(
+                                    onClick = slot.onShowMap,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text("Harita")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            runCatching {
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    // Software layer avoids EGL/GPU composition crashes on Android 12-16 / One UI VirtualDisplay.
+                                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        mediaPlaybackRequiresUserGesture = false
+                                        loadWithOverviewMode = true
+                                        useWideViewPort = true
+                                        setSupportZoom(false)
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                        cacheMode = WebSettings.LOAD_DEFAULT
+                                        if (activeIsMusic) {
+                                            userAgentString = AUTO_DESKTOP_USER_AGENT
+                                        }
+                                    }
+                                    runCatching {
+                                        val cm = CookieManager.getInstance()
+                                        cm.setAcceptCookie(true)
+                                        cm.setAcceptThirdPartyCookies(this, true)
+                                    }
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            progress = newProgress
+                                        }
+
+                                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                                            if (!title.isNullOrBlank()) {
+                                                pageTitle = title
+                                            }
+                                        }
+                                    }
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            progress = 10
+                                            if (!url.isNullOrBlank()) currentUrl = url
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            progress = 100
+                                            if (!url.isNullOrBlank()) currentUrl = url
+                                        }
+
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val uri = request?.url ?: return true
+                                            return !isAllowedBrowserUrl(uri)
+                                        }
+                                    }
+                                    lastLoadedMode = activeIsMusic
+                                    loadUrl(homeUrl)
+                                    webViewRef = this
+                                }
+                            }.getOrElse {
+                                initFailed = true
+                                View(ctx)
+                            }
+                        },
+                        update = { view ->
+                            // Prevent parked WebView from stealing focus or input while invisible
+                            view.isEnabled = isVisible
+                            view.isClickable = isVisible
+                            view.isFocusable = isVisible
+                            view.isFocusableInTouchMode = isVisible
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact floating/inline bar displayed when YouTube or YT Music continues playing in the
+ * background while the user is viewing Harita, Spor, Hava, Radyo, or another home layout.
+ */
+@Composable
+fun AutoBackgroundWebMediaBar(
+    webState: WebMediaState,
+    onOpenBrowser: (isMusic: Boolean) -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val accent = if (webState.isMusic) accents.amber else accents.coral
+    val sourceLabel = if (webState.isMusic) "YT Music" else "YouTube"
+    val transition = rememberInfiniteTransition(label = "bg_web_eq")
+    val b1 by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "wb1"
+    )
+    val b2 by transition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 0.2f,
+        animationSpec = infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse),
+        label = "wb2"
+    )
+    val b3 by transition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(500, easing = LinearEasing), RepeatMode.Reverse),
+        label = "wb3"
+    )
+
+    Surface(
+        onClick = { onOpenBrowser(webState.isMusic) },
+        color = Color(0xFF0A1018).copy(alpha = 0.96f),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.72f)),
+        shape = CircleShape,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (webState.isPlaying) {
+                Row(
+                    modifier = Modifier.height(18.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(b1, b2, b3).forEach { frac ->
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight(frac.coerceIn(0.2f, 1f))
+                                .clip(CircleShape)
+                                .background(accent)
                         )
                     }
                 }
-            }
-        } else {
-            // Full car-friendly browser bar (no screen-mirror permission needed)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilledIconButton(
-                    onClick = {
-                        val view = webViewRef
-                        if (view != null && view.canGoBack()) {
-                            view.goBack()
-                        } else {
-                            onExitToApps()
-                        }
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri")
-                }
-
-                FilledIconButton(
-                    onClick = { webViewRef?.loadUrl(homeUrl) },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Rounded.Home, contentDescription = "Ana Sayfa")
-                }
-
-                FilledIconButton(
-                    onClick = {
-                        initFailed = false
-                        webViewRef?.reload()
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp)
-                ) {
-                    Text(
-                        text = pageTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Uygulama içi tarayıcı • Telefon ekranı gerekmez",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accents.emerald,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (onShowMap != null) {
-                    Surface(
-                        onClick = onShowMap,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Rounded.Map, contentDescription = null, tint = accents.cyan, modifier = Modifier.size(18.dp))
-                            Text("Harita", style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1)
-                        }
-                    }
-                }
-
-                Button(
-                    onClick = { onSwitchMode(!isMusic) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isMusic) accents.coral else accents.amber,
-                        contentColor = if (isMusic) Color.White else Color.Black
-                    ),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isMusic) Icons.Rounded.PlayCircle else Icons.Rounded.LibraryMusic,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isMusic) "YouTube" else "YT Music", maxLines = 1)
-                }
-            }
-        }
-
-        if (progress in 1..99) {
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                color = if (isMusic) accents.amber else accents.coral,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-            )
-        }
-
-        if (!isMusic && speedKmh > 10f) {
-            Surface(
-                color = accents.amber.copy(alpha = 0.16f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                shape = RoundedCornerShape(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = accents.amber,
-                        modifier = Modifier.size(if (compact) 14.dp else 18.dp)
-                    )
-                    Text(
-                        text = if (compact) {
-                            "Sürüş güvenliği: Gözünüzü yoldan ayırmayın."
-                        } else {
-                            "Sürüş sırasında gözünüzü yoldan ayırmayın. Sadece ses için YT Music kullanabilirsiniz."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accents.amber,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (initFailed) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "Gömülü tarayıcı bu araç ekranında başlatılamadı.",
-                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Tekrar deneyebilir veya Harita görünümüne dönebilirsiniz.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                initFailed = false
-                                lastLoadedMode = null
-                            },
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("Tekrar Dene")
-                        }
-                        if (onShowMap != null) {
-                            Button(
-                                onClick = onShowMap,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = Color.White
-                                ),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text("Harita")
-                            }
-                        }
-                    }
-                }
             } else {
-                AndroidView(
-                    factory = { ctx ->
-                        runCatching {
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                // Software layer avoids EGL/GPU composition crashes on Android 12-16 / One UI VirtualDisplay.
-                                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                                setBackgroundColor(android.graphics.Color.BLACK)
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    mediaPlaybackRequiresUserGesture = false
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                    setSupportZoom(false)
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                    cacheMode = WebSettings.LOAD_DEFAULT
-                                    if (isMusic) {
-                                        userAgentString = AUTO_DESKTOP_USER_AGENT
-                                    }
-                                }
-                                runCatching {
-                                    val cm = CookieManager.getInstance()
-                                    cm.setAcceptCookie(true)
-                                    cm.setAcceptThirdPartyCookies(this, true)
-                                }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        progress = newProgress
-                                    }
+                Icon(
+                    imageVector = if (webState.isMusic) Icons.Rounded.LibraryMusic else Icons.Rounded.PlayCircle,
+                    contentDescription = sourceLabel,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
 
-                                    override fun onReceivedTitle(view: WebView?, title: String?) {
-                                        if (!title.isNullOrBlank()) {
-                                            pageTitle = title
-                                        }
-                                    }
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                        progress = 10
-                                    }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = webState.title.ifBlank { sourceLabel },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (webState.isPlaying) "$sourceLabel • Arka planda çalıyor" else "$sourceLabel • Duraklatıldı",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        progress = 100
-                                    }
-
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val uri = request?.url ?: return true
-                                        // Keep YouTube & YT Music navigation inside the in-app browser
-                                        // and never kick out to external phone apps.
-                                        return !isAllowedBrowserUrl(uri)
-                                    }
-                                }
-                                lastLoadedMode = isMusic
-                                loadUrl(homeUrl)
-                                webViewRef = this
-                            }
-                        }.getOrElse {
-                            initFailed = true
-                            View(ctx)
-                        }
-                    },
-                    onRelease = { view ->
-                        val wv = view as? WebView ?: return@AndroidView
-                        if (webViewRef === wv) webViewRef = null
-                        runCatching {
-                            wv.stopLoading()
-                            wv.onPause()
-                            wv.removeAllViews()
-                            wv.destroy()
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
+            IconButton(onClick = { AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS) }) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = "Önceki Şarkı",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            FilledIconButton(
+                onClick = { AutoWebMediaBridge.executeAction(WebMediaAction.PLAY_PAUSE) },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = accent,
+                    contentColor = if (webState.isMusic) Color.Black else Color.White
+                ),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = if (webState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (webState.isPlaying) "Duraklat" else "Oynat",
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = { AutoWebMediaBridge.executeAction(WebMediaAction.NEXT) }) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "Sonraki Şarkı",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = onStop) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Kapat",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

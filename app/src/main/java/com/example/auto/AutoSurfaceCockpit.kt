@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -93,6 +94,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,7 +111,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -158,6 +162,8 @@ import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
+import com.example.media.ActiveMediaTarget
+import com.example.media.AutoWebMediaBridge
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.theme.LocalCockpitAccents
@@ -265,6 +271,8 @@ fun AutoSurfaceCockpit(
     val pois = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val accents = LocalCockpitAccents.current
     val density = LocalDensity.current
+    val browserSlotController = remember { AutoBrowserSlotController() }
+    val webMediaState by AutoWebMediaBridge.state.collectAsStateWithLifecycle()
 
     val isFullScreenVideo = (surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
         surfaceState.isTvVideoActive &&
@@ -294,18 +302,22 @@ fun AutoSurfaceCockpit(
     val padBottom by animateDpAsState(targetValue = targetBottom, label = "autoPadBottom")
     val padHorizontal by animateDpAsState(targetValue = targetHorizontal, label = "autoPadHorizontal")
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-    ) {
-        if (!isFullScreenVideo) {
-            AutoWallpaperBackground(
-                style = userPrefs.autoWallpaperStyle,
-                cinemaNightMode = userPrefs.cinemaNightMode,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+    CompositionLocalProvider(LocalAutoBrowserSlotController provides browserSlotController) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onGloballyPositioned { coords ->
+                    browserSlotController.rootOriginInRoot = coords.positionInRoot()
+                }
+        ) {
+            if (!isFullScreenVideo) {
+                AutoWallpaperBackground(
+                    style = userPrefs.autoWallpaperStyle,
+                    cinemaNightMode = userPrefs.cinemaNightMode,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
         Box(
             modifier = Modifier
@@ -327,8 +339,7 @@ fun AutoSurfaceCockpit(
                     actions = actions,
                     modifier = Modifier.fillMaxSize()
                 )
-                return@Box
-            }
+            } else {
 
             when (surfaceState.activeTabId) {
                 AutoDashboardScreen.TAB_SPORT -> {
@@ -498,8 +509,12 @@ fun AutoSurfaceCockpit(
                     }
                 }
             }
+            } // end else (!isMapFullscreen)
 
-            if (surfaceState.pipMode != AutoPipMode.NONE && surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED) {
+            if (surfaceState.pipMode != AutoPipMode.NONE &&
+                !surfaceState.isMapFullscreen &&
+                surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED
+            ) {
                 val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
                     ?: radioStations.firstOrNull()
                 val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
@@ -527,6 +542,45 @@ fun AutoSurfaceCockpit(
                         .padding(start = 6.dp, bottom = 58.dp)
                 )
             }
+        }
+
+        // Single persistent WebView overlay: stays alive across all tabs/layouts so YT Music never cuts off!
+        AutoPersistentBrowserOverlay(
+            controller = browserSlotController,
+            speedKmh = telemetry.currentSpeedKmh,
+            scrollEvents = scrollEvents,
+            forceParked = isFullScreenVideo || surfaceState.showStyleDialog || surfaceState.showBrandSplash
+        )
+
+        // Compact background now-playing bar when YT / YT Music continues playing on another screen
+        val showBgWebBar = webMediaState.target == ActiveMediaTarget.WEB_BROWSER &&
+            webMediaState.hasLoadedSession &&
+            !browserSlotController.isSlotVisible &&
+            !isFullScreenVideo &&
+            !surfaceState.showStyleDialog &&
+            !surfaceState.showBrandSplash &&
+            (webMediaState.isPlaying || webMediaState.title.isNotBlank())
+        if (showBgWebBar) {
+            AutoBackgroundWebMediaBar(
+                webState = webMediaState,
+                onOpenBrowser = { isMusic ->
+                    actions?.onSetRightPanelContent(
+                        if (isMusic) AutoRightPanelContent.YT_MUSIC else AutoRightPanelContent.YOUTUBE
+                    )
+                    actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
+                },
+                onStop = { AutoWebMediaBridge.stopAndHandOffToRadio() },
+                modifier = Modifier
+                    .align(
+                        if (surfaceState.pipMode != AutoPipMode.NONE && surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED) {
+                            Alignment.BottomEnd
+                        } else {
+                            Alignment.BottomCenter
+                        }
+                    )
+                    .padding(start = 14.dp, end = 72.dp, bottom = 64.dp)
+                    .widthIn(max = 460.dp)
+            )
         }
 
         if (userPrefs.ambientEdgeGlowEnabled && !isFullScreenVideo) {
@@ -571,6 +625,7 @@ fun AutoSurfaceCockpit(
             modifier = Modifier.fillMaxSize()
         )
     }
+    } // end CompositionLocalProvider
 }
 
 @Composable

@@ -4,9 +4,12 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.FlagSet
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -28,11 +31,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArraySet
 
 @OptIn(UnstableApi::class)
 class AutoMediaLibraryService : MediaLibraryService() {
 
     private var player: ExoPlayer? = null
+    private var steeringPlayer: AutoSteeringMediaPlayer? = null
     private var mediaLibrarySession: MediaLibrarySession? = null
     private val audioEnhancer = MediaAudioEnhancer()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -169,6 +174,335 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
     }
 
+    private inner class AutoSteeringMediaPlayer(
+        private val exo: ExoPlayer
+    ) : ForwardingPlayer(exo) {
+
+        private val listeners = CopyOnWriteArraySet<Player.Listener>()
+
+        private val baseListener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onEvents(this@AutoSteeringMediaPlayer, events) }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    AutoWebMediaBridge.pauseWebOnly()
+                    AutoWebMediaBridge.markRadioActive()
+                }
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onIsPlayingChanged(isPlaying) }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onPlayWhenReadyChanged(playWhenReady, reason) }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    audioEnhancer.apply(exo.audioSessionId, latestEqPreset)
+                }
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onPlaybackStateChanged(playbackState) }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onMediaItemTransition(mediaItem, reason) }
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onMediaMetadataChanged(mediaMetadata) }
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioEnhancer.apply(audioSessionId, latestEqPreset)
+            }
+
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onAvailableCommandsChanged(getAvailableCommands()) }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (AutoWebMediaBridge.isWebActive) return
+                listeners.forEach { it.onPlayerError(error) }
+            }
+        }
+
+        init {
+            exo.addListener(baseListener)
+        }
+
+        fun detachBaseListener() {
+            exo.removeListener(baseListener)
+        }
+
+        override fun addListener(listener: Player.Listener) {
+            listeners.add(listener)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            listeners.remove(listener)
+        }
+
+        override fun getAvailableCommands(): Player.Commands {
+            return super.getAvailableCommands().buildUpon()
+                .addAll(
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_GET_METADATA
+                )
+                .build()
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean {
+            return when (command) {
+                Player.COMMAND_PLAY_PAUSE,
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_GET_METADATA -> true
+                else -> super.isCommandAvailable(command)
+            }
+        }
+
+        override fun play() {
+            if (AutoWebMediaBridge.isWebActive) {
+                exo.pause()
+                AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+            } else {
+                AutoWebMediaBridge.pauseWebOnly()
+                AutoWebMediaBridge.markRadioActive()
+                if (exo.mediaItemCount == 0) {
+                    val stations = loadStationsSync()
+                    if (stations.isNotEmpty()) {
+                        exo.setMediaItems(stations.map { it.toMediaItem() }, 0, 0L)
+                        exo.prepare()
+                    }
+                }
+                super.play()
+            }
+        }
+
+        override fun pause() {
+            if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.pauseWebOnly()
+            } else {
+                super.pause()
+            }
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (AutoWebMediaBridge.isWebActive) {
+                if (playWhenReady) {
+                    exo.pause()
+                    AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+                } else {
+                    AutoWebMediaBridge.pauseWebOnly()
+                }
+            } else {
+                if (playWhenReady) {
+                    AutoWebMediaBridge.pauseWebOnly()
+                    AutoWebMediaBridge.markRadioActive()
+                }
+                super.setPlayWhenReady(playWhenReady)
+            }
+        }
+
+        override fun getPlayWhenReady(): Boolean {
+            return if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.state.value.isPlaying
+            } else {
+                super.getPlayWhenReady()
+            }
+        }
+
+        override fun isPlaying(): Boolean {
+            return if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.state.value.isPlaying
+            } else {
+                super.isPlaying()
+            }
+        }
+
+        override fun getPlaybackState(): Int {
+            return if (AutoWebMediaBridge.isWebActive) {
+                Player.STATE_READY
+            } else {
+                super.getPlaybackState()
+            }
+        }
+
+        override fun hasNextMediaItem(): Boolean {
+            return if (AutoWebMediaBridge.isWebActive) {
+                true
+            } else {
+                super.hasNextMediaItem() || loadStationsSync().size > 1
+            }
+        }
+
+        override fun hasPreviousMediaItem(): Boolean {
+            return if (AutoWebMediaBridge.isWebActive) {
+                true
+            } else {
+                super.hasPreviousMediaItem() || loadStationsSync().size > 1
+            }
+        }
+
+        override fun seekToNext() {
+            if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
+            } else {
+                stepRadioQueue(+1)
+            }
+        }
+
+        override fun seekToNextMediaItem() {
+            if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
+            } else {
+                stepRadioQueue(+1)
+            }
+        }
+
+        override fun seekToPrevious() {
+            if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+            } else {
+                stepRadioQueue(-1)
+            }
+        }
+
+        override fun seekToPreviousMediaItem() {
+            if (AutoWebMediaBridge.isWebActive) {
+                AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+            } else {
+                stepRadioQueue(-1)
+            }
+        }
+
+        private fun stepRadioQueue(step: Int) {
+            AutoWebMediaBridge.pauseWebOnly()
+            AutoWebMediaBridge.markRadioActive()
+            val stations = loadStationsSync()
+            if (exo.mediaItemCount <= 1 && stations.size > 1) {
+                val currentId = exo.currentMediaItem?.mediaId
+                val curIdx = stations.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+                val targetIdx = ((curIdx + step) % stations.size + stations.size) % stations.size
+                exo.setMediaItems(stations.map { it.toMediaItem() }, targetIdx, 0L)
+                exo.prepare()
+                exo.play()
+                return
+            }
+            if (step > 0) {
+                exo.seekToNextMediaItem()
+            } else {
+                exo.seekToPreviousMediaItem()
+            }
+            if (!exo.playWhenReady) {
+                exo.play()
+            }
+        }
+
+        override fun getMediaMetadata(): MediaMetadata {
+            return if (AutoWebMediaBridge.isWebActive) {
+                buildWebMediaMetadata(AutoWebMediaBridge.state.value)
+            } else {
+                super.getMediaMetadata()
+            }
+        }
+
+        override fun getCurrentMediaItem(): MediaItem? {
+            return if (AutoWebMediaBridge.isWebActive) {
+                buildWebMediaItem(AutoWebMediaBridge.state.value)
+            } else {
+                super.getCurrentMediaItem()
+            }
+        }
+
+        fun notifyBridgeStateChanged(prev: WebMediaState, next: WebMediaState) {
+            val switchedTarget = prev.target != next.target
+            if (next.target == ActiveMediaTarget.WEB_BROWSER) {
+                val item = buildWebMediaItem(next)
+                val metadata = buildWebMediaMetadata(next)
+                val events = Player.Events(
+                    FlagSet.Builder()
+                        .addAll(
+                            Player.EVENT_AVAILABLE_COMMANDS_CHANGED,
+                            Player.EVENT_PLAYBACK_STATE_CHANGED,
+                            Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                            Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_MEDIA_METADATA_CHANGED,
+                            Player.EVENT_MEDIA_ITEM_TRANSITION
+                        )
+                        .build()
+                )
+                listeners.forEach { listener ->
+                    if (switchedTarget) {
+                        listener.onAvailableCommandsChanged(getAvailableCommands())
+                        listener.onMediaItemTransition(item, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                    }
+                    listener.onMediaMetadataChanged(metadata)
+                    listener.onPlaybackStateChanged(Player.STATE_READY)
+                    listener.onPlayWhenReadyChanged(next.isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                    listener.onIsPlayingChanged(next.isPlaying)
+                    listener.onEvents(this, events)
+                }
+            } else if (switchedTarget) {
+                val events = Player.Events(
+                    FlagSet.Builder()
+                        .addAll(
+                            Player.EVENT_AVAILABLE_COMMANDS_CHANGED,
+                            Player.EVENT_PLAYBACK_STATE_CHANGED,
+                            Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                            Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_MEDIA_METADATA_CHANGED,
+                            Player.EVENT_MEDIA_ITEM_TRANSITION
+                        )
+                        .build()
+                )
+                listeners.forEach { listener ->
+                    listener.onAvailableCommandsChanged(getAvailableCommands())
+                    listener.onMediaItemTransition(exo.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                    listener.onMediaMetadataChanged(exo.mediaMetadata)
+                    listener.onPlaybackStateChanged(exo.playbackState)
+                    listener.onPlayWhenReadyChanged(exo.playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    listener.onIsPlayingChanged(exo.isPlaying)
+                    listener.onEvents(this, events)
+                }
+            }
+        }
+
+        private fun buildWebMediaMetadata(state: WebMediaState): MediaMetadata {
+            val source = if (state.isMusic) "YouTube Music" else "YouTube"
+            return MediaMetadata.Builder()
+                .setTitle(state.title.ifBlank { source })
+                .setArtist(source)
+                .setAlbumTitle("Yol Dostu • Tarayıcı")
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .build()
+        }
+
+        private fun buildWebMediaItem(state: WebMediaState): MediaItem {
+            return MediaItem.Builder()
+                .setMediaId(if (state.isMusic) WEB_YT_MUSIC_MEDIA_ID else WEB_YOUTUBE_MEDIA_ID)
+                .setMediaMetadata(buildWebMediaMetadata(state))
+                .build()
+        }
+    }
+
     private fun buildFolderItem(id: String, title: String, mediaType: Int): MediaItem {
         return MediaItem.Builder()
             .setMediaId(id)
@@ -201,20 +535,15 @@ class AutoMediaLibraryService : MediaLibraryService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        exoPlayer.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                audioEnhancer.apply(audioSessionId, latestEqPreset)
+            .apply {
+                repeatMode = Player.REPEAT_MODE_ALL
             }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    audioEnhancer.apply(exoPlayer.audioSessionId, latestEqPreset)
-                }
-            }
-        })
         player = exoPlayer
 
-        mediaLibrarySession = MediaLibrarySession.Builder(this, exoPlayer, libraryCallback)
+        val wrapper = AutoSteeringMediaPlayer(exoPlayer)
+        steeringPlayer = wrapper
+
+        mediaLibrarySession = MediaLibrarySession.Builder(this, wrapper, libraryCallback)
             .build()
 
         val app = application as YolDostuApplication
@@ -238,6 +567,22 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 }
             }
         }
+        serviceScope.launch {
+            var previousState = AutoWebMediaBridge.state.value
+            AutoWebMediaBridge.state.collect { newState ->
+                if (newState != previousState) {
+                    wrapper.notifyBridgeStateChanged(previousState, newState)
+                    previousState = newState
+                }
+            }
+        }
+        serviceScope.launch {
+            AutoWebMediaBridge.pauseRadioRequests.collect {
+                if (exoPlayer.isPlaying || exoPlayer.playWhenReady) {
+                    exoPlayer.pause()
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -246,7 +591,10 @@ class AutoMediaLibraryService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val currentPlayer = mediaLibrarySession?.player
-        if (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0) {
+        val webPlaying = AutoWebMediaBridge.state.value.let {
+            it.target == ActiveMediaTarget.WEB_BROWSER && it.isPlaying
+        }
+        if (!webPlaying && (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0)) {
             stopSelf()
         }
     }
@@ -254,11 +602,11 @@ class AutoMediaLibraryService : MediaLibraryService() {
     override fun onDestroy() {
         serviceScope.cancel()
         audioEnhancer.release()
-        mediaLibrarySession?.run {
-            player.release()
-            release()
-        }
+        steeringPlayer?.detachBaseListener()
+        steeringPlayer = null
+        mediaLibrarySession?.release()
         mediaLibrarySession = null
+        player?.release()
         player = null
         super.onDestroy()
     }
@@ -286,6 +634,8 @@ class AutoMediaLibraryService : MediaLibraryService() {
         const val FOLDER_RADIO_ROOT = "yoldostu_radio_root"
         const val FOLDER_TV_ROOT = "yoldostu_tv_root"
         const val RADIO_CATEGORY_PREFIX = "radio_cat_"
+        const val WEB_YT_MUSIC_MEDIA_ID = "yoldostu_web_yt_music"
+        const val WEB_YOUTUBE_MEDIA_ID = "yoldostu_web_youtube"
 
         fun TvChannel.toMediaItem(): MediaItem {
             val builder = MediaItem.Builder()
@@ -307,13 +657,18 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         fun RadioStation.toMediaItem(): MediaItem {
+            val subtitle = listOf(country, genre)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" • ")
             val builder = MediaItem.Builder()
                 .setMediaId(id)
                 .setUri(streamUrl)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(name)
-                        .setArtist("$country • $genre")
+                        .setArtist(subtitle.ifBlank { category })
                         .setAlbumTitle(category)
                         .setIsBrowsable(false)
                         .setIsPlayable(true)

@@ -45,8 +45,10 @@ import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
+import com.example.media.ActiveMediaTarget
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
+import com.example.media.AutoWebMediaBridge
 import com.google.android.gms.location.LocationServices
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
@@ -297,11 +299,12 @@ class AutoDashboardScreen(
 
     private fun syncMediaStateToSurface() {
         val controller = mediaController
+        val isWebActive = AutoWebMediaBridge.isWebActive
         surfaceState?.update { current ->
             current.copy(
                 activeRadioStationId = activeRadioStationId ?: radioStations.firstOrNull()?.id,
-                isRadioPlaying = controller?.isPlaying == true,
-                isRadioBuffering = controller?.playbackState == Player.STATE_BUFFERING
+                isRadioPlaying = !isWebActive && controller?.isPlaying == true,
+                isRadioBuffering = !isWebActive && controller?.playbackState == Player.STATE_BUFFERING
             )
         }
     }
@@ -434,7 +437,10 @@ class AutoDashboardScreen(
 
     override fun onToggleRadioPlayPause() {
         val controller = mediaController
-        if (controller == null) {
+        val wasWebActive = AutoWebMediaBridge.state.value.target == ActiveMediaTarget.WEB_BROWSER
+        if (controller == null || wasWebActive) {
+            AutoWebMediaBridge.pauseWebOnly()
+            AutoWebMediaBridge.markRadioActive()
             val target = radioStations.firstOrNull { it.id == activeRadioStationId } ?: radioStations.firstOrNull()
             if (target != null) playRadioStation(target)
             return
@@ -443,7 +449,11 @@ class AutoDashboardScreen(
             controller.pause()
             syncMediaStateToSurface()
             invalidateSafe()
-        } else if (controller.currentMediaItem != null) {
+        } else if (controller.currentMediaItem != null &&
+            radioStations.any { it.id == controller.currentMediaItem?.mediaId }
+        ) {
+            AutoWebMediaBridge.pauseWebOnly()
+            AutoWebMediaBridge.markRadioActive()
             controller.play()
             syncMediaStateToSurface()
             invalidateSafe()
@@ -461,6 +471,8 @@ class AutoDashboardScreen(
     }
 
     override fun onSelectTvChannel(channel: TvChannel) {
+        AutoWebMediaBridge.pauseWebOnly()
+        AutoWebMediaBridge.markRadioActive()
         mediaController?.pause()
         surfaceState?.update {
             it.copy(
@@ -748,6 +760,8 @@ class AutoDashboardScreen(
 
     override fun onSetPipMode(mode: AutoPipMode) {
         if (mode == AutoPipMode.TV) {
+            AutoWebMediaBridge.pauseWebOnly()
+            AutoWebMediaBridge.markRadioActive()
             mediaController?.pause()
             val fallbackChannel = surfaceState?.value?.tvVideoChannel ?: channels.firstOrNull()
             if (fallbackChannel == null) {
@@ -1153,6 +1167,9 @@ class AutoDashboardScreen(
     }
 
     private fun playRadioStation(station: RadioStation) {
+        // Smart audio handoff: starting Radio pauses any playing YouTube / YT Music tab
+        AutoWebMediaBridge.pauseWebOnly()
+        AutoWebMediaBridge.markRadioActive()
         surfaceState?.update {
             it.copy(
                 activeRadioStationId = station.id,
@@ -1166,7 +1183,16 @@ class AutoDashboardScreen(
             return
         }
         val started = runCatching {
-            controller.setMediaItem(station.toMediaItem())
+            val queue = if (radioStations.any { it.id == station.id }) radioStations else listOf(station)
+            val targetIndex = queue.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
+            // Keep the full station queue loaded so car steering-wheel Next/Previous immediately switches stations
+            val queueMatches = controller.mediaItemCount == queue.size &&
+                queue.indices.all { idx -> controller.getMediaItemAt(idx).mediaId == queue[idx].id }
+            if (queueMatches) {
+                controller.seekToDefaultPosition(targetIndex)
+            } else {
+                controller.setMediaItems(queue.map { it.toMediaItem() }, targetIndex, 0L)
+            }
             controller.prepare()
             controller.play()
             true
