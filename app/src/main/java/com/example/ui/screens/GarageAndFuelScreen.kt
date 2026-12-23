@@ -493,18 +493,6 @@ fun GarageAndFuelScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             item {
-                                GoogleAccountSyncCard(
-                                    googleUser = googleUser,
-                                    cloudSyncState = cloudSyncState,
-                                    authError = authError,
-                                    onAuthError = onAuthError,
-                                    onClearAuthError = onClearAuthError,
-                                    onSyncNow = onCloudSyncNow,
-                                    onRestoreNow = onCloudRestoreNow,
-                                    onSignOut = onGoogleSignOut
-                                )
-                            }
-                            item {
                                 BackgroundPermissionsCard(
                                     isMirroring = isMirroring,
                                     onRequestRuntimePermissions = onRequestRuntimePermissions,

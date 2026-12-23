@@ -311,14 +311,6 @@ fun DriveDashboardScreen(
                 }
             }
 
-            if (!isFullscreen) {
-                CompactGoogleSignInBanner(
-                    googleUser = googleUser,
-                    onOpenAccountSettings = onOpenSettings,
-                    onAuthError = onAuthError
-                )
-            }
-
             val availableUpdate = (updateUiState as? AppUpdateUiState.UpdateAvailable)?.info
             if (availableUpdate != null && !updateBannerDismissed) {
                 val context = LocalContext.current

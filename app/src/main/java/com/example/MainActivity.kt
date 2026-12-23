@@ -213,16 +213,6 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val mirrorState by app.screenMirrorHolder.state.collectAsStateWithLifecycle()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        if (runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)) {
-            GoogleAuthManager.attemptAutoSignIn(
-                context = context,
-                scope = coroutineScope,
-                onAuthSuccess = {}
-            )
-        }
-    }
-
     val poiItems = (poiState as? PoiUiState.Success)?.items.orEmpty()
     val overdueCount = remember(reminders, userPreferences.odometerKm) {
         val now = System.currentTimeMillis()
@@ -653,14 +643,6 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                     composable(ROUTE_SETTINGS) {
                         SettingsScreen(
                             userPreferences = userPreferences,
-                            googleUser = googleUser,
-                            cloudSyncState = cloudSyncState,
-                            authError = authError,
-                            onAuthError = { viewModel.onGoogleSignInError(it) },
-                            onClearAuthError = { viewModel.clearAuthError() },
-                            onCloudSyncNow = { viewModel.syncAllToCloudNow() },
-                            onCloudRestoreNow = { viewModel.restoreAllFromCloudNow() },
-                            onGoogleSignOut = { viewModel.signOutGoogle(context) },
                             updateUiState = updateUiState,
                             onSaveUpdateRepo = { viewModel.setGithubUpdateRepo(it) },
                             onCheckForUpdate = { viewModel.checkForAppUpdate(it) },

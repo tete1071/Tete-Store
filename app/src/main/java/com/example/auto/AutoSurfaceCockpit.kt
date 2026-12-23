@@ -378,6 +378,8 @@ fun AutoSurfaceCockpit(
                     AutoSurfacePhoneAppsView(
                         mirrorState = mirrorState,
                         phoneApps = phoneApps,
+                        speedKmh = telemetry.currentSpeedKmh,
+                        scrollEvents = scrollEvents,
                         isAccessibilityReady = false,
                         preferMirrorView = surfaceState.isMirrorViewActive,
                         actions = actions,
@@ -2101,13 +2103,15 @@ private enum class AutoAppsSubMode {
 private fun AutoSurfacePhoneAppsView(
     mirrorState: MirrorState,
     phoneApps: List<InstalledAppEntry>,
+    speedKmh: Float,
+    scrollEvents: SharedFlow<Float>?,
     isAccessibilityReady: Boolean,
     preferMirrorView: Boolean,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
-    var subMode by remember(preferMirrorView) {
+    var subMode by remember {
         mutableStateOf(
             if (preferMirrorView && mirrorState.isMirroring) {
                 AutoAppsSubMode.LIVE_MIRROR
@@ -2115,6 +2119,12 @@ private fun AutoSurfacePhoneAppsView(
                 AutoAppsSubMode.APP_GRID
             }
         )
+    }
+
+    LaunchedEffect(preferMirrorView, mirrorState.isMirroring) {
+        if (preferMirrorView && mirrorState.isMirroring) {
+            subMode = AutoAppsSubMode.LIVE_MIRROR
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -2142,12 +2152,8 @@ private fun AutoSurfacePhoneAppsView(
             ) {
                 Button(
                     onClick = {
-                        if (mirrorState.isMirroring) {
-                            actions?.onLaunchPhoneApp("com.google.android.youtube", "YouTube")
-                            subMode = AutoAppsSubMode.LIVE_MIRROR
-                        } else {
-                            subMode = AutoAppsSubMode.IN_APP_YOUTUBE
-                        }
+                        actions?.onToggleMirrorView(false)
+                        subMode = AutoAppsSubMode.IN_APP_YOUTUBE
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (subMode == AutoAppsSubMode.IN_APP_YOUTUBE) accents.coral else MaterialTheme.colorScheme.surfaceVariant,
@@ -2164,12 +2170,8 @@ private fun AutoSurfacePhoneAppsView(
 
                 Button(
                     onClick = {
-                        if (mirrorState.isMirroring) {
-                            actions?.onLaunchPhoneApp("com.google.android.apps.youtube.music", "YT Music")
-                            subMode = AutoAppsSubMode.LIVE_MIRROR
-                        } else {
-                            subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
-                        }
+                        actions?.onToggleMirrorView(false)
+                        subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (subMode == AutoAppsSubMode.IN_APP_YT_MUSIC) accents.amber else MaterialTheme.colorScheme.surfaceVariant,
@@ -2291,51 +2293,20 @@ private fun AutoSurfacePhoneAppsView(
             when (subMode) {
                 AutoAppsSubMode.IN_APP_YOUTUBE, AutoAppsSubMode.IN_APP_YT_MUSIC -> {
                     val isMusic = subMode == AutoAppsSubMode.IN_APP_YT_MUSIC
-                    // Mounting Chromium WebView directly inside an Android Auto VirtualDisplay
-                    // Presentation triggers native crashes on Android 12-16 / One UI head units.
-                    // Launch the app safely on the phone and switch to live mirror view instead.
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isMusic) Icons.Rounded.LibraryMusic else Icons.Rounded.PlayCircle,
-                            contentDescription = null,
-                            tint = if (isMusic) accents.amber else accents.coral,
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (isMusic) "YouTube Music (Güvenli Araç Modu)" else "YouTube (Güvenli Araç Modu)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Android güvenlik kuralı gereği canlı ekran yansıtma her yeni oturumda telefonda 1 kez onay ister. Onayladıktan sonra YouTube, YT Music ve diğer uygulamalar tekrar onay istemeden yansır.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = {
-                                val pkg = if (isMusic) "com.google.android.apps.youtube.music" else "com.google.android.youtube"
-                                val lbl = if (isMusic) "YT Music" else "YouTube"
-                                actions?.onLaunchPhoneApp(pkg, lbl)
-                                if (!mirrorState.isMirroring) {
-                                    actions?.onRequestMirrorPermissionFromAuto()
-                                }
-                                subMode = AutoAppsSubMode.LIVE_MIRROR
-                            },
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text(if (mirrorState.isMirroring) "Aç ve Yansıt" else "İzin Ver ve Yansıt")
-                        }
-                    }
+                    AutoInAppBrowserPane(
+                        isMusic = isMusic,
+                        speedKmh = speedKmh,
+                        scrollEvents = scrollEvents,
+                        onSwitchMode = { targetMusic ->
+                            subMode = if (targetMusic) {
+                                AutoAppsSubMode.IN_APP_YT_MUSIC
+                            } else {
+                                AutoAppsSubMode.IN_APP_YOUTUBE
+                            }
+                        },
+                        onExitToApps = { subMode = AutoAppsSubMode.APP_GRID },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 AutoAppsSubMode.LIVE_MIRROR -> {
@@ -2416,20 +2387,12 @@ private fun AutoSurfacePhoneAppsView(
                                         onClick = {
                                             when (entry.packageName) {
                                                 "com.google.android.youtube" -> {
-                                                    if (mirrorState.isMirroring) {
-                                                        actions?.onLaunchPhoneApp(entry.packageName, entry.label)
-                                                        subMode = AutoAppsSubMode.LIVE_MIRROR
-                                                    } else {
-                                                        subMode = AutoAppsSubMode.IN_APP_YOUTUBE
-                                                    }
+                                                    actions?.onToggleMirrorView(false)
+                                                    subMode = AutoAppsSubMode.IN_APP_YOUTUBE
                                                 }
                                                 "com.google.android.apps.youtube.music" -> {
-                                                    if (mirrorState.isMirroring) {
-                                                        actions?.onLaunchPhoneApp(entry.packageName, entry.label)
-                                                        subMode = AutoAppsSubMode.LIVE_MIRROR
-                                                    } else {
-                                                        subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
-                                                    }
+                                                    actions?.onToggleMirrorView(false)
+                                                    subMode = AutoAppsSubMode.IN_APP_YT_MUSIC
                                                 }
                                                 else -> {
                                                     actions?.onLaunchPhoneApp(entry.packageName, entry.label)

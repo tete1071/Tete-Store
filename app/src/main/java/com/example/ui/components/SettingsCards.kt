@@ -478,28 +478,34 @@ fun BackupRestoreSettingsCard(
         if (uri != null) onImportBackup(uri)
     }
 
-    Card(shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("backup_restore_card")
+    ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Save,
                     contentDescription = null,
-                    tint = accents.emerald
+                    tint = accents.emerald,
+                    modifier = Modifier.size(26.dp)
                 )
                 Column {
                     Text(
-                        text = "Tek Tuş Yedekle & Geri Yükle",
+                        text = "Yedekle & Geri Yükle",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Ayarlar, araç bilgisi, favoriler ve M3U/özel kanallar tek dosyada",
+                        text = "Tüm ayarların, araç bilgin, favorilerin ve kanalların tek dosyada saklanır. Giriş gerekmez.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -508,11 +514,11 @@ fun BackupRestoreSettingsCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = {
-                        val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                         exportBackupLauncher.launch("YolDostu_Yedek_$stamp.json")
                     },
                     enabled = backupUiState !is BackupUiState.Working,
@@ -520,9 +526,17 @@ fun BackupRestoreSettingsCard(
                         .weight(1f)
                         .testTag("export_backup_button")
                 ) {
-                    Icon(Icons.Rounded.Save, contentDescription = null)
-                    Spacer(modifier = Modifier.padding(horizontal = 3.dp))
-                    Text("Yedekle", maxLines = 1)
+                    if (backupUiState is BackupUiState.Working) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(Icons.Rounded.Save, contentDescription = null)
+                    }
+                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                    Text("Yedekle", maxLines = 1, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = {
@@ -534,8 +548,8 @@ fun BackupRestoreSettingsCard(
                         .testTag("import_backup_button")
                 ) {
                     Icon(Icons.Rounded.Restore, contentDescription = null)
-                    Spacer(modifier = Modifier.padding(horizontal = 3.dp))
-                    Text("Geri Yükle", maxLines = 1)
+                    Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                    Text("Geri Yükle", maxLines = 1, fontWeight = FontWeight.SemiBold)
                 }
             }
 

@@ -30,8 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ai.GeminiAssistantUiState
-import com.example.data.cloud.CloudSyncUiState
-import com.example.data.cloud.GoogleUserProfile
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
@@ -42,7 +40,6 @@ import com.example.ui.components.AppUpdateSettingsCard
 import com.example.ui.components.BackgroundPermissionsCard
 import com.example.ui.components.BackupRestoreSettingsCard
 import com.example.ui.components.GeminiAssistantCard
-import com.example.ui.components.GoogleAccountSyncCard
 import com.example.ui.components.ThemeAndDriveSettingsCard
 import com.example.ui.components.VoiceAssistantSettingsCard
 import com.example.ui.theme.LocalCockpitAccents
@@ -52,14 +49,6 @@ import com.example.update.AppUpdateUiState
 @Composable
 fun SettingsScreen(
     userPreferences: UserPreferences,
-    googleUser: GoogleUserProfile?,
-    cloudSyncState: CloudSyncUiState,
-    authError: String?,
-    onAuthError: (String) -> Unit,
-    onClearAuthError: () -> Unit,
-    onCloudSyncNow: () -> Unit,
-    onCloudRestoreNow: () -> Unit,
-    onGoogleSignOut: () -> Unit,
     updateUiState: AppUpdateUiState,
     onSaveUpdateRepo: (String) -> Unit,
     onCheckForUpdate: (String) -> Unit,
@@ -118,15 +107,10 @@ fun SettingsScreen(
                     .testTag("settings_list")
             ) {
                 item {
-                    GoogleAccountSyncCard(
-                        googleUser = googleUser,
-                        cloudSyncState = cloudSyncState,
-                        authError = authError,
-                        onAuthError = onAuthError,
-                        onClearAuthError = onClearAuthError,
-                        onSyncNow = onCloudSyncNow,
-                        onRestoreNow = onCloudRestoreNow,
-                        onSignOut = onGoogleSignOut
+                    BackupRestoreSettingsCard(
+                        backupUiState = backupUiState,
+                        onExportBackup = onExportBackup,
+                        onImportBackup = onImportBackup
                     )
                 }
                 item {
@@ -165,13 +149,6 @@ fun SettingsScreen(
                         onRequestRuntimePermissions = onRequestRuntimePermissions,
                         onStartMirrorFromPhone = onStartMirrorFromPhone,
                         onStopMirrorFromPhone = onStopMirrorFromPhone
-                    )
-                }
-                item {
-                    BackupRestoreSettingsCard(
-                        backupUiState = backupUiState,
-                        onExportBackup = onExportBackup,
-                        onImportBackup = onImportBackup
                     )
                 }
                 item {
