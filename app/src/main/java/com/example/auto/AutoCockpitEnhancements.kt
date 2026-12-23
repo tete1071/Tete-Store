@@ -140,9 +140,32 @@ enum class AutoPipMode(val label: String) {
 fun AutoWallpaperBackground(
     style: AutoWallpaperStyle,
     cinemaNightMode: Boolean,
+    weatherCondition: String = "",
+    hourOfDay: Int = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) },
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
+    val normalizedWeather = remember(weatherCondition) { weatherCondition.lowercase(Locale("tr", "TR")) }
+    val atmosphereColor = remember(normalizedWeather, hourOfDay, accents.cyan, accents.emerald, accents.amber) {
+        when {
+            normalizedWeather.contains("fırtına") || normalizedWeather.contains("gök gürült") ->
+                Color(0xFF3E4F8F)
+            normalizedWeather.contains("yağmur") || normalizedWeather.contains("sağanak") || normalizedWeather.contains("çise") ->
+                Color(0xFF1F5D8C)
+            normalizedWeather.contains("kar") || normalizedWeather.contains("buz") ->
+                Color(0xFF6BA6D6)
+            normalizedWeather.contains("sis") || normalizedWeather.contains("pus") ->
+                Color(0xFF4F6472)
+            hourOfDay in 6..18 && (normalizedWeather.contains("açık") || normalizedWeather.contains("güneş")) ->
+                accents.amber
+            hourOfDay in 19..21 ->
+                Color(0xFF5D3A6A)
+            hourOfDay !in 6..19 ->
+                Color(0xFF112A4A)
+            else -> accents.cyan
+        }
+    }
+
     Box(modifier = modifier) {
         when (style) {
             AutoWallpaperStyle.CARBON_CYAN -> {
@@ -210,6 +233,31 @@ fun AutoWallpaperBackground(
             }
         }
 
+        // Subtle weather & time-of-day atmospheric tint (safe pure Compose gradients)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val baseAlpha = if (cinemaNightMode) 0.10f else 0.22f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        atmosphereColor.copy(alpha = baseAlpha),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.22f, size.height * 0.12f),
+                    radius = size.maxDimension * 0.58f
+                )
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accents.cyan.copy(alpha = baseAlpha * 0.65f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.82f, size.height * 0.85f),
+                    radius = size.maxDimension * 0.48f
+                )
+            )
+        }
+
         // Dark scrim keeps foreground gauges razor-sharp; Cinema Night Mode deepens dimming for low-glare driving.
         Box(
             modifier = Modifier
@@ -218,7 +266,7 @@ fun AutoWallpaperBackground(
                     if (cinemaNightMode) {
                         Color.Black.copy(alpha = 0.72f)
                     } else {
-                        Color(0xFF04070D).copy(alpha = 0.42f)
+                        Color(0xFF04070D).copy(alpha = 0.36f)
                     }
                 )
         )

@@ -198,7 +198,7 @@ private fun formatWeatherShort(weatherState: WeatherUiState): String = when (wea
 }
 
 @Composable
-private fun AnimatedMediaBars(
+internal fun AnimatedMediaBars(
     isPlaying: Boolean,
     accent: Color,
     modifier: Modifier = Modifier
@@ -592,7 +592,7 @@ fun AutoMediaFirstHomeLayout(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 60.dp)
+                .padding(end = 76.dp)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1092,7 +1092,7 @@ fun AutoTileLauncherHomeLayout(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 60.dp),
+                .padding(end = 76.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1321,7 +1321,7 @@ fun AutoMinimalClusterHomeLayout(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 60.dp)
+                .padding(end = 76.dp)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
