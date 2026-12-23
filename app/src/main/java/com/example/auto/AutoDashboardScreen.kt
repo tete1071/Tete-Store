@@ -33,6 +33,7 @@ import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.YolDostuApplication
 import com.example.auto.mirror.MirrorPermissionActivity
+import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
@@ -711,6 +712,22 @@ class AutoDashboardScreen(
             )
         }
         CarToast.makeText(carContext, "Sağ panel: ${mode.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onSetAutoHomeLayout(layout: AutoHomeLayout) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setAutoHomeLayout(layout)
+        }
+        surfaceState?.update {
+            it.copy(
+                activeTabId = TAB_SPEED,
+                isTvVideoActive = false,
+                showTvChannelGrid = false,
+                isMapFullscreen = false
+            )
+        }
+        CarToast.makeText(carContext, "Ana ekran: ${layout.label}", CarToast.LENGTH_SHORT).show()
+        invalidateSafe()
     }
 
     override fun onOpenBrowserFullscreen(isMusic: Boolean) {

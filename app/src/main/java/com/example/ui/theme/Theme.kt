@@ -117,6 +117,20 @@ fun YolDostuTheme(
                 coral = CoralAlert,
                 cardBorder = Color(0xFF1A4235)
             )
+            CockpitThemePreset.OCEAN_BLUE -> CockpitAccents(
+                cyan = Color(0xFF38BDF8),
+                emerald = Color(0xFF2DD4BF),
+                amber = Color(0xFF818CF8),
+                coral = Color(0xFFF43F5E),
+                cardBorder = Color(0xFF1E3A5F)
+            )
+            CockpitThemePreset.AMBER_GOLD -> CockpitAccents(
+                cyan = Color(0xFFFBBF24),
+                emerald = Color(0xFFF59E0B),
+                amber = Color(0xFFFB923C),
+                coral = Color(0xFFEF4444),
+                cardBorder = Color(0xFF4A3516)
+            )
             CockpitThemePreset.CLASSIC_WHITE -> CockpitAccents(
                 cyan = Color(0xFFE2E8F0),
                 emerald = Color(0xFF38BDF8),
@@ -148,6 +162,24 @@ fun YolDostuTheme(
                 surfaceVariant = Color(0xFF142B23),
                 outline = accents.cardBorder
             )
+            CockpitThemePreset.OCEAN_BLUE -> CockpitDarkColorScheme.copy(
+                primary = accents.cyan,
+                onPrimary = Color(0xFF041C2C),
+                primaryContainer = Color(0xFF0C3454),
+                background = Color(0xFF040A14),
+                surface = Color(0xFF0A1628),
+                surfaceVariant = Color(0xFF122642),
+                outline = accents.cardBorder
+            )
+            CockpitThemePreset.AMBER_GOLD -> CockpitDarkColorScheme.copy(
+                primary = accents.cyan,
+                onPrimary = Color(0xFF231600),
+                primaryContainer = Color(0xFF422C08),
+                background = Color(0xFF0B0804),
+                surface = Color(0xFF171209),
+                surfaceVariant = Color(0xFF261D0F),
+                outline = accents.cardBorder
+            )
             CockpitThemePreset.CLASSIC_WHITE -> CockpitDarkColorScheme.copy(
                 primary = accents.cyan,
                 onPrimary = Color(0xFF0F172A),
@@ -168,4 +200,13 @@ fun YolDostuTheme(
             content = content
         )
     }
+}
+
+fun CockpitThemePreset.swatchColor(): Color = when (this) {
+    CockpitThemePreset.NEON_CYBER -> ElectricCyan
+    CockpitThemePreset.SPORT_RED -> Color(0xFFFF4D6D)
+    CockpitThemePreset.ECO_GREEN -> Color(0xFF34D399)
+    CockpitThemePreset.OCEAN_BLUE -> Color(0xFF38BDF8)
+    CockpitThemePreset.AMBER_GOLD -> Color(0xFFFBBF24)
+    CockpitThemePreset.CLASSIC_WHITE -> Color(0xFFE2E8F0)
 }

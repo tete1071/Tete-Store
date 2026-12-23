@@ -666,6 +666,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onRequestRuntimePermissions = { requestPermissions() },
                             onStartMirrorFromPhone = { MirrorPermissionActivity.launch(context) },
                             onStopMirrorFromPhone = { ScreenMirrorService.stop(context) },
+                            onSelectAutoHomeLayout = { viewModel.setAutoHomeLayout(it) },
                             onSelectAutoRightPanelMode = { viewModel.setAutoRightPanelMode(it) },
                             onSelectThemePreset = { viewModel.setThemePreset(it) },
                             onSelectWallpaperStyle = { viewModel.setAutoWallpaperStyle(it) },

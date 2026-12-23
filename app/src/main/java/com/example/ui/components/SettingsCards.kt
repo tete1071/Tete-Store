@@ -3,7 +3,9 @@ package com.example.ui.components
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,7 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.auto.AutoBrandBadgeEmblem
+import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
@@ -53,6 +58,7 @@ import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.UserPreferences
 import com.example.ui.theme.LocalCockpitAccents
+import com.example.ui.theme.swatchColor
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
 import java.text.SimpleDateFormat
@@ -601,6 +607,7 @@ fun BackupRestoreSettingsCard(
 @Composable
 fun ThemeAndDriveSettingsCard(
     userPreferences: UserPreferences,
+    onSelectAutoHomeLayout: (AutoHomeLayout) -> Unit = {},
     onSelectAutoRightPanelMode: (AutoRightPanelMode) -> Unit = {},
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit,
@@ -614,6 +621,34 @@ fun ThemeAndDriveSettingsCard(
     val accents = LocalCockpitAccents.current
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Android Auto Ana Ekran Düzeni",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    userPreferences.autoHomeLayout.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AutoHomeLayout.entries.forEach { layout ->
+                        FilterChip(
+                            selected = userPreferences.autoHomeLayout == layout,
+                            onClick = { onSelectAutoHomeLayout(layout) },
+                            label = { Text(layout.label) },
+                            modifier = Modifier.testTag("auto_home_layout_${layout.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
         Card(shape = RoundedCornerShape(16.dp)) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -657,6 +692,14 @@ fun ThemeAndDriveSettingsCard(
                         FilterChip(
                             selected = userPreferences.themePreset == preset,
                             onClick = { onSelectThemePreset(preset) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.swatchColor())
+                                )
+                            },
                             label = { Text(preset.label) }
                         )
                     }

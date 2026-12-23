@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ai.GeminiAssistantUiState
+import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
@@ -73,6 +74,7 @@ fun SettingsScreen(
     onRequestRuntimePermissions: () -> Unit,
     onStartMirrorFromPhone: () -> Unit,
     onStopMirrorFromPhone: () -> Unit,
+    onSelectAutoHomeLayout: (AutoHomeLayout) -> Unit = {},
     onSelectAutoRightPanelMode: (AutoRightPanelMode) -> Unit = {},
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit,
@@ -156,6 +158,7 @@ fun SettingsScreen(
                 item {
                     ThemeAndDriveSettingsCard(
                         userPreferences = userPreferences,
+                        onSelectAutoHomeLayout = onSelectAutoHomeLayout,
                         onSelectAutoRightPanelMode = onSelectAutoRightPanelMode,
                         onSelectThemePreset = onSelectThemePreset,
                         onSelectWallpaperStyle = onSelectWallpaperStyle,

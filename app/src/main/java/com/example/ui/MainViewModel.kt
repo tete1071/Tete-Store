@@ -31,6 +31,7 @@ import com.example.data.cloud.GoogleAuthManager
 import com.example.data.cloud.GoogleUserProfile
 import com.example.data.cloud.authStateFlow
 import com.example.data.cloud.toGoogleUserProfile
+import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
@@ -562,6 +563,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoRightPanelMode(mode: AutoRightPanelMode) {
         viewModelScope.launch {
             app.userPreferencesRepository.setAutoRightPanelMode(mode)
+        }
+    }
+
+    fun setAutoHomeLayout(layout: AutoHomeLayout) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setAutoHomeLayout(layout)
         }
     }
 

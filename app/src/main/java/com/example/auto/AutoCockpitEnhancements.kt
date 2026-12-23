@@ -50,8 +50,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.ViewQuilt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -103,6 +107,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
+import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
@@ -115,6 +120,7 @@ import com.example.location.LaunchTimerState
 import com.example.location.MotionTelemetry
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.swatchColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1305,10 +1311,12 @@ fun AutoStyleCustomizerDialog(
     cinemaNightMode: Boolean,
     ambientEdgeGlowEnabled: Boolean = true,
     activeRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
+    activeHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
     onSelectTheme: (CockpitThemePreset) -> Unit,
     onSelectWallpaper: (AutoWallpaperStyle) -> Unit,
     onSelectBrand: (CarBrandBadge) -> Unit,
     onSelectRightPanelMode: (AutoRightPanelMode) -> Unit = {},
+    onSelectHomeLayout: (AutoHomeLayout) -> Unit = {},
     onToggleCinemaNightMode: () -> Unit,
     onToggleAmbientEdgeGlow: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -1428,6 +1436,82 @@ fun AutoStyleCustomizerDialog(
                     }
                 }
 
+                // Home layout selector cards
+                Text("Ana Ekran Düzeni", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AutoHomeLayout.entries, key = { it.name }) { layout ->
+                        val selected = activeHomeLayout == layout
+                        val icon = when (layout) {
+                            AutoHomeLayout.CLASSIC_SPLIT -> Icons.Rounded.ViewQuilt
+                            AutoHomeLayout.MEDIA_FIRST -> Icons.Rounded.PlayCircle
+                            AutoHomeLayout.TILE_LAUNCHER -> Icons.Rounded.GridView
+                            AutoHomeLayout.MINIMAL_CLUSTER -> Icons.Rounded.Dashboard
+                        }
+                        Surface(
+                            onClick = { onSelectHomeLayout(layout) },
+                            color = if (selected) accents.cyan.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            border = BorderStroke(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) accents.cyan else accents.cardBorder
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.width(196.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (selected) accents.cyan else Color.White.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = layout.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) accents.cyan else Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    text = layout.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Accent Theme selector with color swatches
+                Text("Renk Teması", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CockpitThemePreset.entries, key = { it.name }) { preset ->
+                        val swatch = preset.swatchColor()
+                        FilterChip(
+                            selected = activeTheme == preset,
+                            onClick = { onSelectTheme(preset) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                )
+                            },
+                            label = { Text(preset.label, maxLines = 1) },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+
                 // Right panel mode selector (Harita / YouTube / YT Music)
                 Text("Sağ Panel (Harita / Medya)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1449,19 +1533,6 @@ fun AutoStyleCustomizerDialog(
                             selected = activeWallpaper == style,
                             onClick = { onSelectWallpaper(style) },
                             label = { Text(style.label, maxLines = 1) },
-                            modifier = Modifier.height(48.dp)
-                        )
-                    }
-                }
-
-                // Accent Theme selector
-                Text("Renk Teması", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(CockpitThemePreset.entries, key = { it.name }) { preset ->
-                        FilterChip(
-                            selected = activeTheme == preset,
-                            onClick = { onSelectTheme(preset) },
-                            label = { Text(preset.label, maxLines = 1) },
                             modifier = Modifier.height(48.dp)
                         )
                     }

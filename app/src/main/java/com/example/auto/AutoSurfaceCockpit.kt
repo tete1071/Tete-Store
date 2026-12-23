@@ -143,6 +143,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.WbCloudy
+import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
@@ -231,6 +232,7 @@ interface AutoSurfaceActions {
     fun onToggleStyleDialog(show: Boolean)
     fun onSetRightPanelContent(content: AutoRightPanelContent)
     fun onSetAutoRightPanelMode(mode: AutoRightPanelMode)
+    fun onSetAutoHomeLayout(layout: AutoHomeLayout)
     fun onOpenBrowserFullscreen(isMusic: Boolean)
     fun onSetPipMode(mode: AutoPipMode)
     fun onArmLaunchTimer()
@@ -410,27 +412,90 @@ fun AutoSurfaceCockpit(
                 else -> {
                     val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
                         ?: radioStations.firstOrNull()
-                    AutoSurfaceSpeedCockpit(
-                        telemetry = telemetry,
-                        weatherState = weatherState,
-                        activeStation = activeStation,
-                        isRadioPlaying = surfaceState.isRadioPlaying,
-                        tileStyle = userPrefs.mapTileStyle,
-                        headingUp = surfaceState.headingUp,
-                        welcomeBannerText = surfaceState.welcomeBannerText,
-                        carBrandBadge = userPrefs.carBrandBadge,
-                        carModelLabel = userPrefs.carModelLabel,
-                        licensePlate = userPrefs.licensePlate,
-                        cinemaNightMode = userPrefs.cinemaNightMode,
-                        pipMode = surfaceState.pipMode,
-                        rightPanelMode = userPrefs.autoRightPanelMode,
-                        rightPanelOverride = surfaceState.rightPanelOverride,
-                        scrollEvents = scrollEvents,
-                        pois = pois,
-                        pins = pins,
-                        actions = actions,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    when (userPrefs.autoHomeLayout) {
+                        AutoHomeLayout.MEDIA_FIRST -> {
+                            AutoMediaFirstHomeLayout(
+                                telemetry = telemetry,
+                                weatherState = weatherState,
+                                radioStations = radioStations,
+                                activeStation = activeStation,
+                                isRadioPlaying = surfaceState.isRadioPlaying,
+                                tileStyle = userPrefs.mapTileStyle,
+                                headingUp = surfaceState.headingUp,
+                                activeTheme = userPrefs.themePreset,
+                                activeLayout = userPrefs.autoHomeLayout,
+                                carBrandBadge = userPrefs.carBrandBadge,
+                                licensePlate = userPrefs.licensePlate,
+                                rightPanelOverride = surfaceState.rightPanelOverride,
+                                scrollEvents = scrollEvents,
+                                pois = pois,
+                                pins = pins,
+                                actions = actions,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        AutoHomeLayout.TILE_LAUNCHER -> {
+                            val phoneApps by app.phoneAppsRepository.apps.collectAsStateWithLifecycle()
+                            AutoTileLauncherHomeLayout(
+                                telemetry = telemetry,
+                                weatherState = weatherState,
+                                activeStation = activeStation,
+                                isRadioPlaying = surfaceState.isRadioPlaying,
+                                tvChannelCount = tvChannels.size,
+                                phoneAppCount = phoneApps.size,
+                                activeTheme = userPrefs.themePreset,
+                                activeLayout = userPrefs.autoHomeLayout,
+                                carBrandBadge = userPrefs.carBrandBadge,
+                                carModelLabel = userPrefs.carModelLabel,
+                                licensePlate = userPrefs.licensePlate,
+                                actions = actions,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        AutoHomeLayout.MINIMAL_CLUSTER -> {
+                            AutoMinimalClusterHomeLayout(
+                                telemetry = telemetry,
+                                weatherState = weatherState,
+                                activeStation = activeStation,
+                                isRadioPlaying = surfaceState.isRadioPlaying,
+                                activeTheme = userPrefs.themePreset,
+                                activeLayout = userPrefs.autoHomeLayout,
+                                carBrandBadge = userPrefs.carBrandBadge,
+                                carModelLabel = userPrefs.carModelLabel,
+                                licensePlate = userPrefs.licensePlate,
+                                actions = actions,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        AutoHomeLayout.CLASSIC_SPLIT -> {
+                            AutoSurfaceSpeedCockpit(
+                                telemetry = telemetry,
+                                weatherState = weatherState,
+                                activeStation = activeStation,
+                                isRadioPlaying = surfaceState.isRadioPlaying,
+                                tileStyle = userPrefs.mapTileStyle,
+                                headingUp = surfaceState.headingUp,
+                                welcomeBannerText = surfaceState.welcomeBannerText,
+                                carBrandBadge = userPrefs.carBrandBadge,
+                                carModelLabel = userPrefs.carModelLabel,
+                                licensePlate = userPrefs.licensePlate,
+                                cinemaNightMode = userPrefs.cinemaNightMode,
+                                pipMode = surfaceState.pipMode,
+                                activeTheme = userPrefs.themePreset,
+                                activeLayout = userPrefs.autoHomeLayout,
+                                rightPanelMode = userPrefs.autoRightPanelMode,
+                                rightPanelOverride = surfaceState.rightPanelOverride,
+                                scrollEvents = scrollEvents,
+                                pois = pois,
+                                pins = pins,
+                                actions = actions,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
             }
 
@@ -483,10 +548,12 @@ fun AutoSurfaceCockpit(
                 cinemaNightMode = userPrefs.cinemaNightMode,
                 ambientEdgeGlowEnabled = userPrefs.ambientEdgeGlowEnabled,
                 activeRightPanelMode = userPrefs.autoRightPanelMode,
+                activeHomeLayout = userPrefs.autoHomeLayout,
                 onSelectTheme = { actions?.onSetThemePreset(it) },
                 onSelectWallpaper = { actions?.onSetWallpaperStyle(it) },
                 onSelectBrand = { actions?.onSetCarBrandBadge(it) },
                 onSelectRightPanelMode = { actions?.onSetAutoRightPanelMode(it) },
+                onSelectHomeLayout = { actions?.onSetAutoHomeLayout(it) },
                 onToggleCinemaNightMode = { actions?.onToggleCinemaNightMode() },
                 onToggleAmbientEdgeGlow = { actions?.onToggleAmbientEdgeGlow() },
                 onDismiss = { actions?.onToggleStyleDialog(false) },
@@ -620,6 +687,8 @@ private fun AutoSurfaceSpeedCockpit(
     licensePlate: String,
     cinemaNightMode: Boolean,
     pipMode: AutoPipMode,
+    activeTheme: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
+    activeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
     rightPanelMode: AutoRightPanelMode,
     rightPanelOverride: AutoRightPanelContent,
     scrollEvents: SharedFlow<Float>?,
@@ -1156,6 +1225,16 @@ private fun AutoSurfaceSpeedCockpit(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AutoQuickLayoutCyclePill(
+                        activeLayout = activeLayout,
+                        onOpenCustomizer = { actions?.onToggleStyleDialog(true) }
+                    )
+
+                    AutoInlineThemeSwatches(
+                        activeTheme = activeTheme,
+                        onSelectTheme = { actions?.onSetThemePreset(it) }
+                    )
+
                     Surface(
                         onClick = { actions?.onToggleStyleDialog(true) },
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),

@@ -37,6 +37,8 @@ enum class CockpitThemePreset(val label: String) {
     NEON_CYBER("Neon Siber"),
     SPORT_RED("Spor Kırmızı"),
     ECO_GREEN("Eco Yeşil"),
+    OCEAN_BLUE("Okyanus Mavi"),
+    AMBER_GOLD("Amber Altın"),
     CLASSIC_WHITE("Klasik Beyaz")
 }
 
@@ -59,6 +61,13 @@ enum class AutoRightPanelMode(val label: String, val description: String) {
     MAP("Sadece Harita", "Sağ panelde varsayılan olarak canlı harita görünür"),
     YOUTUBE("YouTube", "Android Auto açıldığında sağ panelde YouTube oynatır"),
     YT_MUSIC("YT Music", "Android Auto açıldığında sağ panelde YT Music oynatır")
+}
+
+enum class AutoHomeLayout(val label: String, val description: String) {
+    CLASSIC_SPLIT("Klasik Kokpit", "Sol kadran, sağda bilgi kartları ve harita/medya"),
+    MEDIA_FIRST("Multimedya Odaklı", "Geniş YouTube / YT Music / Radyo sahnesi ve yan hız paneli"),
+    TILE_LAUNCHER("Kartlı Ana Ekran", "Hız, harita, medya ve TV için büyük renkli kart menüsü"),
+    MINIMAL_CLUSTER("Sade Gösterge", "Ortada büyük kadran, yanlarda özet bilgiler ve alt medya çubuğu")
 }
 
 enum class CarBrandBadge(val label: String, val monogram: String) {
@@ -139,7 +148,8 @@ data class UserPreferences(
     val speedLimitAlertEnabled: Boolean = true,
     val speedLimitKmh: Int = 90,
     val wittyVoiceEnabled: Boolean = true,
-    val autoRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA
+    val autoRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
+    val autoHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT
 )
 
 const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
@@ -182,6 +192,7 @@ class UserPreferencesRepository(private val context: Context) {
         val speedLimitKmh = intPreferencesKey("speed_limit_kmh")
         val wittyVoiceEnabled = booleanPreferencesKey("witty_voice_enabled")
         val autoRightPanelMode = stringPreferencesKey("auto_right_panel_mode")
+        val autoHomeLayout = stringPreferencesKey("auto_home_layout")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -208,6 +219,9 @@ class UserPreferencesRepository(private val context: Context) {
         val rightPanelMode = runCatching {
             AutoRightPanelMode.valueOf(prefs[Keys.autoRightPanelMode] ?: AutoRightPanelMode.AUTO_MEDIA.name)
         }.getOrDefault(AutoRightPanelMode.AUTO_MEDIA)
+        val homeLayout = runCatching {
+            AutoHomeLayout.valueOf(prefs[Keys.autoHomeLayout] ?: AutoHomeLayout.CLASSIC_SPLIT.name)
+        }.getOrDefault(AutoHomeLayout.CLASSIC_SPLIT)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -262,7 +276,8 @@ class UserPreferencesRepository(private val context: Context) {
             speedLimitAlertEnabled = prefs[Keys.speedLimitAlertEnabled] ?: true,
             speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90,
             wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true,
-            autoRightPanelMode = rightPanelMode
+            autoRightPanelMode = rightPanelMode,
+            autoHomeLayout = homeLayout
         )
     }
 
@@ -361,6 +376,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoRightPanelMode(mode: AutoRightPanelMode) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.autoRightPanelMode] = mode.name
+        }
+    }
+
+    suspend fun setAutoHomeLayout(layout: AutoHomeLayout) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.autoHomeLayout] = layout.name
         }
     }
 
@@ -509,6 +530,7 @@ class UserPreferencesRepository(private val context: Context) {
             put("speedLimitKmh", p.speedLimitKmh)
             put("wittyVoiceEnabled", p.wittyVoiceEnabled)
             put("autoRightPanelMode", p.autoRightPanelMode.name)
+            put("autoHomeLayout", p.autoHomeLayout.name)
             p.homePlace?.let { h ->
                 put("homePlace", JSONObject().apply {
                     put("lat", h.latitude)
@@ -585,6 +607,9 @@ class UserPreferencesRepository(private val context: Context) {
             if (obj.has("wittyVoiceEnabled")) prefs[Keys.wittyVoiceEnabled] = obj.optBoolean("wittyVoiceEnabled", true)
             obj.optString("autoRightPanelMode").takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { AutoRightPanelMode.valueOf(raw) }.getOrNull()?.let { prefs[Keys.autoRightPanelMode] = it.name }
+            }
+            obj.optString("autoHomeLayout").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { AutoHomeLayout.valueOf(raw) }.getOrNull()?.let { prefs[Keys.autoHomeLayout] = it.name }
             }
 
             obj.optJSONObject("homePlace")?.let { h ->
