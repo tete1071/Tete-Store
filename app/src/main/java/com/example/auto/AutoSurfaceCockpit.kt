@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -162,6 +164,7 @@ import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
+import com.example.auto.voice.AutoVoiceUiState
 import com.example.media.ActiveMediaTarget
 import com.example.media.AutoWebMediaBridge
 import com.example.media.WebMediaState
@@ -201,6 +204,9 @@ data class AutoSurfaceState(
     val expandBrowserOnAppsOpen: Boolean = false,
     val pipMode: AutoPipMode = AutoPipMode.NONE,
     val showStyleDialog: Boolean = false,
+    val showEmergencyOverlay: Boolean = false,
+    val voiceUiState: AutoVoiceUiState = AutoVoiceUiState(),
+    val pendingBrowserSearch: PendingBrowserSearch? = null,
     val showBrandSplash: Boolean = false,
     val brandSplashWeatherText: String = "Hazırlanıyor",
     val surfaceFailed: Boolean = false
@@ -237,6 +243,9 @@ interface AutoSurfaceActions {
     fun onToggleCinemaNightMode()
     fun onToggleAmbientEdgeGlow()
     fun onToggleStyleDialog(show: Boolean)
+    fun onTriggerVoiceAssistant()
+    fun onCancelVoiceAssistant()
+    fun onToggleEmergencyOverlay(show: Boolean)
     fun onSetRightPanelContent(content: AutoRightPanelContent)
     fun onSetAutoRightPanelMode(mode: AutoRightPanelMode)
     fun onSetAutoHomeLayout(layout: AutoHomeLayout)
@@ -568,20 +577,24 @@ fun AutoSurfaceCockpit(
         }
 
         // Single persistent WebView overlay: stays alive across all tabs/layouts so YT Music never cuts off!
+        val anyBlockingOverlay = isFullScreenVideo ||
+            surfaceState.showStyleDialog ||
+            surfaceState.showBrandSplash ||
+            surfaceState.showEmergencyOverlay ||
+            surfaceState.voiceUiState.isVisible
         AutoPersistentBrowserOverlay(
             controller = browserSlotController,
             speedKmh = telemetry.currentSpeedKmh,
             scrollEvents = scrollEvents,
-            forceParked = isFullScreenVideo || surfaceState.showStyleDialog || surfaceState.showBrandSplash
+            pendingSearch = surfaceState.pendingBrowserSearch,
+            forceParked = anyBlockingOverlay
         )
 
         // Compact background now-playing bar when YT / YT Music continues playing on another screen
         val showBgWebBar = webMediaState.target == ActiveMediaTarget.WEB_BROWSER &&
             webMediaState.hasLoadedSession &&
             !browserSlotController.isSlotVisible &&
-            !isFullScreenVideo &&
-            !surfaceState.showStyleDialog &&
-            !surfaceState.showBrandSplash &&
+            !anyBlockingOverlay &&
             (webMediaState.isPlaying || webMediaState.title.isNotBlank())
         if (showBgWebBar) {
             AutoBackgroundWebMediaBar(
@@ -637,6 +650,23 @@ fun AutoSurfaceCockpit(
                 modifier = Modifier.fillMaxSize()
             )
         }
+
+        AutoVoiceAssistantOverlay(
+            voiceState = surfaceState.voiceUiState,
+            onDismiss = { actions?.onCancelVoiceAssistant() },
+            onRetry = { actions?.onTriggerVoiceAssistant() },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        AutoEmergencyOverlay(
+            visible = surfaceState.showEmergencyOverlay,
+            telemetry = telemetry,
+            poiState = poiState,
+            carModelLabel = userPrefs.carModelLabel,
+            licensePlate = userPrefs.licensePlate,
+            onDismiss = { actions?.onToggleEmergencyOverlay(false) },
+            modifier = Modifier.fillMaxSize()
+        )
 
         AutoBrandWelcomeSplash(
             visible = surfaceState.showBrandSplash,
@@ -1374,6 +1404,42 @@ private fun AutoSurfaceSpeedCockpit(
                             maxLines = 1,
                             color = if (cinemaNightMode) accents.cyan else Color.White
                         )
+                    }
+
+                    Button(
+                        onClick = { actions?.onTriggerVoiceAssistant() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accents.cyan,
+                            contentColor = Color(0xFF042229)
+                        ),
+                        shape = CircleShape,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Sesli Asistan",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Sesli", maxLines = 1, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = { actions?.onToggleEmergencyOverlay(true) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accents.coral,
+                            contentColor = Color.White
+                        ),
+                        shape = CircleShape,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Emergency,
+                            contentDescription = "Acil Durum 112",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Acil", maxLines = 1, fontWeight = FontWeight.Black)
                     }
 
                     Button(

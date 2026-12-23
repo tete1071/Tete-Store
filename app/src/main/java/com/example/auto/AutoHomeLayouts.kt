@@ -33,10 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -616,6 +618,26 @@ fun AutoMediaFirstHomeLayout(
                 Text("Spor", color = accents.amber, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             Button(
+                onClick = { actions?.onTriggerVoiceAssistant() },
+                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
+                shape = CircleShape,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Mic, contentDescription = "Sesli Asistan", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Sesli", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            Button(
+                onClick = { actions?.onToggleEmergencyOverlay(true) },
+                colors = ButtonDefaults.buttonColors(containerColor = accents.coral, contentColor = Color.White),
+                shape = CircleShape,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Emergency, contentDescription = "Acil Durum 112", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Acil", fontWeight = FontWeight.Black, maxLines = 1)
+            }
+            Button(
                 onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accents.cyan.copy(alpha = 0.18f),
@@ -1161,6 +1183,26 @@ fun AutoTileLauncherHomeLayout(
             }
 
             Button(
+                onClick = { actions?.onTriggerVoiceAssistant() },
+                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
+                shape = CircleShape,
+                modifier = Modifier.height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Mic, contentDescription = "Sesli Asistan")
+            }
+
+            Button(
+                onClick = { actions?.onToggleEmergencyOverlay(true) },
+                colors = ButtonDefaults.buttonColors(containerColor = accents.coral, contentColor = Color.White),
+                shape = CircleShape,
+                modifier = Modifier.height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Emergency, contentDescription = "Acil Durum 112")
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Acil", fontWeight = FontWeight.Black, maxLines = 1)
+            }
+
+            Button(
                 onClick = { actions?.onToggleTrip() },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
@@ -1409,6 +1451,28 @@ fun AutoMinimalClusterHomeLayout(
                 Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
                 Text("YT Music", color = Color.White, maxLines = 1)
+            }
+
+            Button(
+                onClick = { actions?.onTriggerVoiceAssistant() },
+                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
+                shape = CircleShape,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Mic, contentDescription = "Sesli Asistan", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Sesli", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+
+            Button(
+                onClick = { actions?.onToggleEmergencyOverlay(true) },
+                colors = ButtonDefaults.buttonColors(containerColor = accents.coral, contentColor = Color.White),
+                shape = CircleShape,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Emergency, contentDescription = "Acil Durum 112", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Acil", fontWeight = FontWeight.Black, maxLines = 1)
             }
 
             OutlinedButton(

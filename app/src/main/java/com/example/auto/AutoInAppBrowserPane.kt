@@ -119,6 +119,13 @@ private fun isAllowedBrowserUrl(uri: Uri): Boolean {
 }
 
 @Stable
+data class PendingBrowserSearch(
+    val isMusic: Boolean,
+    val query: String,
+    val nonce: Long
+)
+
+@Stable
 data class AutoBrowserSlotSpec(
     val ownerId: Any,
     val isMusic: Boolean,
@@ -254,6 +261,7 @@ fun AutoPersistentBrowserOverlay(
     controller: AutoBrowserSlotController,
     speedKmh: Float,
     scrollEvents: SharedFlow<Float>?,
+    pendingSearch: PendingBrowserSearch? = null,
     forceParked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -264,6 +272,8 @@ fun AutoPersistentBrowserOverlay(
     var hasEverBeenOpened by remember { mutableStateOf(false) }
     var activeIsMusic by remember { mutableStateOf(true) }
     var lastLoadedMode by remember { mutableStateOf<Boolean?>(null) }
+    var lastHandledSearchNonce by remember { mutableStateOf(0L) }
+    var pendingAutoPlayResult by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var pageTitle by remember { mutableStateOf("YouTube Music") }
@@ -271,6 +281,12 @@ fun AutoPersistentBrowserOverlay(
     var initFailed by remember { mutableStateOf(false) }
 
     val ownerToken = remember { Any() }
+
+    if (pendingSearch != null && pendingSearch.nonce != lastHandledSearchNonce) {
+        hasEverBeenOpened = true
+        activeIsMusic = pendingSearch.isMusic
+        pageTitle = pendingSearch.query
+    }
 
     if (slot != null && !hasEverBeenOpened) {
         hasEverBeenOpened = true
@@ -343,6 +359,53 @@ fun AutoPersistentBrowserOverlay(
         val view = webViewRef ?: return@LaunchedEffect
         scrollEvents?.collect { delta ->
             view.scrollBy(0, delta.roundToInt())
+        }
+    }
+
+    // Handle voice-triggered YouTube / YT Music search and queue first-result auto-play
+    LaunchedEffect(pendingSearch?.nonce, webViewRef) {
+        val search = pendingSearch ?: return@LaunchedEffect
+        val view = webViewRef ?: return@LaunchedEffect
+        if (search.nonce == lastHandledSearchNonce) return@LaunchedEffect
+        lastHandledSearchNonce = search.nonce
+        lastLoadedMode = search.isMusic
+        activeIsMusic = search.isMusic
+        pendingAutoPlayResult = true
+        val encoded = Uri.encode(search.query)
+        val searchUrl = if (search.isMusic) {
+            "$YT_MUSIC_HOME_URL/search?q=$encoded"
+        } else {
+            "$YOUTUBE_HOME_URL/results?search_query=$encoded"
+        }
+        runCatching {
+            view.settings.userAgentString = if (search.isMusic) AUTO_DESKTOP_USER_AGENT else null
+            view.loadUrl(searchUrl)
+            AutoWebMediaBridge.updateWebStatus(
+                isMusic = search.isMusic,
+                isPlaying = false,
+                title = search.query,
+                url = searchUrl,
+                hasLoadedSession = true
+            )
+        }
+    }
+
+    // After a voice search finishes loading, attempt to play the first result cleanly once the SPA renders
+    LaunchedEffect(pendingAutoPlayResult, progress, webViewRef) {
+        if (!pendingAutoPlayResult || progress < 100) return@LaunchedEffect
+        val view = webViewRef ?: return@LaunchedEffect
+        pendingAutoPlayResult = false
+        delay(1_800L)
+        runCatching {
+            view.evaluateJavascript(AutoWebMediaJs.AUTO_PLAY_FIRST_SEARCH_RESULT) { res ->
+                if (res == "\"none\"" || res == "null") {
+                    view.postDelayed({
+                        runCatching {
+                            view.evaluateJavascript(AutoWebMediaJs.AUTO_PLAY_FIRST_SEARCH_RESULT, null)
+                        }
+                    }, 1_600L)
+                }
+            }
         }
     }
 

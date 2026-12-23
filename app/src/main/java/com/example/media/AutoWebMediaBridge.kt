@@ -320,6 +320,29 @@ object AutoWebMediaJs {
         })();
     """
 
+    const val AUTO_PLAY_FIRST_SEARCH_RESULT = """
+        (function() {
+            try {
+                // YouTube Music: click first playable song/top result play button or row
+                var ytmPlay = document.querySelector(
+                    'ytmusic-card-shelf-renderer ytmusic-play-button-renderer, ' +
+                    'ytmusic-responsive-list-item-renderer ytmusic-play-button-renderer, ' +
+                    'ytmusic-responsive-list-item-renderer a.yt-simple-endpoint[href*="watch"]'
+                );
+                if (ytmPlay) { ytmPlay.click(); return 'ytm'; }
+                // Mobile / Desktop YouTube: click first video watch link
+                var ytVideo = document.querySelector(
+                    'ytm-video-with-context-renderer a.media-item-thumbnail-container, ' +
+                    'ytm-video-with-context-renderer a[href*="/watch"], ' +
+                    'ytd-video-renderer a#thumbnail, ' +
+                    'a[href*="/watch?v="]'
+                );
+                if (ytVideo) { ytVideo.click(); return 'yt'; }
+            } catch (e) {}
+            return 'none';
+        })();
+    """
+
     fun jsForAction(action: WebMediaAction): String = when (action) {
         WebMediaAction.PLAY_PAUSE -> PLAY_PAUSE
         WebMediaAction.PLAY -> PLAY_ONLY

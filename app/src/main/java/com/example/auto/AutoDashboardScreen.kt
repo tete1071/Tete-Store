@@ -49,6 +49,10 @@ import com.example.media.ActiveMediaTarget
 import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
 import com.example.media.AutoWebMediaBridge
+import com.example.media.WebMediaAction
+import com.example.auto.voice.AutoVoiceAssistant
+import com.example.auto.voice.AutoVoiceCommand
+import com.example.auto.voice.AutoVoiceCommandParser
 import com.google.android.gms.location.LocationServices
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
@@ -84,6 +88,30 @@ class AutoDashboardScreen(
     private var autoResumeAttempted: Boolean = false
     private var hasShownBrandSplash: Boolean = false
     private var weatherRefreshedForRealGps: Boolean = false
+    private var wasRadioPlayingBeforeVoice: Boolean = false
+    private var wasWebPlayingBeforeVoice: Boolean = false
+    private var voiceJob: Job? = null
+
+    private val voiceAssistant: AutoVoiceAssistant = AutoVoiceAssistant(
+        context = carContext,
+        onTranscriptReady = { transcript -> executeVoiceCommand(transcript) },
+        onPrepareAudioForListening = {
+            wasRadioPlayingBeforeVoice = !AutoWebMediaBridge.isWebActive && mediaController?.isPlaying == true
+            wasWebPlayingBeforeVoice = AutoWebMediaBridge.state.value.let {
+                it.target == ActiveMediaTarget.WEB_BROWSER && it.isPlaying
+            }
+            if (wasRadioPlayingBeforeVoice) mediaController?.pause()
+            if (wasWebPlayingBeforeVoice) AutoWebMediaBridge.pauseWebOnly()
+        },
+        onRestoreAudioIfNeeded = {
+            when {
+                wasRadioPlayingBeforeVoice -> mediaController?.play()
+                wasWebPlayingBeforeVoice -> AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+            }
+            wasRadioPlayingBeforeVoice = false
+            wasWebPlayingBeforeVoice = false
+        }
+    )
 
     private val mediaListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -161,6 +189,11 @@ class AutoDashboardScreen(
 
         collectJob?.cancel()
         collectJob = lifecycleScope.launch {
+            launch {
+                voiceAssistant.state.collect { vs ->
+                    surfaceState?.update { it.copy(voiceUiState = vs) }
+                }
+            }
             launch {
                 app.telemetryHolder.state.collect { state ->
                     val trackingChanged = state.isTracking != telemetry.isTracking
@@ -287,14 +320,21 @@ class AutoDashboardScreen(
 
     override fun onStop(owner: LifecycleOwner) {
         app.motionSensorTracker.stop()
+        voiceAssistant.cancelAndDismiss()
         pendingInvalidateJob?.cancel()
         pendingInvalidateJob = null
         collectJob?.cancel()
         collectJob = null
+        voiceJob?.cancel()
+        voiceJob = null
         mediaController?.removeListener(mediaListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        voiceAssistant.release()
     }
 
     private fun syncMediaStateToSurface() {
@@ -707,6 +747,257 @@ class AutoDashboardScreen(
 
     override fun onToggleStyleDialog(show: Boolean) {
         surfaceState?.update { it.copy(showStyleDialog = show) }
+    }
+
+    override fun onTriggerVoiceAssistant() {
+        surfaceState?.update { it.copy(showEmergencyOverlay = false, showStyleDialog = false) }
+        voiceAssistant.startListening()
+    }
+
+    override fun onCancelVoiceAssistant() {
+        voiceAssistant.cancelAndDismiss()
+    }
+
+    override fun onToggleEmergencyOverlay(show: Boolean) {
+        if (show) {
+            voiceAssistant.cancelAndDismiss()
+        }
+        surfaceState?.update { it.copy(showEmergencyOverlay = show, showStyleDialog = false) }
+        if (show) {
+            speakFeedback("Acil durum ekranı açıldı.")
+        }
+    }
+
+    private fun speakFeedback(message: String) {
+        runCatching {
+            app.voiceAlertManager.speakExternalRemark(message, flush = true)
+        }
+    }
+
+    private fun restoreAudioAfterVoice() {
+        when {
+            wasRadioPlayingBeforeVoice -> mediaController?.play()
+            wasWebPlayingBeforeVoice -> AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+        }
+        wasRadioPlayingBeforeVoice = false
+        wasWebPlayingBeforeVoice = false
+    }
+
+    private fun executeVoiceCommand(transcript: String): String {
+        val cmd = AutoVoiceCommandParser.parse(transcript, radioStations, channels)
+        val confirmation: String = when (cmd) {
+            is AutoVoiceCommand.PlayRadioStation -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                playRadioStation(cmd.station)
+                "${cmd.station.name} açılıyor."
+            }
+            is AutoVoiceCommand.StepRadio -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                onStepRadio(cmd.step)
+                if (cmd.step > 0) "Sonraki radyo açılıyor." else "Önceki radyo açılıyor."
+            }
+            is AutoVoiceCommand.OpenTvChannel -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                onSelectTvChannel(cmd.channel)
+                "${cmd.channel.name} açılıyor."
+            }
+            is AutoVoiceCommand.StepTvChannel -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                onStepTvChannel(cmd.step)
+                if (cmd.step > 0) "Sonraki kanal açılıyor." else "Önceki kanal açılıyor."
+            }
+            AutoVoiceCommand.OpenTvGrid -> {
+                onSelectTab(TAB_TV)
+                surfaceState?.update { it.copy(showTvChannelGrid = true) }
+                restoreAudioAfterVoice()
+                "Canlı TV kanalları açılıyor."
+            }
+            AutoVoiceCommand.StopTv -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                onStopTvVideo()
+                "Televizyon kapatıldı."
+            }
+            is AutoVoiceCommand.SearchYouTubeMusic -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                mediaController?.pause()
+                activeTabId = TAB_SPEED
+                surfaceState?.update {
+                    it.copy(
+                        activeTabId = TAB_SPEED,
+                        rightPanelOverride = AutoRightPanelContent.YT_MUSIC,
+                        isTvVideoActive = false,
+                        isMapFullscreen = false,
+                        pendingBrowserSearch = PendingBrowserSearch(
+                            isMusic = true,
+                            query = cmd.query,
+                            nonce = System.currentTimeMillis()
+                        )
+                    )
+                }
+                "YouTube Müzik'te ${cmd.query} açılıyor."
+            }
+            is AutoVoiceCommand.SearchYouTube -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                mediaController?.pause()
+                activeTabId = TAB_SPEED
+                surfaceState?.update {
+                    it.copy(
+                        activeTabId = TAB_SPEED,
+                        rightPanelOverride = AutoRightPanelContent.YOUTUBE,
+                        isTvVideoActive = false,
+                        isMapFullscreen = false,
+                        pendingBrowserSearch = PendingBrowserSearch(
+                            isMusic = false,
+                            query = cmd.query,
+                            nonce = System.currentTimeMillis()
+                        )
+                    )
+                }
+                "YouTube'da ${cmd.query} açılıyor."
+            }
+            AutoVoiceCommand.OpenYouTubeMusic -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                activeTabId = TAB_SPEED
+                surfaceState?.update {
+                    it.copy(
+                        activeTabId = TAB_SPEED,
+                        rightPanelOverride = AutoRightPanelContent.YT_MUSIC,
+                        isTvVideoActive = false,
+                        isMapFullscreen = false
+                    )
+                }
+                "YouTube Müzik açılıyor."
+            }
+            AutoVoiceCommand.OpenYouTube -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                activeTabId = TAB_SPEED
+                surfaceState?.update {
+                    it.copy(
+                        activeTabId = TAB_SPEED,
+                        rightPanelOverride = AutoRightPanelContent.YOUTUBE,
+                        isTvVideoActive = false,
+                        isMapFullscreen = false
+                    )
+                }
+                "YouTube açılıyor."
+            }
+            AutoVoiceCommand.StopMedia -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                mediaController?.pause()
+                AutoWebMediaBridge.pauseWebOnly()
+                syncMediaStateToSurface()
+                "Medya durduruldu."
+            }
+            AutoVoiceCommand.ResumeMedia -> {
+                if (wasWebPlayingBeforeVoice || AutoWebMediaBridge.isWebActive) {
+                    wasRadioPlayingBeforeVoice = false
+                    wasWebPlayingBeforeVoice = false
+                    AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+                    "Müzik devam ediyor."
+                } else {
+                    wasRadioPlayingBeforeVoice = false
+                    wasWebPlayingBeforeVoice = false
+                    onToggleRadioPlayPause()
+                    "Radyo başlatılıyor."
+                }
+            }
+            AutoVoiceCommand.NextMedia -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                if (AutoWebMediaBridge.isWebActive) {
+                    AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
+                } else {
+                    onStepRadio(1)
+                }
+                "Sonrakine geçildi."
+            }
+            AutoVoiceCommand.PreviousMedia -> {
+                wasRadioPlayingBeforeVoice = false
+                wasWebPlayingBeforeVoice = false
+                if (AutoWebMediaBridge.isWebActive) {
+                    AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+                } else {
+                    onStepRadio(-1)
+                }
+                "Öncekine geçildi."
+            }
+            is AutoVoiceCommand.OpenScreen -> {
+                onSelectTab(cmd.tabId)
+                restoreAudioAfterVoice()
+                when (cmd.tabId) {
+                    TAB_SPORT -> "Spor ekranı açılıyor."
+                    TAB_WEATHER -> "Hava durumu açılıyor."
+                    TAB_RADIO -> "Radyo ekranı açılıyor."
+                    TAB_TV -> "Canlı TV açılıyor."
+                    TAB_APPS -> "Uygulamalar açılıyor."
+                    else -> "Ana ekran açılıyor."
+                }
+            }
+            AutoVoiceCommand.OpenMapFullscreen -> {
+                activeTabId = TAB_SPEED
+                surfaceState?.update {
+                    it.copy(
+                        activeTabId = TAB_SPEED,
+                        isMapFullscreen = true,
+                        isTvVideoActive = false
+                    )
+                }
+                restoreAudioAfterVoice()
+                "Tam ekran harita açılıyor."
+            }
+            is AutoVoiceCommand.ToggleNightMode -> {
+                lifecycleScope.launch {
+                    app.userPreferencesRepository.setCinemaNightMode(cmd.enable)
+                }
+                restoreAudioAfterVoice()
+                if (cmd.enable) "Gece modu açıldı." else "Gece modu kapatıldı."
+            }
+            is AutoVoiceCommand.SetSpeedLimit -> {
+                app.telemetryHolder.setSpeedLimit(cmd.limitKmh)
+                lifecycleScope.launch {
+                    app.userPreferencesRepository.setSpeedLimitKmh(cmd.limitKmh)
+                }
+                restoreAudioAfterVoice()
+                if (cmd.limitKmh > 0) "Hız limiti ${cmd.limitKmh} olarak ayarlandı." else "Hız limiti kapatıldı."
+            }
+            AutoVoiceCommand.StartTrip -> {
+                if (!telemetry.isTracking) onToggleTrip()
+                restoreAudioAfterVoice()
+                "Sürüş kaydı başlatıldı."
+            }
+            AutoVoiceCommand.StopTrip -> {
+                if (telemetry.isTracking) onToggleTrip()
+                restoreAudioAfterVoice()
+                "Sürüş kaydı bitirildi."
+            }
+            AutoVoiceCommand.ResetTrip -> {
+                onResetTrip()
+                restoreAudioAfterVoice()
+                "Sürüş verileri sıfırlandı."
+            }
+            AutoVoiceCommand.OpenEmergency -> {
+                restoreAudioAfterVoice()
+                onToggleEmergencyOverlay(true)
+                "Acil durum ekranı açılıyor."
+            }
+            is AutoVoiceCommand.Unknown -> {
+                restoreAudioAfterVoice()
+                "\"${cmd.rawText}\" komutu anlaşılamadı."
+            }
+        }
+        speakFeedback(confirmation)
+        invalidateSafe()
+        return confirmation
     }
 
     override fun onSetRightPanelContent(content: AutoRightPanelContent) {
