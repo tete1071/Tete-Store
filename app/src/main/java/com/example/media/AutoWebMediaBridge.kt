@@ -272,23 +272,60 @@ object AutoWebMediaJs {
     const val NEXT = """
         (function() {
             try {
-                var btn = document.querySelector(
+                function dispatchShiftKey(key, code, keyCode) {
+                    var ev = new KeyboardEvent('keydown', {
+                        key: key,
+                        code: code,
+                        keyCode: keyCode,
+                        which: keyCode,
+                        shiftKey: true,
+                        bubbles: true,
+                        cancelable: true
+                    });
+                    document.dispatchEvent(ev);
+                    if (document.activeElement) document.activeElement.dispatchEvent(ev);
+                }
+                function findDeep(selector) {
+                    var found = document.querySelector(selector);
+                    if (found) return found;
+                    var all = document.querySelectorAll('*');
+                    for (var i = 0; i < all.length; i++) {
+                        if (all[i].shadowRoot) {
+                            var inner = all[i].shadowRoot.querySelector(selector);
+                            if (inner) return inner;
+                        }
+                    }
+                    return null;
+                }
+                var selector =
                     'ytmusic-player-bar .next-button, ' +
                     '.next-button.ytmusic-player-bar, ' +
                     'tp-yt-paper-icon-button.next-button, ' +
+                    'ytmusic-player-bar button[aria-label*="Next" i], ' +
+                    'ytmusic-player-bar button[aria-label*="Sonraki" i], ' +
+                    'ytmusic-player-bar tp-yt-paper-icon-button[title*="Next" i], ' +
+                    'ytmusic-player-bar tp-yt-paper-icon-button[title*="Sonraki" i], ' +
                     '.ytp-next-button, ' +
                     'button.player-control-next-button, ' +
                     'button[aria-label*="Next song" i], ' +
                     'button[aria-label*="Next video" i], ' +
+                    'button[aria-label*="Sonraki şarkı" i], ' +
+                    'button[aria-label*="Sonraki video" i], ' +
                     'button[aria-label*="Next" i], ' +
                     'button[aria-label*="Sonraki" i], ' +
-                    'button[aria-label*="İleri" i]'
-                );
-                if (btn && !btn.disabled) { btn.click(); return 'btn'; }
+                    'button[aria-label*="İleri" i], ' +
+                    'a.next-button';
+                var btn = findDeep(selector);
+                if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+                    btn.click();
+                    return 'btn';
+                }
+                // Try Shift+N shortcut used by YouTube & YouTube Music web apps
+                dispatchShiftKey('N', 'KeyN', 78);
                 var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
                 var target = media.find(function(el) { return !el.paused; }) || media[0];
                 if (target && isFinite(target.duration) && target.duration > 1) {
-                    target.currentTime = Math.max(0, target.duration - 0.5);
+                    target.currentTime = Math.max(0, target.duration - 0.3);
                     return 'seek';
                 }
             } catch (e) {}
@@ -299,25 +336,61 @@ object AutoWebMediaJs {
     const val PREVIOUS = """
         (function() {
             try {
+                function dispatchShiftKey(key, code, keyCode) {
+                    var ev = new KeyboardEvent('keydown', {
+                        key: key,
+                        code: code,
+                        keyCode: keyCode,
+                        which: keyCode,
+                        shiftKey: true,
+                        bubbles: true,
+                        cancelable: true
+                    });
+                    document.dispatchEvent(ev);
+                    if (document.activeElement) document.activeElement.dispatchEvent(ev);
+                }
+                function findDeep(selector) {
+                    var found = document.querySelector(selector);
+                    if (found) return found;
+                    var all = document.querySelectorAll('*');
+                    for (var i = 0; i < all.length; i++) {
+                        if (all[i].shadowRoot) {
+                            var inner = all[i].shadowRoot.querySelector(selector);
+                            if (inner) return inner;
+                        }
+                    }
+                    return null;
+                }
                 var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
                 var target = media.find(function(el) { return !el.paused; }) || media[0];
                 if (target && target.currentTime > 4) {
                     target.currentTime = 0;
                     return 'restart';
                 }
-                var btn = document.querySelector(
+                var selector =
                     'ytmusic-player-bar .previous-button, ' +
                     '.previous-button.ytmusic-player-bar, ' +
                     'tp-yt-paper-icon-button.previous-button, ' +
+                    'ytmusic-player-bar button[aria-label*="Previous" i], ' +
+                    'ytmusic-player-bar button[aria-label*="Önceki" i], ' +
+                    'ytmusic-player-bar tp-yt-paper-icon-button[title*="Previous" i], ' +
+                    'ytmusic-player-bar tp-yt-paper-icon-button[title*="Önceki" i], ' +
                     '.ytp-prev-button, ' +
                     'button.player-control-previous-button, ' +
                     'button[aria-label*="Previous song" i], ' +
                     'button[aria-label*="Previous video" i], ' +
+                    'button[aria-label*="Önceki şarkı" i], ' +
+                    'button[aria-label*="Önceki video" i], ' +
                     'button[aria-label*="Previous" i], ' +
                     'button[aria-label*="Önceki" i], ' +
-                    'button[aria-label*="Geri" i]'
-                );
-                if (btn && !btn.disabled) { btn.click(); return 'btn'; }
+                    'button[aria-label*="Geri" i], ' +
+                    'a.previous-button';
+                var btn = findDeep(selector);
+                if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+                    btn.click();
+                    return 'btn';
+                }
+                dispatchShiftKey('P', 'KeyP', 80);
                 if (target) { target.currentTime = 0; return 'restart_fallback'; }
             } catch (e) {}
             return 'none';

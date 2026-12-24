@@ -1,6 +1,9 @@
 package com.example.media
 
+import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,6 +14,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -19,6 +23,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
+import com.example.MainActivity
 import com.example.YolDostuApplication
 import com.example.data.local.EqualizerPreset
 import com.example.data.radio.RadioStation
@@ -172,6 +177,98 @@ class AutoMediaLibraryService : MediaLibraryService() {
             }.toMutableList()
             return Futures.immediateFuture(resolved)
         }
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val base = super.onConnect(session, controller)
+            val commands = base.availablePlayerCommands.buildUpon()
+                .addAll(
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_PREPARE,
+                    Player.COMMAND_STOP,
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                    Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                    Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_GET_METADATA,
+                    Player.COMMAND_GET_TIMELINE,
+                    Player.COMMAND_CHANGE_MEDIA_ITEMS,
+                    Player.COMMAND_SET_MEDIA_ITEM
+                )
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(base.availableSessionCommands)
+                .setAvailablePlayerCommands(commands)
+                .build()
+        }
+
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent
+        ): Boolean {
+            if (intent.action != Intent.ACTION_MEDIA_BUTTON) {
+                return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+            val keyEvent: KeyEvent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+            }
+            val wrapper = steeringPlayer ?: return super.onMediaButtonEvent(session, controllerInfo, intent)
+            if (keyEvent == null) return super.onMediaButtonEvent(session, controllerInfo, intent)
+
+            val isHandledKey = when (keyEvent.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT,
+                KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+                KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+                KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_HEADSETHOOK,
+                KeyEvent.KEYCODE_MEDIA_PLAY,
+                KeyEvent.KEYCODE_MEDIA_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_STOP -> true
+                else -> false
+            }
+            if (!isHandledKey) {
+                return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+
+            if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+                when (keyEvent.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT,
+                    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+                    KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
+                        wrapper.seekToNextMediaItem()
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                    KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+                    KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> {
+                        wrapper.seekToPreviousMediaItem()
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_HEADSETHOOK -> {
+                        if (wrapper.isPlaying) wrapper.pause() else wrapper.play()
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        wrapper.play()
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE,
+                    KeyEvent.KEYCODE_MEDIA_STOP -> {
+                        wrapper.pause()
+                    }
+                }
+            }
+            return true
+        }
     }
 
     private inner class AutoSteeringMediaPlayer(
@@ -253,12 +350,17 @@ class AutoMediaLibraryService : MediaLibraryService() {
             return super.getAvailableCommands().buildUpon()
                 .addAll(
                     Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_PREPARE,
+                    Player.COMMAND_STOP,
                     Player.COMMAND_SEEK_TO_NEXT,
                     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_PREVIOUS,
                     Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                    Player.COMMAND_SEEK_TO_MEDIA_ITEM,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                    Player.COMMAND_GET_METADATA
+                    Player.COMMAND_GET_METADATA,
+                    Player.COMMAND_GET_TIMELINE
                 )
                 .build()
         }
@@ -266,12 +368,17 @@ class AutoMediaLibraryService : MediaLibraryService() {
         override fun isCommandAvailable(command: Int): Boolean {
             return when (command) {
                 Player.COMMAND_PLAY_PAUSE,
+                Player.COMMAND_PREPARE,
+                Player.COMMAND_STOP,
                 Player.COMMAND_SEEK_TO_NEXT,
                 Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                 Player.COMMAND_SEEK_TO_PREVIOUS,
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                Player.COMMAND_SEEK_TO_MEDIA_ITEM,
                 Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                Player.COMMAND_GET_METADATA -> true
+                Player.COMMAND_GET_METADATA,
+                Player.COMMAND_GET_TIMELINE -> true
                 else -> super.isCommandAvailable(command)
             }
         }
@@ -414,6 +521,60 @@ class AutoMediaLibraryService : MediaLibraryService() {
             }
         }
 
+        override fun getCurrentTimeline(): Timeline {
+            return if (AutoWebMediaBridge.isWebActive) {
+                buildWebVirtualTimeline(AutoWebMediaBridge.state.value)
+            } else {
+                super.getCurrentTimeline()
+            }
+        }
+
+        override fun getMediaItemCount(): Int {
+            return if (AutoWebMediaBridge.isWebActive) 3 else super.getMediaItemCount()
+        }
+
+        override fun getCurrentMediaItemIndex(): Int {
+            return if (AutoWebMediaBridge.isWebActive) 1 else super.getCurrentMediaItemIndex()
+        }
+
+        override fun getNextMediaItemIndex(): Int {
+            return if (AutoWebMediaBridge.isWebActive) 2 else super.getNextMediaItemIndex()
+        }
+
+        override fun getPreviousMediaItemIndex(): Int {
+            return if (AutoWebMediaBridge.isWebActive) 0 else super.getPreviousMediaItemIndex()
+        }
+
+        override fun getMediaItemAt(index: Int): MediaItem {
+            return if (AutoWebMediaBridge.isWebActive) {
+                buildWebMediaItem(AutoWebMediaBridge.state.value)
+            } else {
+                super.getMediaItemAt(index)
+            }
+        }
+
+        override fun seekToDefaultPosition(mediaItemIndex: Int) {
+            if (AutoWebMediaBridge.isWebActive) {
+                when {
+                    mediaItemIndex > 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
+                    mediaItemIndex < 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+                }
+            } else {
+                super.seekToDefaultPosition(mediaItemIndex)
+            }
+        }
+
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+            if (AutoWebMediaBridge.isWebActive) {
+                when {
+                    mediaItemIndex > 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
+                    mediaItemIndex < 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+                }
+            } else {
+                super.seekTo(mediaItemIndex, positionMs)
+            }
+        }
+
         override fun getMediaMetadata(): MediaMetadata {
             return if (AutoWebMediaBridge.isWebActive) {
                 buildWebMediaMetadata(AutoWebMediaBridge.state.value)
@@ -430,6 +591,60 @@ class AutoMediaLibraryService : MediaLibraryService() {
             }
         }
 
+        private fun buildWebVirtualTimeline(state: WebMediaState): Timeline {
+            val currentItem = buildWebMediaItem(state)
+            return object : Timeline() {
+                override fun getWindowCount(): Int = 3
+
+                override fun getWindow(
+                    windowIndex: Int,
+                    window: Window,
+                    defaultPositionProjectionUs: Long
+                ): Window {
+                    return window.set(
+                        /* uid = */ "yoldostu_web_window_$windowIndex",
+                        /* mediaItem = */ currentItem,
+                        /* manifest = */ null,
+                        /* presentationStartTimeMs = */ C.TIME_UNSET,
+                        /* windowStartTimeMs = */ C.TIME_UNSET,
+                        /* elapsedRealtimeEpochOffsetMs = */ C.TIME_UNSET,
+                        /* isSeekable = */ false,
+                        /* isDynamic = */ true,
+                        /* liveConfiguration = */ null,
+                        /* defaultPositionUs = */ 0L,
+                        /* durationUs = */ C.TIME_UNSET,
+                        /* firstPeriodIndex = */ windowIndex,
+                        /* lastPeriodIndex = */ windowIndex,
+                        /* positionInFirstPeriodUs = */ 0L
+                    )
+                }
+
+                override fun getPeriodCount(): Int = 3
+
+                override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period {
+                    return period.set(
+                        /* id = */ if (setIds) "yoldostu_web_period_$periodIndex" else null,
+                        /* uid = */ if (setIds) "yoldostu_web_period_uid_$periodIndex" else null,
+                        /* windowIndex = */ periodIndex,
+                        /* durationUs = */ C.TIME_UNSET,
+                        /* positionInWindowUs = */ 0L
+                    )
+                }
+
+                override fun getIndexOfPeriod(uid: Any): Int {
+                    val text = uid as? String ?: return C.INDEX_UNSET
+                    return when (text) {
+                        "yoldostu_web_period_uid_0" -> 0
+                        "yoldostu_web_period_uid_1" -> 1
+                        "yoldostu_web_period_uid_2" -> 2
+                        else -> C.INDEX_UNSET
+                    }
+                }
+
+                override fun getUidOfPeriod(periodIndex: Int): Any = "yoldostu_web_period_uid_$periodIndex"
+            }
+        }
+
         fun notifyBridgeStateChanged(prev: WebMediaState, next: WebMediaState) {
             val switchedTarget = prev.target != next.target
             if (next.target == ActiveMediaTarget.WEB_BROWSER) {
@@ -439,6 +654,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
                     FlagSet.Builder()
                         .addAll(
                             Player.EVENT_AVAILABLE_COMMANDS_CHANGED,
+                            Player.EVENT_TIMELINE_CHANGED,
                             Player.EVENT_PLAYBACK_STATE_CHANGED,
                             Player.EVENT_PLAY_WHEN_READY_CHANGED,
                             Player.EVENT_IS_PLAYING_CHANGED,
@@ -450,6 +666,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 listeners.forEach { listener ->
                     if (switchedTarget) {
                         listener.onAvailableCommandsChanged(getAvailableCommands())
+                        listener.onTimelineChanged(getCurrentTimeline(), Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
                         listener.onMediaItemTransition(item, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
                     }
                     listener.onMediaMetadataChanged(metadata)
@@ -463,6 +680,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
                     FlagSet.Builder()
                         .addAll(
                             Player.EVENT_AVAILABLE_COMMANDS_CHANGED,
+                            Player.EVENT_TIMELINE_CHANGED,
                             Player.EVENT_PLAYBACK_STATE_CHANGED,
                             Player.EVENT_PLAY_WHEN_READY_CHANGED,
                             Player.EVENT_IS_PLAYING_CHANGED,
@@ -473,6 +691,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 )
                 listeners.forEach { listener ->
                     listener.onAvailableCommandsChanged(getAvailableCommands())
+                    listener.onTimelineChanged(exo.currentTimeline, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
                     listener.onMediaItemTransition(exo.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
                     listener.onMediaMetadataChanged(exo.mediaMetadata)
                     listener.onPlaybackStateChanged(exo.playbackState)
@@ -543,7 +762,17 @@ class AutoMediaLibraryService : MediaLibraryService() {
         val wrapper = AutoSteeringMediaPlayer(exoPlayer)
         steeringPlayer = wrapper
 
+        val sessionIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         mediaLibrarySession = MediaLibrarySession.Builder(this, wrapper, libraryCallback)
+            .setSessionActivity(sessionIntent)
             .build()
 
         val app = application as YolDostuApplication
