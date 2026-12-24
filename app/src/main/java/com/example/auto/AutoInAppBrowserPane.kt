@@ -461,11 +461,19 @@ fun AutoPersistentBrowserOverlay(
 
     val compact = slot?.compact == true
     val slotWidthDp = if (bounds != null) with(density) { bounds.width.toDp().value } else 640f
-    val panelZoom = when {
-        !compact -> if (activeIsMusic) 0.90f else 0.94f
-        slotWidthDp < 520f -> if (activeIsMusic) 0.68f else 0.76f
-        slotWidthDp < 680f -> if (activeIsMusic) 0.76f else 0.84f
-        else -> if (activeIsMusic) 0.84f else 0.90f
+    val slotHeightDp = if (bounds != null) with(density) { bounds.height.toDp().value } else 420f
+    val panelZoom = if (activeIsMusic) {
+        val widthScale = slotWidthDp / 880f
+        val heightScale = slotHeightDp / 520f
+        val raw = minOf(widthScale, heightScale)
+        if (compact) raw.coerceIn(0.56f, 0.84f) else raw.coerceIn(0.68f, 0.94f)
+    } else {
+        when {
+            !compact -> 0.94f
+            slotWidthDp < 520f -> 0.76f
+            slotWidthDp < 680f -> 0.84f
+            else -> 0.90f
+        }
     }
 
     val applyFitJs: (WebView?) -> Unit = remember(activeIsMusic, panelZoom, compact) {
@@ -562,7 +570,20 @@ fun AutoPersistentBrowserOverlay(
                         FilledIconButton(
                             onClick = {
                                 val view = webViewRef
-                                if (view != null && view.canGoBack()) {
+                                if (view != null && activeIsMusic) {
+                                    view.evaluateJavascript(AutoWebMediaJs.CLOSE_PLAYER_PAGE) { res ->
+                                        val closedPlayer = res == "\"btn\"" || res == "\"fn\"" || res == "\"attr\""
+                                        if (!closedPlayer) {
+                                            view.post {
+                                                if (view.canGoBack()) {
+                                                    view.goBack()
+                                                } else {
+                                                    slot.onShowMap?.invoke() ?: slot.onExitToApps()
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (view != null && view.canGoBack()) {
                                     view.goBack()
                                 } else {
                                     slot.onShowMap?.invoke() ?: slot.onExitToApps()
@@ -581,7 +602,19 @@ fun AutoPersistentBrowserOverlay(
                         }
 
                         FilledIconButton(
-                            onClick = { webViewRef?.loadUrl(homeUrl) },
+                            onClick = {
+                                val view = webViewRef
+                                if (view != null && activeIsMusic) {
+                                    view.evaluateJavascript(AutoWebMediaJs.CLOSE_PLAYER_PAGE) { res ->
+                                        val closedPlayer = res == "\"btn\"" || res == "\"fn\"" || res == "\"attr\""
+                                        if (!closedPlayer) {
+                                            view.post { view.loadUrl(homeUrl) }
+                                        }
+                                    }
+                                } else {
+                                    view?.loadUrl(homeUrl)
+                                }
+                            },
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                             ),
@@ -747,7 +780,20 @@ fun AutoPersistentBrowserOverlay(
                         FilledIconButton(
                             onClick = {
                                 val view = webViewRef
-                                if (view != null && view.canGoBack()) {
+                                if (view != null && activeIsMusic) {
+                                    view.evaluateJavascript(AutoWebMediaJs.CLOSE_PLAYER_PAGE) { res ->
+                                        val closedPlayer = res == "\"btn\"" || res == "\"fn\"" || res == "\"attr\""
+                                        if (!closedPlayer) {
+                                            view.post {
+                                                if (view.canGoBack()) {
+                                                    view.goBack()
+                                                } else {
+                                                    slot.onExitToApps()
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (view != null && view.canGoBack()) {
                                     view.goBack()
                                 } else {
                                     slot.onExitToApps()
@@ -762,7 +808,19 @@ fun AutoPersistentBrowserOverlay(
                         }
 
                         FilledIconButton(
-                            onClick = { webViewRef?.loadUrl(homeUrl) },
+                            onClick = {
+                                val view = webViewRef
+                                if (view != null && activeIsMusic) {
+                                    view.evaluateJavascript(AutoWebMediaJs.CLOSE_PLAYER_PAGE) { res ->
+                                        val closedPlayer = res == "\"btn\"" || res == "\"fn\"" || res == "\"attr\""
+                                        if (!closedPlayer) {
+                                            view.post { view.loadUrl(homeUrl) }
+                                        }
+                                    }
+                                } else {
+                                    view?.loadUrl(homeUrl)
+                                }
+                            },
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant
                             ),

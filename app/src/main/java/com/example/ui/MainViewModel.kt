@@ -21,7 +21,8 @@ import com.example.YolDostuApplication
 import com.example.ai.DrivingContextSnapshot
 import com.example.ai.GeminiAssistantUiState
 import com.example.ai.GeminiRoadAssistant
-import com.example.ai.diagnoseAppCheck
+import com.example.ai.activeAppCheckProvider
+import com.example.ai.getLocalAppCheckDebugToken
 import com.example.location.VoiceTtsStatus
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateUiState
@@ -270,19 +271,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun enrichCloudError(err: Throwable): String {
+    private fun enrichCloudError(err: Throwable): String {
         val base = err.localizedMessage ?: "Bulut eşitleme başarısız oldu."
         if (!base.contains("PERMISSION_DENIED", ignoreCase = true)) {
             return base
         }
-        val diag = diagnoseAppCheck(app)
+        val provider = activeAppCheckProvider
+        val debugToken = getLocalAppCheckDebugToken(app)
         return when {
-            !diag.tokenAcquired ->
-                "$base\nApp Check (${diag.provider}): token alınamadı (${diag.errorMessage ?: "bilinmeyen hata"})."
-            diag.provider == "debug" && !diag.debugSecret.isNullOrBlank() ->
-                "$base\nApp Check (debug) aktif — cihaz token'ı Firebase Console > App Check'te kayıtlı olmalı."
+            provider == "debug" && !debugToken.isNullOrBlank() ->
+                "$base\nApp Check (debug) aktif — cihaz token'ı kayıtlı olmalı."
             else ->
-                "$base\nApp Check (${diag.provider}): token alındı."
+                "$base\nApp Check sağlayıcısı: $provider"
         }
     }
 
@@ -689,23 +689,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Gemini assistant failed", e)
                 val rawMessage = e.localizedMessage ?: "Gemini yanıtı alınamadı."
+                val isTooManyAttempts = rawMessage.contains("too many attempts", ignoreCase = true) ||
+                    rawMessage.contains("rate limit", ignoreCase = true) ||
+                    rawMessage.contains("quota", ignoreCase = true) ||
+                    rawMessage.contains("429")
                 val isAppCheckError = rawMessage.contains("App Check", ignoreCase = true) ||
-                    rawMessage.contains("attestation", ignoreCase = true)
-                if (isAppCheckError) {
-                    val diag = diagnoseAppCheck(app)
-                    val hint = if (diag.provider == "debug" && !diag.debugSecret.isNullOrBlank()) {
-                        "$rawMessage\n\nBu debug APK için aşağıdaki token'ı kopyalayıp Firebase Console > App Check > Manage debug tokens bölümüne ekleyin."
-                    } else if (!diag.tokenAcquired && !diag.errorMessage.isNullOrBlank()) {
-                        "$rawMessage\nApp Check (${diag.provider}): ${diag.errorMessage}"
-                    } else {
-                        "$rawMessage\nApp Check sağlayıcısı: ${diag.provider}"
+                    rawMessage.contains("attestation", ignoreCase = true) ||
+                    rawMessage.contains("recaptcha", ignoreCase = true)
+                when {
+                    isTooManyAttempts -> {
+                        _geminiState.value = GeminiAssistantUiState.Error(
+                            "Çok fazla doğrulama denemesi yapıldı. Lütfen biraz bekleyip tekrar deneyin. Klasik sesli asistan ve hız uyarıları çalışmaya devam eder."
+                        )
                     }
-                    _geminiState.value = GeminiAssistantUiState.Error(
-                        message = hint,
-                        debugToken = diag.debugSecret
-                    )
-                } else {
-                    _geminiState.value = GeminiAssistantUiState.Error(rawMessage)
+                    isAppCheckError -> {
+                        // Do NOT call diagnoseAppCheck() here on release builds — it sends a second
+                        // reCAPTCHA token request and quickly triggers the "Too many attempts" lockout.
+                        val debugSecret = if (BuildConfig.DEBUG) getLocalAppCheckDebugToken(app) else null
+                        val hint = if (BuildConfig.DEBUG && !debugSecret.isNullOrBlank()) {
+                            "Güvenlik doğrulaması (debug) başarısız. Bu debug token'ı kopyalayıp Firebase Console > App Check > Manage debug tokens bölümüne ekleyin."
+                        } else {
+                            "Güvenlik doğrulaması şu anda tamamlanamadı. VPN veya özel DNS varsa kapatıp bir süre sonra tekrar deneyin. Klasik sesli asistan çalışmaya devam eder."
+                        }
+                        _geminiState.value = GeminiAssistantUiState.Error(
+                            message = hint,
+                            debugToken = debugSecret
+                        )
+                    }
+                    else -> {
+                        _geminiState.value = GeminiAssistantUiState.Error(rawMessage)
+                    }
                 }
             }
         }
