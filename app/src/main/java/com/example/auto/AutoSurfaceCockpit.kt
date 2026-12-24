@@ -620,7 +620,8 @@ fun AutoSurfaceCockpit(
             scrollEvents = scrollEvents,
             pendingSearch = surfaceState.pendingBrowserSearch,
             forceParked = anyBlockingOverlay,
-            onHtmlFullscreenChanged = { isHtmlVideoFullscreen = it }
+            onHtmlFullscreenChanged = { isHtmlVideoFullscreen = it },
+            onVoiceSearch = { actions?.onTriggerVoiceAssistant() }
         )
 
         // Compact background now-playing bar when YT / YT Music continues playing on another screen

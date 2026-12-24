@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -44,15 +46,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
@@ -74,6 +79,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -294,6 +301,7 @@ fun AutoPersistentBrowserOverlay(
     pendingSearch: PendingBrowserSearch? = null,
     forceParked: Boolean = false,
     onHtmlFullscreenChanged: (Boolean) -> Unit = {},
+    onVoiceSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val slot = controller.activeSlot
@@ -315,6 +323,18 @@ fun AutoPersistentBrowserOverlay(
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     val latestOnHtmlFullscreenChanged by rememberUpdatedState(onHtmlFullscreenChanged)
 
+    var isKeyboardOpen by remember { mutableStateOf(false) }
+    var keyboardIsSearchMode by remember { mutableStateOf(true) }
+    var keyboardValue by remember { mutableStateOf("") }
+    var keyboardLabel by remember { mutableStateOf("YouTube Music'te ara...") }
+    var keyboardIsPassword by remember { mutableStateOf(false) }
+    var lastKeyboardDismissMs by remember { mutableLongStateOf(0L) }
+    val recentSearches = remember { mutableStateListOf<String>() }
+
+    val latestIsVisible by rememberUpdatedState(isVisible)
+    val latestForceParked by rememberUpdatedState(forceParked)
+    val latestHasCustomFullscreen by rememberUpdatedState(customFullscreenView != null)
+
     val exitHtmlFullscreen: () -> Unit = remember {
         {
             val cb = customFullscreenCallback
@@ -324,8 +344,38 @@ fun AutoPersistentBrowserOverlay(
         }
     }
 
+    val openSearchKeyboard: (Boolean) -> Unit = remember {
+        { isMusicMode ->
+            keyboardIsSearchMode = true
+            keyboardIsPassword = false
+            keyboardValue = ""
+            keyboardLabel = if (isMusicMode) "YouTube Music'te ara..." else "YouTube'da ara..."
+            isKeyboardOpen = true
+        }
+    }
+
+    val dismissKeyboard: () -> Unit = remember {
+        {
+            isKeyboardOpen = false
+            lastKeyboardDismissMs = SystemClock.elapsedRealtime()
+            webViewRef?.post {
+                runCatching {
+                    webViewRef?.evaluateJavascript(AutoWebMediaJs.BLUR_ACTIVE_INPUT, null)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(customFullscreenView) {
-        latestOnHtmlFullscreenChanged(customFullscreenView != null)
+        val enteringFs = customFullscreenView != null
+        if (enteringFs) isKeyboardOpen = false
+        latestOnHtmlFullscreenChanged(enteringFs)
+    }
+
+    LaunchedEffect(forceParked, isVisible) {
+        if (forceParked || !isVisible) {
+            isKeyboardOpen = false
+        }
     }
 
     val ownerToken = remember { Any() }
@@ -397,6 +447,7 @@ fun AutoPersistentBrowserOverlay(
             AutoWebMediaBridge.resetSession()
             webViewRef?.let { wv ->
                 runCatching {
+                    wv.removeJavascriptInterface("YolDostuKeyboard")
                     wv.stopLoading()
                     wv.onPause()
                     wv.removeAllViews()
@@ -553,6 +604,7 @@ fun AutoPersistentBrowserOverlay(
                         ),
                         null
                     )
+                    targetView.evaluateJavascript(AutoWebMediaJs.INPUT_TRACKER_BIND, null)
                 }
             }
         }
@@ -579,6 +631,7 @@ fun AutoPersistentBrowserOverlay(
                         ),
                         null
                     )
+                    view.evaluateJavascript(AutoWebMediaJs.INPUT_TRACKER_BIND, null)
                 }
                 view.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
                     val parsed = AutoWebMediaJs.parsePollResult(raw) ?: return@evaluateJavascript
@@ -698,6 +751,54 @@ fun AutoPersistentBrowserOverlay(
                                 contentDescription = "Ana Sayfa",
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+
+                        Surface(
+                            onClick = { openSearchKeyboard(activeIsMusic) },
+                            color = accents.cyan.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.7f)),
+                            shape = CircleShape,
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Ara ve Klavye",
+                                    tint = accents.cyan,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Text(
+                                    text = "Ara",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        if (onVoiceSearch != null) {
+                            FilledIconButton(
+                                onClick = {
+                                    isKeyboardOpen = false
+                                    onVoiceSearch()
+                                },
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = accents.cyan.copy(alpha = 0.16f)
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = "Sesli Ara",
+                                    tint = accents.cyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         FilledIconButton(
@@ -913,6 +1014,53 @@ fun AutoPersistentBrowserOverlay(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
+                        }
+
+                        Surface(
+                            onClick = { openSearchKeyboard(activeIsMusic) },
+                            color = accents.cyan.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Keyboard,
+                                    contentDescription = "Klavye ile Ara",
+                                    tint = accents.cyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Ara",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        if (onVoiceSearch != null) {
+                            FilledIconButton(
+                                onClick = {
+                                    isKeyboardOpen = false
+                                    onVoiceSearch()
+                                },
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = accents.cyan.copy(alpha = 0.18f)
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = "Sesli Ara",
+                                    tint = accents.cyan
+                                )
+                            }
                         }
 
                         FilledIconButton(
@@ -1215,6 +1363,32 @@ fun AutoPersistentBrowserOverlay(
                                     val posterBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
                                         eraseColor(android.graphics.Color.BLACK)
                                     }
+                                    val keyboardBridge = object {
+                                        @JavascriptInterface
+                                        fun onInputFocused(value: String?, type: String?, placeholder: String?) {
+                                            val hostView = this@apply
+                                            hostView.post {
+                                                if (!latestIsVisible || latestForceParked || latestHasCustomFullscreen) return@post
+                                                val elapsed = SystemClock.elapsedRealtime() - lastKeyboardDismissMs
+                                                if (elapsed < 420L) return@post
+                                                val safeType = type.orEmpty().lowercase()
+                                                keyboardIsSearchMode = false
+                                                keyboardIsPassword = safeType == "password"
+                                                keyboardValue = value.orEmpty()
+                                                keyboardLabel = placeholder?.takeIf { it.isNotBlank() }
+                                                    ?: when (safeType) {
+                                                        "email" -> "E-posta adresi..."
+                                                        "password" -> "Şifre..."
+                                                        "search" -> if (latestIsMusic) "YouTube Music'te ara..." else "YouTube'da ara..."
+                                                        else -> "Metin girin..."
+                                                    }
+                                                isKeyboardOpen = true
+                                            }
+                                        }
+                                    }
+                                    runCatching {
+                                        addJavascriptInterface(keyboardBridge, "YolDostuKeyboard")
+                                    }
                                     webChromeClient = object : WebChromeClient() {
                                         override fun getDefaultVideoPoster(): Bitmap = posterBitmap
 
@@ -1264,6 +1438,7 @@ fun AutoPersistentBrowserOverlay(
                                                             ),
                                                             null
                                                         )
+                                                        v.evaluateJavascript(AutoWebMediaJs.INPUT_TRACKER_BIND, null)
                                                     }
                                                 }
                                             }
@@ -1296,6 +1471,7 @@ fun AutoPersistentBrowserOverlay(
                                                         ),
                                                         null
                                                     )
+                                                    v.evaluateJavascript(AutoWebMediaJs.INPUT_TRACKER_BIND, null)
                                                 }
                                             }
                                         }
@@ -1401,6 +1577,90 @@ fun AutoPersistentBrowserOverlay(
                 }
             }
         }
+    }
+
+    // Sibling full-width Turkish Q keyboard overlay at root screen level (never squeezed into split card!)
+    if (isKeyboardOpen && isVisible && !isHtmlFullscreenVisible && !forceParked) {
+        val defaultChips = remember(activeIsMusic) {
+            if (activeIsMusic) {
+                listOf("Türkçe Pop", "Slow", "Damar", "Rock", "Caz", "90'lar", "Lo-Fi", "Klasik")
+            } else {
+                listOf("Müzik", "Haber", "Belgesel", "Otomobil", "Komedi", "Spor", "Canlı")
+            }
+        }
+        val combinedSuggestions = remember(recentSearches.toList(), defaultChips) {
+            (recentSearches + defaultChips).distinct().take(10)
+        }
+        AutoWebTurkishKeyboardOverlay(
+            value = keyboardValue,
+            label = keyboardLabel,
+            isPassword = keyboardIsPassword,
+            isSearchMode = keyboardIsSearchMode,
+            isMusic = activeIsMusic,
+            quickSuggestions = combinedSuggestions,
+            onValueChange = { updated ->
+                keyboardValue = updated
+                if (!keyboardIsSearchMode) {
+                    webViewRef?.post {
+                        runCatching {
+                            webViewRef?.evaluateJavascript(
+                                AutoWebMediaJs.setInputValueJs(updated, submit = false),
+                                null
+                            )
+                        }
+                    }
+                }
+            },
+            onSubmit = { submitted ->
+                val trimmed = submitted.trim()
+                if (keyboardIsSearchMode) {
+                    isKeyboardOpen = false
+                    lastKeyboardDismissMs = SystemClock.elapsedRealtime()
+                    if (trimmed.isNotEmpty()) {
+                        recentSearches.remove(trimmed)
+                        recentSearches.add(0, trimmed)
+                        while (recentSearches.size > 6) recentSearches.removeAt(recentSearches.lastIndex)
+                        val encoded = Uri.encode(trimmed)
+                        val targetUrl = if (activeIsMusic) {
+                            "$YT_MUSIC_HOME_URL/search?q=$encoded"
+                        } else {
+                            "$YOUTUBE_HOME_URL/results?search_query=$encoded"
+                        }
+                        webViewRef?.let { wv ->
+                            wv.post {
+                                runCatching {
+                                    wv.evaluateJavascript(AutoWebMediaJs.BLUR_ACTIVE_INPUT, null)
+                                    wv.onResume()
+                                    wv.resumeTimers()
+                                    wv.loadUrl(targetUrl)
+                                }
+                            }
+                        }
+                        pageTitle = trimmed
+                        AutoWebMediaBridge.updateWebStatus(
+                            isMusic = activeIsMusic,
+                            isPlaying = AutoWebMediaBridge.state.value.isPlaying,
+                            title = trimmed,
+                            url = targetUrl,
+                            hasLoadedSession = true
+                        )
+                    }
+                } else {
+                    isKeyboardOpen = false
+                    lastKeyboardDismissMs = SystemClock.elapsedRealtime()
+                    webViewRef?.post {
+                        runCatching {
+                            webViewRef?.evaluateJavascript(
+                                AutoWebMediaJs.setInputValueJs(submitted, submit = true),
+                                null
+                            )
+                        }
+                    }
+                }
+            },
+            onDismiss = dismissKeyboard,
+            onVoiceSearch = onVoiceSearch
+        )
     }
 }
 

@@ -854,6 +854,174 @@ object AutoWebMediaJs {
         """.trimIndent()
     }
 
+    const val INPUT_TRACKER_BIND = """
+        (function() {
+            try {
+                if (window.__ydInputTrackerBound) return 'already';
+                window.__ydInputTrackerBound = true;
+                var ignoredTypes = {
+                    'button': 1, 'checkbox': 1, 'color': 1, 'file': 1,
+                    'hidden': 1, 'image': 1, 'radio': 1, 'range': 1,
+                    'reset': 1, 'submit': 1
+                };
+                function findEditable(target, path) {
+                    var candidates = [];
+                    if (path && path.length) {
+                        for (var i = 0; i < path.length; i++) candidates.push(path[i]);
+                    }
+                    var cur = target;
+                    while (cur) {
+                        candidates.push(cur);
+                        cur = cur.parentNode || cur.host || null;
+                    }
+                    for (var j = 0; j < candidates.length; j++) {
+                        var el = candidates[j];
+                        if (!el || el.nodeType !== 1) continue;
+                        var tag = (el.tagName || '').toLowerCase();
+                        if (tag === 'input') {
+                            var tp = (el.getAttribute('type') || 'text').toLowerCase();
+                            if (!ignoredTypes[tp] && !el.disabled && !el.readOnly) return el;
+                        } else if (tag === 'textarea') {
+                            if (!el.disabled && !el.readOnly) return el;
+                        } else if (el.isContentEditable) {
+                            return el;
+                        }
+                    }
+                    return null;
+                }
+                function notifyEditable(el) {
+                    if (!el) return;
+                    window.__ydActiveInput = el;
+                    var tag = (el.tagName || '').toLowerCase();
+                    var tp = tag === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : (tag === 'textarea' ? 'textarea' : 'text');
+                    var val = el.isContentEditable ? (el.innerText || '') : (el.value || '');
+                    var ph = el.getAttribute('placeholder') || el.getAttribute('aria-label') || '';
+                    if (window.YolDostuKeyboard && typeof window.YolDostuKeyboard.onInputFocused === 'function') {
+                        window.YolDostuKeyboard.onInputFocused(String(val), String(tp), String(ph));
+                    }
+                }
+                document.addEventListener('focusin', function(e) {
+                    var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+                    var el = findEditable(e.target, path);
+                    if (el) notifyEditable(el);
+                }, true);
+                document.addEventListener('click', function(e) {
+                    var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+                    var el = findEditable(e.target, path);
+                    if (el) {
+                        notifyEditable(el);
+                        return;
+                    }
+                    var t = e.target;
+                    if (t && t.closest) {
+                        var searchTrigger = t.closest(
+                            'ytmusic-search-box, button[aria-label*="Search" i], button[aria-label*="Ara" i], ' +
+                            '.topbar-menu-button-avatar-button, .icon-button.topbar-menu-button-avatar-button'
+                        );
+                        if (searchTrigger) {
+                            setTimeout(function() {
+                                var active = document.activeElement;
+                                if (active && active.shadowRoot && active.shadowRoot.activeElement) {
+                                    active = active.shadowRoot.activeElement;
+                                }
+                                var found = findEditable(active, null) ||
+                                    document.querySelector('ytmusic-search-box input, input[name="search_query"], input[type="search"]');
+                                if (found) notifyEditable(found);
+                            }, 160);
+                        }
+                    }
+                }, true);
+                return 'bound';
+            } catch (err) {
+                return 'err';
+            }
+        })();
+    """
+
+    const val BLUR_ACTIVE_INPUT = """
+        (function() {
+            try {
+                if (window.__ydActiveInput && typeof window.__ydActiveInput.blur === 'function') {
+                    window.__ydActiveInput.blur();
+                }
+                if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                    document.activeElement.blur();
+                }
+            } catch (err) {}
+        })();
+    """
+
+    fun setInputValueJs(value: String, submit: Boolean): String {
+        val quoted = org.json.JSONObject.quote(value)
+        val submitFlag = if (submit) "true" else "false"
+        return """
+            (function() {
+                try {
+                    var val = $quoted;
+                    var doSubmit = $submitFlag;
+                    var el = window.__ydActiveInput;
+                    if (!el || !document.contains(el)) {
+                        el = document.activeElement;
+                        if (el && el.shadowRoot && el.shadowRoot.activeElement) {
+                            el = el.shadowRoot.activeElement;
+                        }
+                    }
+                    var tag = el ? (el.tagName || '').toLowerCase() : '';
+                    var isEditable = el && (tag === 'input' || tag === 'textarea' || el.isContentEditable);
+                    if (!isEditable) {
+                        el = document.querySelector(
+                            'ytmusic-search-box input, input[name="search_query"], input[type="search"], ' +
+                            'input[type="email"], input[type="password"], input[type="text"], textarea'
+                        );
+                    }
+                    if (!el) return 'none';
+                    window.__ydActiveInput = el;
+                    tag = (el.tagName || '').toLowerCase();
+                    if (el.isContentEditable) {
+                        el.focus();
+                        el.innerText = val;
+                    } else {
+                        var proto = tag === 'textarea' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                        var setter = Object.getOwnPropertyDescriptor(proto, 'value');
+                        if (setter && setter.set) {
+                            setter.set.call(el, val);
+                        } else {
+                            el.value = val;
+                        }
+                    }
+                    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+                    if (doSubmit) {
+                        var down = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true });
+                        var press = new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true });
+                        var up = new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true });
+                        el.dispatchEvent(down);
+                        el.dispatchEvent(press);
+                        el.dispatchEvent(up);
+                        var form = el.form || (el.closest ? el.closest('form') : null);
+                        if (form) {
+                            if (typeof form.requestSubmit === 'function') {
+                                form.requestSubmit();
+                            } else if (typeof form.submit === 'function') {
+                                form.submit();
+                            }
+                        } else {
+                            var searchBtn = document.querySelector(
+                                'ytmusic-search-box tp-yt-paper-icon-button.search-icon, ' +
+                                'button.searchbox-search-button, #search-icon-legacy, ' +
+                                'button[type="submit"], button[aria-label*="Search" i], button[aria-label*="Ara" i]'
+                            );
+                            if (searchBtn) searchBtn.click();
+                        }
+                    }
+                    return 'ok';
+                } catch (err) {
+                    return 'err';
+                }
+            })();
+        """.trimIndent()
+    }
+
     fun jsForAction(action: WebMediaAction): String = when (action) {
         WebMediaAction.PLAY_PAUSE -> PLAY_PAUSE
         WebMediaAction.PLAY -> PLAY_ONLY
