@@ -982,7 +982,7 @@ private fun AutoSurfaceSpeedCockpit(
                         ),
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
-                            .weight(if (isBrowserPanel) 0.26f else 0.95f)
+                            .weight(if (isBrowserPanel) 0.22f else 0.95f)
                             .fillMaxHeight()
                     ) {
                         if (isBrowserPanel) {
@@ -1266,7 +1266,7 @@ private fun AutoSurfaceSpeedCockpit(
                     // Right: Full-size YouTube / YT Music stage (when active) OR Telemetry + Map + Media Deck
                     Column(
                         modifier = Modifier
-                            .weight(if (isBrowserPanel) 0.74f else 1.10f)
+                            .weight(if (isBrowserPanel) 0.78f else 1.10f)
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {

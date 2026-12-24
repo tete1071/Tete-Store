@@ -482,6 +482,125 @@ object AutoWebMediaJs {
         })();
     """
 
+    /**
+     * Injects idempotent CSS and dynamic zoom scaling so YouTube & YouTube Music fit
+     * cleanly edge-to-edge inside the Android Auto side panel without horizontal clipping,
+     * oversized desktop sidebars, or promo banners.
+     */
+    fun fitToPanelJs(isMusic: Boolean, zoom: Float, compact: Boolean): String {
+        val safeZoom = "%.2f".format(java.util.Locale.US, zoom.coerceIn(0.60f, 1.0f))
+        val musicCss = if (isMusic) {
+            """
+            #guide-wrapper, #guide, ytmusic-guide-renderer, tp-yt-app-drawer,
+            ytmusic-mealbar-promo-renderer, ytmusic-promo-banner-renderer,
+            ytmusic-upsell-dialog-renderer {
+                display: none !important;
+                width: 0 !important;
+                max-width: 0 !important;
+                visibility: hidden !important;
+            }
+            ytmusic-app-layout {
+                --ytmusic-guide-width: 0px !important;
+                --ytmusic-nav-bar-height: ${if (compact) "48px" else "56px"} !important;
+                --ytmusic-player-bar-height: ${if (compact) "56px" else "64px"} !important;
+                padding-left: 0 !important;
+                margin-left: 0 !important;
+            }
+            ytmusic-nav-bar #left-content #guide-button,
+            ytmusic-nav-bar ytmusic-cast-button {
+                display: none !important;
+            }
+            ytmusic-nav-bar #center-content {
+                margin-left: 6px !important;
+                margin-right: 6px !important;
+                max-width: 100% !important;
+            }
+            ytmusic-app-layout > #content, #browse-page, #search-page,
+            ytmusic-browse-response, ytmusic-search-page {
+                padding-left: 0 !important;
+                margin-left: 0 !important;
+                max-width: 100% !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            ytmusic-player-bar {
+                left: 0 !important;
+                right: 0 !important;
+                width: 100% !important;
+            }
+            """
+        } else {
+            """
+            ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer,
+            ytm-statement-banner-renderer, ytm-companion-ad-renderer,
+            .open-in-app-banner, ytm-smart-banner-renderer {
+                display: none !important;
+            }
+            ytm-pivot-bar-renderer {
+                height: ${if (compact) "40px" else "46px"} !important;
+            }
+            ytm-mobile-topbar-renderer {
+                height: ${if (compact) "42px" else "48px"} !important;
+            }
+            ytm-watch-flexy, .player-container, .media-container {
+                max-width: 100% !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            """
+        }
+        val escapedCss = (
+            """
+            html, body {
+                max-width: 100% !important;
+                overflow-x: hidden !important;
+                background-color: #070B10 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            * {
+                box-sizing: border-box !important;
+            }
+            ::-webkit-scrollbar {
+                width: 6px !important;
+                height: 0px !important;
+            }
+            ::-webkit-scrollbar-thumb {
+                background: rgba(56, 217, 255, 0.45) !important;
+                border-radius: 99px !important;
+            }
+            """ + musicCss
+            ).replace("\n", " ").replace("'", "\\'")
+        return """
+            (function() {
+                try {
+                    var meta = document.querySelector('meta[name="viewport"]');
+                    if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.name = 'viewport';
+                        document.head && document.head.appendChild(meta);
+                    }
+                    if (meta) {
+                        meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                    }
+                    var id = 'yd-auto-fit-style';
+                    var st = document.getElementById(id);
+                    if (!st) {
+                        st = document.createElement('style');
+                        st.id = id;
+                        (document.head || document.documentElement).appendChild(st);
+                    }
+                    var css = '$escapedCss';
+                    if (st.textContent !== css) { st.textContent = css; }
+                    if (document.documentElement) {
+                        document.documentElement.style.zoom = '$safeZoom';
+                        document.documentElement.style.overflowX = 'hidden';
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+    }
+
     fun jsForAction(action: WebMediaAction): String = when (action) {
         WebMediaAction.PLAY_PAUSE -> PLAY_PAUSE
         WebMediaAction.PLAY -> PLAY_ONLY

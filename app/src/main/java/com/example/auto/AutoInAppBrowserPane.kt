@@ -459,12 +459,55 @@ fun AutoPersistentBrowserOverlay(
         }
     }
 
+    val compact = slot?.compact == true
+    val slotWidthDp = if (bounds != null) with(density) { bounds.width.toDp().value } else 640f
+    val panelZoom = when {
+        !compact -> if (activeIsMusic) 0.90f else 0.94f
+        slotWidthDp < 520f -> if (activeIsMusic) 0.68f else 0.76f
+        slotWidthDp < 680f -> if (activeIsMusic) 0.76f else 0.84f
+        else -> if (activeIsMusic) 0.84f else 0.90f
+    }
+
+    val applyFitJs: (WebView?) -> Unit = remember(activeIsMusic, panelZoom, compact) {
+        { targetView ->
+            targetView?.post {
+                runCatching {
+                    targetView.settings.textZoom = if (compact) 88 else 96
+                    targetView.evaluateJavascript(
+                        AutoWebMediaJs.fitToPanelJs(
+                            isMusic = activeIsMusic,
+                            zoom = panelZoom,
+                            compact = compact
+                        ),
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(webViewRef, activeIsMusic, panelZoom, compact, isVisible) {
+        if (isVisible) {
+            applyFitJs(webViewRef)
+        }
+    }
+
     // Lightweight JS playback state & track title poll (works both visible & parked in background!)
-    LaunchedEffect(webViewRef, activeIsMusic) {
+    LaunchedEffect(webViewRef, activeIsMusic, panelZoom, compact, isVisible) {
         val view = webViewRef ?: return@LaunchedEffect
         while (true) {
             delay(1_200L)
             runCatching {
+                if (isVisible) {
+                    view.evaluateJavascript(
+                        AutoWebMediaJs.fitToPanelJs(
+                            isMusic = activeIsMusic,
+                            zoom = panelZoom,
+                            compact = compact
+                        ),
+                        null
+                    )
+                }
                 view.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
                     val parsed = AutoWebMediaJs.parsePollResult(raw) ?: return@evaluateJavascript
                     val (playing, detectedTitle) = parsed
@@ -502,8 +545,6 @@ fun AutoPersistentBrowserOverlay(
             .size(1.dp, 1.dp)
             .graphicsLayer { alpha = 0f }
     }
-
-    val compact = slot?.compact == true
 
     Box(modifier = modifier.then(boxModifier)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -883,7 +924,7 @@ fun AutoPersistentBrowserOverlay(
                     )
                 }
 
-                if (!activeIsMusic && speedKmh > 10f) {
+                if (!activeIsMusic && speedKmh > 15f) {
                     Surface(
                         color = accents.amber.copy(alpha = 0.16f),
                         modifier = Modifier
@@ -992,7 +1033,8 @@ fun AutoPersistentBrowserOverlay(
                                         mediaPlaybackRequiresUserGesture = false
                                         loadWithOverviewMode = true
                                         useWideViewPort = true
-                                        textZoom = if (activeIsMusic) 105 else 100
+                                        layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+                                        textZoom = if (compact) 88 else 96
                                         setSupportZoom(false)
                                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         cacheMode = WebSettings.LOAD_DEFAULT
@@ -1008,6 +1050,20 @@ fun AutoPersistentBrowserOverlay(
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             progress = newProgress
+                                            if (newProgress >= 45) {
+                                                view?.let { v ->
+                                                    runCatching {
+                                                        v.evaluateJavascript(
+                                                            AutoWebMediaJs.fitToPanelJs(
+                                                                isMusic = activeIsMusic,
+                                                                zoom = panelZoom,
+                                                                compact = compact
+                                                            ),
+                                                            null
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
 
                                         override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -1025,6 +1081,18 @@ fun AutoPersistentBrowserOverlay(
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             progress = 100
                                             if (!url.isNullOrBlank()) currentUrl = url
+                                            view?.let { v ->
+                                                runCatching {
+                                                    v.evaluateJavascript(
+                                                        AutoWebMediaJs.fitToPanelJs(
+                                                            isMusic = activeIsMusic,
+                                                            zoom = panelZoom,
+                                                            compact = compact
+                                                        ),
+                                                        null
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         override fun shouldOverrideUrlLoading(

@@ -309,7 +309,7 @@ fun AutoMediaFirstHomeLayout(
                 ),
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
-                    .weight(0.24f)
+                    .weight(0.22f)
                     .fillMaxHeight()
             ) {
                 Column(
@@ -479,7 +479,7 @@ fun AutoMediaFirstHomeLayout(
             val isWebStage = stageMode == MediaStageMode.YOUTUBE || stageMode == MediaStageMode.YT_MUSIC
             Column(
                 modifier = Modifier
-                    .weight(0.76f)
+                    .weight(0.78f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
