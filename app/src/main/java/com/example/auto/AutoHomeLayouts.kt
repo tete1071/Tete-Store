@@ -87,6 +87,8 @@ import com.example.data.local.MapTileStyle
 import com.example.data.local.RoutePinEntity
 import com.example.data.poi.NearbyPoi
 import com.example.data.radio.RadioStation
+import com.example.data.radio.countryFlag
+import com.example.data.radio.countryWithFlag
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.data.navigation.InAppNavigationState
@@ -188,7 +190,7 @@ internal fun AutoQuickLayoutCyclePill(
 }
 
 private fun formatStationSubtitle(station: RadioStation): String {
-    return listOf(station.country, station.category)
+    return listOf(station.countryWithFlag, station.category)
         .map { it.trim() }
         .filter { it.isNotBlank() }
         .distinct()
@@ -782,12 +784,19 @@ private fun AutoInlineRadioStage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (selected && isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
-                            contentDescription = null,
-                            tint = if (selected) accents.emerald else accents.cyan,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (selected && isPlaying) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = accents.emerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Text(
+                                text = st.countryFlag,
+                                fontSize = 18.sp
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = st.name,

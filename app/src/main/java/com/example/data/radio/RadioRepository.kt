@@ -378,6 +378,192 @@ class RadioRepository(private val context: Context) {
             country = "Fransa",
             genre = "Hip-Hop, R&B & Pop",
             streamUrl = "https://stream.radiofrance.fr/mouv/mouv_hifi.m3u8"
+        ),
+
+        // İngiltere (BBC)
+        RadioStation(
+            id = "bbc_radio1",
+            name = "BBC Radio 1",
+            category = CAT_POP,
+            country = "İngiltere",
+            genre = "Pop & Güncel Hit",
+            streamUrl = "http://stream.live.vc.bbcmedia.co.uk/bbc_radio_one"
+        ),
+        RadioStation(
+            id = "bbc_radio2",
+            name = "BBC Radio 2",
+            category = CAT_POP,
+            country = "İngiltere",
+            genre = "Klasik Pop & Sohbet",
+            streamUrl = "http://stream.live.vc.bbcmedia.co.uk/bbc_radio_two"
+        ),
+        RadioStation(
+            id = "bbc_radio4",
+            name = "BBC Radio 4",
+            category = CAT_NEWS,
+            country = "İngiltere",
+            genre = "Haber, Kültür & Belgesel",
+            streamUrl = "http://stream.live.vc.bbcmedia.co.uk/bbc_radio_fourfm"
+        ),
+        RadioStation(
+            id = "bbc_6music",
+            name = "BBC Radio 6 Music",
+            category = CAT_ROCK,
+            country = "İngiltere",
+            genre = "Alternatif & Indie",
+            streamUrl = "http://stream.live.vc.bbcmedia.co.uk/bbc_6music"
+        ),
+
+        // Almanya
+        RadioStation(
+            id = "dlf_main",
+            name = "Deutschlandfunk",
+            category = CAT_NEWS,
+            country = "Almanya",
+            genre = "Ulusal Haber & Analiz",
+            streamUrl = "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3"
+        ),
+        RadioStation(
+            id = "dlf_kultur",
+            name = "Deutschlandfunk Kultur",
+            category = CAT_CLASSICAL,
+            country = "Almanya",
+            genre = "Kültür, Sanat & Klasik",
+            streamUrl = "https://st02.sslstream.dlf.de/dlf/02/128/mp3/stream.mp3"
+        ),
+        RadioStation(
+            id = "dlf_nova",
+            name = "Deutschlandfunk Nova",
+            category = CAT_CHILL,
+            country = "Almanya",
+            genre = "Modern Pop & Elektronik",
+            streamUrl = "https://st03.sslstream.dlf.de/dlf/03/128/mp3/stream.mp3"
+        ),
+        RadioStation(
+            id = "swr3",
+            name = "SWR3",
+            category = CAT_POP,
+            country = "Almanya",
+            genre = "Pop & Hit Müzik",
+            streamUrl = "https://liveradio.swr.de/sw282p3/swr3/play.mp3"
+        ),
+
+        // İtalya
+        RadioStation(
+            id = "rai_radio1",
+            name = "Rai Radio 1",
+            category = CAT_NEWS,
+            country = "İtalya",
+            genre = "Haber, Spor & Sohbet",
+            streamUrl = "https://icestreaming.rai.it/1.mp3"
+        ),
+        RadioStation(
+            id = "rai_radio2",
+            name = "Rai Radio 2",
+            category = CAT_POP,
+            country = "İtalya",
+            genre = "İtalyan Pop & Eğlence",
+            streamUrl = "https://icestreaming.rai.it/2.mp3"
+        ),
+        RadioStation(
+            id = "rai_radio3",
+            name = "Rai Radio 3",
+            category = CAT_CLASSICAL,
+            country = "İtalya",
+            genre = "Klasik Müzik & Kültür",
+            streamUrl = "https://icestreaming.rai.it/3.mp3"
+        ),
+
+        // İspanya
+        RadioStation(
+            id = "rne_nacional",
+            name = "RNE Radio Nacional",
+            category = CAT_NEWS,
+            country = "İspanya",
+            genre = "Ulusal Haber & Kültür",
+            streamUrl = "http://195.55.74.205/rtve/rtve-rne.mp3"
+        ),
+        RadioStation(
+            id = "rne_clasica",
+            name = "RNE Radio Clásica",
+            category = CAT_CLASSICAL,
+            country = "İspanya",
+            genre = "Klasik & Senfoni",
+            streamUrl = "http://195.55.74.205/rtve/rtve-radioclasica.mp3"
+        ),
+        RadioStation(
+            id = "rne_radio3",
+            name = "RNE Radio 3",
+            category = CAT_ROCK,
+            country = "İspanya",
+            genre = "Alternatif, Indie & Elektronik",
+            streamUrl = "http://195.10.10.222/rtve/rtve-radio3.mp3"
+        ),
+
+        // Hollanda
+        RadioStation(
+            id = "npo_radio1",
+            name = "NPO Radio 1",
+            category = CAT_NEWS,
+            country = "Hollanda",
+            genre = "Haber & Güncel",
+            streamUrl = "https://icecast.omroep.nl/radio1-bb-mp3"
+        ),
+        RadioStation(
+            id = "npo_radio2",
+            name = "NPO Radio 2",
+            category = CAT_POP,
+            country = "Hollanda",
+            genre = "Pop & Klasik Hit",
+            streamUrl = "https://icecast.omroep.nl/radio2-bb-mp3"
+        ),
+
+        // Avusturya
+        RadioStation(
+            id = "orf_oe3",
+            name = "Hitradio Ö3",
+            category = CAT_POP,
+            country = "Avusturya",
+            genre = "Pop & Top 40",
+            streamUrl = "http://mp3stream7.apasf.apa.at:8000/;stream.mp3"
+        ),
+
+        // İsveç
+        RadioStation(
+            id = "sr_p3",
+            name = "Sveriges Radio P3",
+            category = CAT_POP,
+            country = "İsveç",
+            genre = "Pop, Indie & Hip-Hop",
+            streamUrl = "https://live1.sr.se/p3-aac-128"
+        ),
+
+        // Japonya
+        RadioStation(
+            id = "nhk_fm",
+            name = "NHK-FM Tokyo",
+            category = CAT_CLASSICAL,
+            country = "Japonya",
+            genre = "Klasik, Caz & J-Music",
+            streamUrl = "https://nhkradioakfm-i.akamaihd.net/hls/live/512290/1-fm/1-fm-01.m3u8"
+        ),
+        RadioStation(
+            id = "nhk_r1",
+            name = "NHK Radio 1",
+            category = CAT_NEWS,
+            country = "Japonya",
+            genre = "Haber & Kültür",
+            streamUrl = "https://nhkradioakr1-i.akamaihd.net/hls/live/511633/1-r1/1-r1-01.m3u8"
+        ),
+
+        // Kanada
+        RadioStation(
+            id = "cbc_music",
+            name = "CBC Music",
+            category = CAT_POP,
+            country = "Kanada",
+            genre = "Indie, Pop & Caz",
+            streamUrl = "https://cbcliveradio2-lh.akamaihd.net/i/CBCR2_HFX@382379/master.m3u8"
         )
     )
 

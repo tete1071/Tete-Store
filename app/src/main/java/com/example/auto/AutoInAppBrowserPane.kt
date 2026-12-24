@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -292,6 +293,7 @@ fun AutoPersistentBrowserOverlay(
     scrollEvents: SharedFlow<Float>?,
     pendingSearch: PendingBrowserSearch? = null,
     forceParked: Boolean = false,
+    onHtmlFullscreenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val slot = controller.activeSlot
@@ -309,6 +311,22 @@ fun AutoPersistentBrowserOverlay(
     var pageTitle by remember { mutableStateOf("YouTube Music") }
     var currentUrl by remember { mutableStateOf("") }
     var initFailed by remember { mutableStateOf(false) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    val latestOnHtmlFullscreenChanged by rememberUpdatedState(onHtmlFullscreenChanged)
+
+    val exitHtmlFullscreen: () -> Unit = remember {
+        {
+            val cb = customFullscreenCallback
+            customFullscreenView = null
+            customFullscreenCallback = null
+            runCatching { cb?.onCustomViewHidden() }
+        }
+    }
+
+    LaunchedEffect(customFullscreenView) {
+        latestOnHtmlFullscreenChanged(customFullscreenView != null)
+    }
 
     val ownerToken = remember { Any() }
 
@@ -370,6 +388,11 @@ fun AutoPersistentBrowserOverlay(
     // Destroy the single WebView strictly when AutoSurfaceCockpit itself is disposed (session ends)
     DisposableEffect(Unit) {
         onDispose {
+            latestOnHtmlFullscreenChanged(false)
+            val cb = customFullscreenCallback
+            customFullscreenView = null
+            customFullscreenCallback = null
+            runCatching { cb?.onCustomViewHidden() }
             AutoWebMediaBridge.clearHandlers(ownerToken)
             AutoWebMediaBridge.resetSession()
             webViewRef?.let { wv ->
@@ -576,28 +599,37 @@ fun AutoPersistentBrowserOverlay(
         }
     }
 
-    val boxModifier = if (isVisible && bounds != null) {
-        val localLeft = (bounds.left - controller.rootOriginInRoot.x).roundToInt()
-        val localTop = (bounds.top - controller.rootOriginInRoot.y).roundToInt()
-        val widthDp = with(density) { bounds.width.toDp() }
-        val heightDp = with(density) { bounds.height.toDp() }
-        val radius = (slot.cornerRadiusDp).dp
-        Modifier
-            .offset { IntOffset(localLeft, localTop) }
-            .size(widthDp, heightDp)
-            .clip(RoundedCornerShape(radius))
-            .background(Color(0xFF0A0E14))
-    } else {
-        // Keep attached at 1dp x 1dp with alpha 0f so audio stays alive and touch events are never blocked
-        Modifier
-            .offset { IntOffset(-8, -8) }
-            .size(1.dp, 1.dp)
-            .graphicsLayer { alpha = 0f }
+    val isHtmlFullscreenVisible = !forceParked && customFullscreenView != null
+    val boxModifier = when {
+        isHtmlFullscreenVisible -> {
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        }
+        isVisible && bounds != null -> {
+            val localLeft = (bounds.left - controller.rootOriginInRoot.x).roundToInt()
+            val localTop = (bounds.top - controller.rootOriginInRoot.y).roundToInt()
+            val widthDp = with(density) { bounds.width.toDp() }
+            val heightDp = with(density) { bounds.height.toDp() }
+            val radius = (slot.cornerRadiusDp).dp
+            Modifier
+                .offset { IntOffset(localLeft, localTop) }
+                .size(widthDp, heightDp)
+                .clip(RoundedCornerShape(radius))
+                .background(Color(0xFF0A0E14))
+        }
+        else -> {
+            // Keep attached at 1dp x 1dp with alpha 0f so audio stays alive and touch events are never blocked
+            Modifier
+                .offset { IntOffset(-8, -8) }
+                .size(1.dp, 1.dp)
+                .graphicsLayer { alpha = 0f }
+        }
     }
 
     Box(modifier = modifier.then(boxModifier)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (isVisible && slot != null) {
+            if (isVisible && !isHtmlFullscreenVisible && slot != null) {
                 if (compact) {
                     Row(
                         modifier = Modifier
@@ -1010,6 +1042,36 @@ fun AutoPersistentBrowserOverlay(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (activeIsMusic) "YouTube" else "YT Music", maxLines = 1)
                         }
+
+                        if (slot.cornerRadiusDp == 0f) {
+                            FilledIconButton(
+                                onClick = slot.onExitToApps,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FullscreenExit,
+                                    contentDescription = "Tam Ekrandan Çık",
+                                    tint = accents.cyan
+                                )
+                            }
+                        } else if (slot.onExpand != null) {
+                            FilledIconButton(
+                                onClick = slot.onExpand,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInFull,
+                                    contentDescription = "Tam Ekran Aç",
+                                    tint = accents.cyan
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1156,6 +1218,27 @@ fun AutoPersistentBrowserOverlay(
                                     webChromeClient = object : WebChromeClient() {
                                         override fun getDefaultVideoPoster(): Bitmap = posterBitmap
 
+                                        override fun onShowCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
+                                            if (view == null) {
+                                                runCatching { callback?.onCustomViewHidden() }
+                                                return
+                                            }
+                                            if (customFullscreenView != null) {
+                                                runCatching { callback?.onCustomViewHidden() }
+                                                return
+                                            }
+                                            (view.parent as? ViewGroup)?.removeView(view)
+                                            customFullscreenView = view
+                                            customFullscreenCallback = callback
+                                        }
+
+                                        override fun onHideCustomView() {
+                                            customFullscreenView = null
+                                            val cb = customFullscreenCallback
+                                            customFullscreenCallback = null
+                                            runCatching { cb?.onCustomViewHidden() }
+                                        }
+
                                         override fun onPermissionRequest(request: PermissionRequest?) {
                                             request ?: return
                                             val granted = request.resources.filter {
@@ -1249,12 +1332,71 @@ fun AutoPersistentBrowserOverlay(
                         },
                         update = { view ->
                             // Prevent parked WebView from stealing focus or input while invisible
-                            view.isEnabled = isVisible
-                            view.isClickable = isVisible
-                            view.isFocusable = isVisible
-                            view.isFocusableInTouchMode = isVisible
+                            val interactive = isVisible && !isHtmlFullscreenVisible
+                            view.isEnabled = interactive
+                            view.isClickable = interactive
+                            view.isFocusable = interactive
+                            view.isFocusableInTouchMode = interactive
                         },
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        if (isHtmlFullscreenVisible) {
+            val activeCustomView = customFullscreenView
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                if (activeCustomView != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            android.widget.FrameLayout(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                setBackgroundColor(android.graphics.Color.BLACK)
+                            }
+                        },
+                        update = { container ->
+                            val alreadyAttached = container.childCount == 1 && container.getChildAt(0) === activeCustomView
+                            if (!alreadyAttached) {
+                                container.removeAllViews()
+                                (activeCustomView.parent as? ViewGroup)?.removeView(activeCustomView)
+                                container.addView(
+                                    activeCustomView,
+                                    android.widget.FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                        },
+                        onRelease = { container ->
+                            container.removeAllViews()
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                FilledIconButton(
+                    onClick = exitHtmlFullscreen,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.62f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FullscreenExit,
+                        contentDescription = "Tam Ekrandan Çık"
                     )
                 }
             }

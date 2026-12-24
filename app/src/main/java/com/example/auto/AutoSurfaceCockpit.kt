@@ -164,6 +164,9 @@ import com.example.data.local.UserPreferences
 import com.example.data.poi.NearbyPoi
 import com.example.data.poi.PoiUiState
 import com.example.data.radio.RadioStation
+import com.example.data.radio.countryFlag
+import com.example.data.radio.countryFlagFor
+import com.example.data.radio.countryWithFlag
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
@@ -294,14 +297,18 @@ fun AutoSurfaceCockpit(
     val accents = LocalCockpitAccents.current
     val density = LocalDensity.current
     val browserSlotController = remember { AutoBrowserSlotController() }
+    var isHtmlVideoFullscreen by remember { mutableStateOf(false) }
     val webMediaState by AutoWebMediaBridge.state.collectAsStateWithLifecycle()
     val navState by app.navigationManager.state.collectAsStateWithLifecycle()
     val trafficStatus by TrafficTileCache.status.collectAsStateWithLifecycle()
 
-    val isFullScreenVideo = (surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
+    val isFullScreenTvOrMap = (surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
         surfaceState.isTvVideoActive &&
         !surfaceState.showTvChannelGrid &&
         surfaceState.tvVideoChannel != null) || surfaceState.isMapFullscreen
+    val isBrowserFullscreen = surfaceState.activeTabId == AutoDashboardScreen.TAB_APPS &&
+        surfaceState.expandBrowserOnAppsOpen
+    val isFullScreenChrome = isFullScreenTvOrMap || isBrowserFullscreen || isHtmlVideoFullscreen
 
     val rect = surfaceState.visibleArea
     val hasValidRect = rect != null &&
@@ -312,15 +319,15 @@ fun AutoSurfaceCockpit(
 
     // Keep padding minimal and responsive so there's never a forced side block;
     // when ActionStrip auto-hides, visibleArea expands smoothly to full edge-to-edge.
-    val targetTop = if (isFullScreenVideo) {
+    val targetTop = if (isFullScreenChrome) {
         0.dp
     } else if (hasValidRect && rect != null) {
         with(density) { (rect.top - 4).coerceIn(0, 120).toDp() }.coerceAtLeast(8.dp)
     } else {
         10.dp
     }
-    val targetBottom = if (isFullScreenVideo) 0.dp else 10.dp
-    val targetHorizontal = if (isFullScreenVideo) 0.dp else 12.dp
+    val targetBottom = if (isFullScreenChrome) 0.dp else 10.dp
+    val targetHorizontal = if (isFullScreenChrome) 0.dp else 12.dp
 
     val padTop by animateDpAsState(targetValue = targetTop, label = "autoPadTop")
     val padBottom by animateDpAsState(targetValue = targetBottom, label = "autoPadBottom")
@@ -335,7 +342,7 @@ fun AutoSurfaceCockpit(
                     browserSlotController.rootOriginInRoot = coords.positionInRoot()
                 }
         ) {
-            if (!isFullScreenVideo) {
+            if (!isFullScreenChrome) {
                 val weatherConditionText = (weatherState as? WeatherUiState.Success)?.info?.conditionText.orEmpty()
                 AutoWallpaperBackground(
                     style = userPrefs.autoWallpaperStyle,
@@ -346,7 +353,7 @@ fun AutoSurfaceCockpit(
             }
 
             // Fill the empty top-left black band next to Android Auto's system ActionStrip
-            if (!isFullScreenVideo && hasValidRect && rect != null && rect.top >= 40) {
+            if (!isFullScreenChrome && hasValidRect && rect != null && rect.top >= 40) {
                 val topStripHeight = with(density) { (rect.top - 10).coerceIn(32, 46).toDp() }
                 AutoTopGlassStatusStrip(
                     badge = userPrefs.carBrandBadge,
@@ -600,7 +607,7 @@ fun AutoSurfaceCockpit(
         }
 
         // Single persistent WebView overlay: stays alive across all tabs/layouts so YT Music never cuts off!
-        val anyBlockingOverlay = isFullScreenVideo ||
+        val anyBlockingOverlay = isFullScreenTvOrMap ||
             surfaceState.showStyleDialog ||
             surfaceState.showBrandSplash ||
             surfaceState.showEmergencyOverlay ||
@@ -612,7 +619,8 @@ fun AutoSurfaceCockpit(
             speedKmh = telemetry.currentSpeedKmh,
             scrollEvents = scrollEvents,
             pendingSearch = surfaceState.pendingBrowserSearch,
-            forceParked = anyBlockingOverlay
+            forceParked = anyBlockingOverlay,
+            onHtmlFullscreenChanged = { isHtmlVideoFullscreen = it }
         )
 
         // Compact background now-playing bar when YT / YT Music continues playing on another screen
@@ -620,6 +628,7 @@ fun AutoSurfaceCockpit(
             webMediaState.hasLoadedSession &&
             !browserSlotController.isSlotVisible &&
             !anyBlockingOverlay &&
+            !isFullScreenChrome &&
             (webMediaState.isPlaying || webMediaState.title.isNotBlank())
         if (showBgWebBar) {
             AutoBackgroundWebMediaBar(
@@ -644,7 +653,7 @@ fun AutoSurfaceCockpit(
             )
         }
 
-        if (userPrefs.ambientEdgeGlowEnabled && !isFullScreenVideo) {
+        if (userPrefs.ambientEdgeGlowEnabled && !isFullScreenChrome) {
             AutoAmbientEdgeGlow(
                 speedKmh = telemetry.currentSpeedKmh,
                 speedLimitKmh = telemetry.speedLimitKmh,
@@ -1706,13 +1715,26 @@ private fun AutoSurfaceRadioPlayer(
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
-    var selectedCategory by remember { mutableStateOf("Tümü") }
-    val categories = remember(stations) { (listOf("Tümü", "Favoriler") + stations.map { it.category }).distinct() }
-    val filteredStations = remember(stations, selectedCategory) {
-        when (selectedCategory) {
+    var selectedFilter by remember { mutableStateOf("Tümü") }
+    val countryCounts = remember(stations) {
+        val counts = stations.groupingBy { it.country.trim().ifBlank { "Diğer" } }.eachCount()
+        counts.entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.key.equals("Türkiye", ignoreCase = true) }
+                    .thenByDescending { it.value }
+                    .thenBy { it.key }
+            )
+            .map { it.key to it.value }
+    }
+    val favoriteCount = remember(stations) { stations.count { it.isFavorite } }
+    val filterKeys = remember(countryCounts) {
+        listOf("Tümü", "Favoriler") + countryCounts.map { it.first }
+    }
+    val filteredStations = remember(stations, selectedFilter) {
+        when (selectedFilter) {
             "Tümü" -> stations
             "Favoriler" -> stations.filter { it.isFavorite }
-            else -> stations.filter { it.category == selectedCategory }
+            else -> stations.filter { it.country.trim().ifBlank { "Diğer" } == selectedFilter }
         }
     }
     val activeStation = stations.firstOrNull { it.id == activeStationId } ?: stations.firstOrNull()
@@ -1785,9 +1807,10 @@ private fun AutoSurfaceRadioPlayer(
                             }
                         }
                         Text(
-                            text = activeStation?.country.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = activeStation?.countryWithFlag.orEmpty(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -1803,12 +1826,19 @@ private fun AutoSurfaceRadioPlayer(
                             modifier = Modifier.size(84.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = if (isPlaying) accents.emerald else accents.cyan,
-                                    modifier = Modifier.size(40.dp)
-                                )
+                                if (activeStation != null) {
+                                    Text(
+                                        text = activeStation.countryFlag,
+                                        fontSize = 38.sp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = if (isPlaying) accents.emerald else accents.cyan,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -1819,7 +1849,7 @@ private fun AutoSurfaceRadioPlayer(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = activeStation?.let { "${it.category} • ${it.genre}" } ?: "İstasyon seçin",
+                            text = activeStation?.let { "${it.countryWithFlag} • ${it.genre}" } ?: "İstasyon seçin",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1911,7 +1941,7 @@ private fun AutoSurfaceRadioPlayer(
                 radioGridState.scrollBy(deltaY)
             }
         }
-        LaunchedEffect(selectedCategory) {
+        LaunchedEffect(selectedFilter) {
             radioGridState.scrollToItem(0)
         }
         val canRadioScrollBack = radioGridState.canScrollBackward
@@ -1933,11 +1963,19 @@ private fun AutoSurfaceRadioPlayer(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
-                    items(categories, key = { it }) { cat ->
+                    items(filterKeys, key = { it }) { filterKey ->
+                        val chipLabel = when (filterKey) {
+                            "Tümü" -> "🌍 Tümü (${stations.size})"
+                            "Favoriler" -> "⭐ Favoriler ($favoriteCount)"
+                            else -> {
+                                val count = countryCounts.firstOrNull { it.first == filterKey }?.second ?: 0
+                                "${countryFlagFor(filterKey)} $filterKey ($count)"
+                            }
+                        }
                         FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat, maxLines = 1) },
+                            selected = selectedFilter == filterKey,
+                            onClick = { selectedFilter = filterKey },
+                            label = { Text(chipLabel, maxLines = 1) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = accents.cyan.copy(alpha = 0.24f),
                                 selectedLabelColor = accents.cyan
@@ -2004,12 +2042,24 @@ private fun AutoSurfaceRadioPlayer(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = if (isSelected && isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
-                                contentDescription = null,
-                                tint = if (isSelected && isPlaying) accents.emerald else if (isSelected) accents.cyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                if (isSelected && isPlaying) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = accents.emerald,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = station.countryFlag,
+                                        fontSize = 20.sp
+                                    )
+                                }
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = station.name,
@@ -2019,7 +2069,7 @@ private fun AutoSurfaceRadioPlayer(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${station.country} • ${station.genre}",
+                                    text = "${station.countryWithFlag} • ${station.genre}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -3136,6 +3186,37 @@ private fun AutoSurfacePhoneAppsView(
         actions?.onRefreshPhoneApps()
     }
 
+    val isBrowserSubMode = subMode == AutoAppsSubMode.IN_APP_YOUTUBE || subMode == AutoAppsSubMode.IN_APP_YT_MUSIC
+    val isFullscreenBrowserView = openBrowserInitially && isBrowserSubMode
+    if (isFullscreenBrowserView) {
+        val isMusic = subMode == AutoAppsSubMode.IN_APP_YT_MUSIC
+        AutoInAppBrowserPane(
+            isMusic = isMusic,
+            speedKmh = speedKmh,
+            scrollEvents = scrollEvents,
+            onSwitchMode = { targetMusic ->
+                subMode = if (targetMusic) {
+                    AutoAppsSubMode.IN_APP_YT_MUSIC
+                } else {
+                    AutoAppsSubMode.IN_APP_YOUTUBE
+                }
+            },
+            onShowMap = {
+                actions?.onSetRightPanelContent(AutoRightPanelContent.MAP)
+                actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
+            },
+            onExitToApps = {
+                actions?.onSetRightPanelContent(
+                    if (isMusic) AutoRightPanelContent.YT_MUSIC else AutoRightPanelContent.YOUTUBE
+                )
+                actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
+            },
+            cornerRadiusDp = 0f,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -3313,6 +3394,7 @@ private fun AutoSurfacePhoneAppsView(
                             actions?.onSetRightPanelContent(AutoRightPanelContent.MAP)
                             actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
                         },
+                        onExpand = { actions?.onOpenBrowserFullscreen(isMusic) },
                         onExitToApps = { subMode = AutoAppsSubMode.APP_GRID },
                         modifier = Modifier.fillMaxSize()
                     )

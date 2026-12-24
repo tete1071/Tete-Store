@@ -76,11 +76,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Bedtime
 import com.example.R
 import com.example.data.local.EqualizerPreset
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
+import com.example.data.radio.countryFlag
+import com.example.data.radio.countryFlagFor
+import com.example.data.radio.countryWithFlag
 import com.example.media.M3uTargetMode
 import com.example.ui.M3uImportUiState
 import com.example.ui.components.M3uImportDialog
@@ -130,20 +134,42 @@ fun WorldRadioScreen(
         onConnectController()
     }
 
-    val categories by remember(stations, allLabel) {
+    val countryCounts by remember(stations) {
         derivedStateOf {
-            (listOf(allLabel, favLabel) + stations.map { it.category }).distinct()
+            stations.groupingBy { it.country.trim().ifBlank { "Diğer" } }
+                .eachCount()
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, Int>> { it.key.equals("Türkiye", ignoreCase = true) }
+                        .thenByDescending { it.value }
+                        .thenBy { it.key }
+                )
+                .map { it.key to it.value }
         }
+    }
+    val favoriteCount by remember(stations) {
+        derivedStateOf { stations.count { it.isFavorite } }
+    }
+
+    val categories by remember(countryCounts, allLabel) {
+        derivedStateOf {
+            listOf(allLabel, favLabel) + countryCounts.map { it.first }
+        }
+    }
+
+    val countryCountMap by remember(countryCounts) {
+        derivedStateOf { countryCounts.toMap() }
     }
 
     val filteredStations by remember(stations, selectedCategory, searchQuery, allLabel) {
         derivedStateOf {
             val q = searchQuery.trim().lowercase()
             stations.filter { station ->
+                val normalizedCountry = station.country.trim().ifBlank { "Diğer" }
                 val matchesCat = when (selectedCategory) {
                     allLabel -> true
                     favLabel -> station.isFavorite
-                    else -> station.category == selectedCategory
+                    else -> normalizedCountry == selectedCategory
                 }
                 val matchesQuery = q.isEmpty() ||
                     station.name.lowercase().contains(q) ||
@@ -157,7 +183,15 @@ fun WorldRadioScreen(
 
     val groupedStations by remember(filteredStations) {
         derivedStateOf {
-            filteredStations.groupBy { it.category }
+            filteredStations
+                .groupBy { it.country.trim().ifBlank { "Diğer" } }
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, List<RadioStation>>> { it.key.equals("Türkiye", ignoreCase = true) }
+                        .thenByDescending { it.value.size }
+                        .thenBy { it.key }
+                )
+                .associate { it.key to it.value }
         }
     }
 
@@ -168,6 +202,11 @@ fun WorldRadioScreen(
         FullScreenRadioPlayer(
             activeStation = activeStation,
             categories = categories,
+            allLabel = allLabel,
+            favLabel = favLabel,
+            totalCount = stations.size,
+            favoriteCount = favoriteCount,
+            countryCountMap = countryCountMap,
             selectedCategory = selectedCategory,
             filteredStations = filteredStations,
             isPlaying = isPlaying,
@@ -336,7 +375,7 @@ fun WorldRadioScreen(
                                     shape = CircleShape
                                 ) {
                                     Text(
-                                        text = "${current.country} • ${current.category}",
+                                        text = "${current.countryWithFlag} • ${current.genre}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -511,17 +550,22 @@ fun WorldRadioScreen(
                     .testTag("radio_search_input")
             )
 
-            // Category Filter Chips
+            // Country Filter Chips
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
                 items(categories, key = { it }) { category ->
                     val isSelected = selectedCategory == category
+                    val chipText = when (category) {
+                        allLabel -> "🌍 $allLabel (${stations.size})"
+                        favLabel -> "⭐ $favLabel ($favoriteCount)"
+                        else -> "${countryFlagFor(category)} $category (${countryCountMap[category] ?: 0})"
+                    }
                     FilterChip(
                         selected = isSelected,
                         onClick = { selectedCategory = category },
-                        label = { Text(category) },
+                        label = { Text(chipText, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = accents.cyan.copy(alpha = 0.22f),
                             selectedLabelColor = accents.cyan
@@ -562,8 +606,8 @@ fun WorldRadioScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    groupedStations.forEach { (category, categoryStations) ->
-                        item(key = "header_$category") {
+                    groupedStations.forEach { (countryName, countryStations) ->
+                        item(key = "header_$countryName") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -572,7 +616,7 @@ fun WorldRadioScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = category,
+                                    text = "${countryFlagFor(countryName)} $countryName",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = accents.cyan
@@ -582,7 +626,7 @@ fun WorldRadioScreen(
                                     shape = CircleShape
                                 ) {
                                     Text(
-                                        text = "${categoryStations.size} istasyon",
+                                        text = "${countryStations.size} istasyon",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -591,7 +635,7 @@ fun WorldRadioScreen(
                             }
                         }
 
-                        items(categoryStations, key = { it.id }) { station ->
+                        items(countryStations, key = { it.id }) { station ->
                             val isSelected = station.id == activeStation?.id
                             val isActivePlaying = isSelected && isPlaying
                             Card(
@@ -618,20 +662,24 @@ fun WorldRadioScreen(
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = when {
-                                            isActivePlaying -> Icons.Rounded.GraphicEq
-                                            isSelected -> Icons.Rounded.PlayArrow
-                                            else -> Icons.Rounded.Radio
-                                        },
-                                        contentDescription = null,
-                                        tint = when {
-                                            isActivePlaying -> accents.emerald
-                                            isSelected -> accents.cyan
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        if (isActivePlaying) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.GraphicEq,
+                                                contentDescription = null,
+                                                tint = accents.emerald,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = station.countryFlag,
+                                                fontSize = 22.sp
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -642,7 +690,7 @@ fun WorldRadioScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${station.country} • ${station.genre}",
+                                            text = "${station.countryWithFlag} • ${station.genre}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -781,6 +829,11 @@ fun WorldRadioScreen(
 private fun FullScreenRadioPlayer(
     activeStation: RadioStation?,
     categories: List<String>,
+    allLabel: String,
+    favLabel: String,
+    totalCount: Int,
+    favoriteCount: Int,
+    countryCountMap: Map<String, Int>,
     selectedCategory: String,
     filteredStations: List<RadioStation>,
     isPlaying: Boolean,
@@ -898,10 +951,15 @@ private fun FullScreenRadioPlayer(
                     ) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(categories, key = { it }) { cat ->
+                                val labelText = when (cat) {
+                                    allLabel -> "🌍 $allLabel ($totalCount)"
+                                    favLabel -> "⭐ $favLabel ($favoriteCount)"
+                                    else -> "${countryFlagFor(cat)} $cat (${countryCountMap[cat] ?: 0})"
+                                }
                                 FilterChip(
                                     selected = selectedCategory == cat,
                                     onClick = { onSelectCategory(cat) },
-                                    label = { Text(cat) }
+                                    label = { Text(labelText, maxLines = 1) }
                                 )
                             }
                         }
@@ -932,11 +990,18 @@ private fun FullScreenRadioPlayer(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (selected && isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
-                                            contentDescription = null,
-                                            tint = if (selected && isPlaying) accents.emerald else accents.cyan
-                                        )
+                                        if (selected && isPlaying) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.GraphicEq,
+                                                contentDescription = null,
+                                                tint = accents.emerald
+                                            )
+                                        } else {
+                                            Text(
+                                                text = st.countryFlag,
+                                                fontSize = 20.sp
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = st.name,
@@ -946,7 +1011,7 @@ private fun FullScreenRadioPlayer(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${st.country} • ${st.genre}",
+                                                text = "${st.countryWithFlag} • ${st.genre}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -980,10 +1045,15 @@ private fun FullScreenRadioPlayer(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(categories, key = { it }) { cat ->
+                                val labelText = when (cat) {
+                                    allLabel -> "🌍 $allLabel ($totalCount)"
+                                    favLabel -> "⭐ $favLabel ($favoriteCount)"
+                                    else -> "${countryFlagFor(cat)} $cat (${countryCountMap[cat] ?: 0})"
+                                }
                                 FilterChip(
                                     selected = selectedCategory == cat,
                                     onClick = { onSelectCategory(cat) },
-                                    label = { Text(cat) }
+                                    label = { Text(labelText, maxLines = 1) }
                                 )
                             }
                         }
@@ -1014,7 +1084,7 @@ private fun FullScreenRadioPlayer(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = st.country,
+                                            text = st.countryWithFlag,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1047,12 +1117,19 @@ private fun RadioDialDisplay(
         modifier = Modifier.size(136.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
-                contentDescription = null,
-                tint = if (isPlaying) accents.emerald else accents.cyan,
-                modifier = Modifier.size(64.dp)
-            )
+            if (station != null) {
+                Text(
+                    text = station.countryFlag,
+                    fontSize = 56.sp
+                )
+            } else {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = if (isPlaying) accents.emerald else accents.cyan,
+                    modifier = Modifier.size(64.dp)
+                )
+            }
         }
     }
 
@@ -1068,7 +1145,7 @@ private fun RadioDialDisplay(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = station?.let { "${it.country} • ${it.category} • ${it.genre}" }.orEmpty(),
+            text = station?.let { "${it.countryWithFlag} • ${it.genre}" }.orEmpty(),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
