@@ -17,9 +17,9 @@ import java.util.concurrent.TimeUnit
 
 object OsmTileCache {
     private const val RETRY_COOLDOWN_MS = 60_000L
-    private const val MAX_DISK_CACHE_BYTES = 40L * 1024L * 1024L
+    private const val MAX_DISK_CACHE_BYTES = 80L * 1024L * 1024L
 
-    private val memoryCache = object : LruCache<String, Bitmap>(128) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(220) {}
     private val inFlightMutex = Mutex()
     private val failedKeys = ConcurrentHashMap<String, Long>()
     @Volatile

@@ -27,17 +27,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material.icons.rounded.TurnLeft
 import androidx.compose.material.icons.rounded.TurnRight
@@ -57,6 +61,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -222,46 +227,55 @@ fun AutoNavigationSearchOverlay(
     if (!visible) return
     val accents = LocalCockpitAccents.current
     var queryDraft by remember(navState.lastQuery) { mutableStateOf(navState.lastQuery) }
+    var showKeyboard by remember { mutableStateOf(true) }
+
+    // Auto-collapse built-in keyboard once results arrive so result rows have generous room on car screens
+    LaunchedEffect(navState.searchResults.size) {
+        if (navState.searchResults.isNotEmpty()) {
+            showKeyboard = false
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xF5050B12), Color(0xF5081421))
+                    listOf(Color(0xF7050B12), Color(0xF7081421))
                 )
             )
             .clickable(enabled = true, onClick = {})
-            .padding(horizontal = 18.dp, vertical = 48.dp)
+            .padding(horizontal = 14.dp, vertical = if (showKeyboard) 26.dp else 40.dp)
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 760.dp)
+                .widthIn(max = 820.dp)
                 .fillMaxSize()
                 .align(Alignment.Center),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (showKeyboard) 6.dp else 9.dp)
         ) {
             // Header row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = Color.White)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Adres Ara & Rota Oluştur",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "Adres Ara & Rota",
+                        style = if (showKeyboard) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1
                     )
                     val trafficBadgeText = when {
-                        hasTomTomKey && trafficStatus.authError -> "TomTom anahtarı geçersiz • Trafik devre dışı"
+                        hasTomTomKey && trafficStatus.authError -> "TomTom anahtarı geçersiz • Trafik kapalı"
                         hasTomTomKey && trafficEnabled -> "Canlı trafik aktif (TomTom)"
                         hasTomTomKey && !trafficEnabled -> "Canlı trafik kapalı"
-                        else -> "Ücretsiz rota aktif • Trafik için Ayarlar'dan TomTom anahtarı ekleyin"
+                        else -> "Ücretsiz rota aktif • Trafik için Ayarlar'dan TomTom anahtarı"
                     }
                     val trafficBadgeColor = when {
                         hasTomTomKey && trafficStatus.authError -> accents.coral
@@ -279,56 +293,96 @@ fun AutoNavigationSearchOverlay(
                 OutlinedButton(
                     onClick = onToggleTraffic,
                     border = BorderStroke(1.dp, if (trafficEnabled && hasTomTomKey) accents.emerald else accents.cardBorder),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.height(48.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Traffic,
                         contentDescription = null,
                         tint = if (trafficEnabled && hasTomTomKey) accents.emerald else Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (trafficEnabled) "Trafik Açık" else "Trafik Kapalı",
+                        text = if (trafficEnabled) "Trafik Açık" else "Trafik",
                         color = Color.White,
                         maxLines = 1
                     )
                 }
             }
 
-            // Search input + Search button + Voice button
+            // Search bar (tapping reliably shows built-in Turkish car keyboard)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
-                    value = queryDraft,
-                    onValueChange = { queryDraft = it },
-                    placeholder = { Text("Adres, ilçe veya mekan yazın (örn. Kadıköy)", maxLines = 1) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accents.cyan,
-                        unfocusedBorderColor = accents.cardBorder,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedContainerColor = Color(0xFF0C1826),
-                        unfocusedContainerColor = Color(0xFF0C1826)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearch(queryDraft) }),
+                Box(modifier = Modifier.weight(1f)) {
+                    OutlinedTextField(
+                        value = queryDraft,
+                        onValueChange = { queryDraft = it },
+                        placeholder = { Text("Adres, ilçe veya mekan (örn. Kadıköy)", maxLines = 1) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accents.cyan,
+                            unfocusedBorderColor = accents.cardBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedContainerColor = Color(0xFF0C1826),
+                            unfocusedContainerColor = Color(0xFF0C1826)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        trailingIcon = {
+                            if (queryDraft.isNotEmpty()) {
+                                IconButton(onClick = { queryDraft = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Temizle", tint = Color.White.copy(alpha = 0.7f))
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                showKeyboard = false
+                                onSearch(queryDraft)
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auto_nav_search_input")
+                    )
+                    // Invisible tap helper ensures built-in keyboard always opens on Android Auto surfaces
+                    if (!showKeyboard) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showKeyboard = true }
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showKeyboard = !showKeyboard },
+                    border = BorderStroke(1.dp, if (showKeyboard) accents.cyan else accents.cardBorder),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("auto_nav_search_input")
-                )
+                        .height(50.dp)
+                        .testTag("auto_nav_keyboard_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (showKeyboard) Icons.Rounded.KeyboardHide else Icons.Rounded.Keyboard,
+                        contentDescription = if (showKeyboard) "Klavyeyi Gizle" else "Klavyeyi Aç",
+                        tint = if (showKeyboard) accents.cyan else Color.White
+                    )
+                }
                 Button(
-                    onClick = { onSearch(queryDraft) },
+                    onClick = {
+                        showKeyboard = false
+                        onSearch(queryDraft)
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     modifier = Modifier
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("auto_nav_search_button")
                 ) {
                     Icon(Icons.Rounded.Search, contentDescription = "Ara")
@@ -338,161 +392,320 @@ fun AutoNavigationSearchOverlay(
                 Button(
                     onClick = onVoiceDestination,
                     colors = ButtonDefaults.buttonColors(containerColor = accents.emerald, contentColor = Color(0xFF042229)),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("auto_nav_voice_button")
                 ) {
                     Icon(Icons.Rounded.Mic, contentDescription = "Sesle Adres Söyle")
                 }
             }
 
-            // Quick destination chips
+            // Quick destination & preset chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 homePlace?.let { home ->
-                    QuickDestChip(
-                        label = "Ev",
-                        icon = Icons.Rounded.Home,
-                        accent = accents.cyan,
-                        onClick = { onSelectSavedPlace(home, "Ev") }
-                    )
+                    QuickDestChip("Ev", Icons.Rounded.Home, accents.cyan) { onSelectSavedPlace(home, "Ev") }
                 }
                 workPlace?.let { work ->
-                    QuickDestChip(
-                        label = "İş",
-                        icon = Icons.Rounded.Work,
-                        accent = accents.amber,
-                        onClick = { onSelectSavedPlace(work, "İş") }
-                    )
+                    QuickDestChip("İş", Icons.Rounded.Work, accents.amber) { onSelectSavedPlace(work, "İş") }
                 }
                 pois.firstOrNull { it.category == PoiCategory.FUEL }?.let { fuel ->
-                    QuickDestChip(
-                        label = "En Yakın Yakıt",
-                        icon = Icons.Rounded.LocalGasStation,
-                        accent = accents.amber,
-                        onClick = {
-                            onSelectResult(
-                                PlaceSearchResult("poi_${fuel.id}", fuel.name, "Akaryakıt İstasyonu", fuel.latitude, fuel.longitude, fuel.distanceMeters)
-                            )
-                        }
-                    )
+                    QuickDestChip("Yakıt", Icons.Rounded.LocalGasStation, accents.amber) {
+                        onSelectResult(PlaceSearchResult("poi_${fuel.id}", fuel.name, "Akaryakıt İstasyonu", fuel.latitude, fuel.longitude, fuel.distanceMeters))
+                    }
                 }
                 pois.firstOrNull { it.category == PoiCategory.CHARGING }?.let { ch ->
-                    QuickDestChip(
-                        label = "En Yakın Şarj",
-                        icon = Icons.Rounded.EvStation,
-                        accent = accents.emerald,
-                        onClick = {
-                            onSelectResult(
-                                PlaceSearchResult("poi_${ch.id}", ch.name, "Şarj İstasyonu", ch.latitude, ch.longitude, ch.distanceMeters)
-                            )
-                        }
-                    )
+                    QuickDestChip("Şarj", Icons.Rounded.EvStation, accents.emerald) {
+                        onSelectResult(PlaceSearchResult("poi_${ch.id}", ch.name, "Şarj İstasyonu", ch.latitude, ch.longitude, ch.distanceMeters))
+                    }
                 }
                 pois.firstOrNull { it.category == PoiCategory.HOSPITAL }?.let { hosp ->
-                    QuickDestChip(
-                        label = "En Yakın Hastane",
-                        icon = Icons.Rounded.LocalHospital,
-                        accent = accents.coral,
-                        onClick = {
-                            onSelectResult(
-                                PlaceSearchResult("poi_${hosp.id}", hosp.name, "Hastane", hosp.latitude, hosp.longitude, hosp.distanceMeters)
-                            )
-                        }
-                    )
+                    QuickDestChip("Hastane", Icons.Rounded.LocalHospital, accents.coral) {
+                        onSelectResult(PlaceSearchResult("poi_${hosp.id}", hosp.name, "Hastane", hosp.latitude, hosp.longitude, hosp.distanceMeters))
+                    }
                 }
                 if (navState.activeRoute != null) {
-                    QuickDestChip(
-                        label = "Aktif Rotayı İptal Et",
-                        icon = Icons.Rounded.Close,
-                        accent = accents.coral,
-                        onClick = onCancelRoute
-                    )
+                    QuickDestChip("Rotayı İptal Et", Icons.Rounded.Close, accents.coral, onCancelRoute)
                 }
-            }
-
-            // Status / Results
-            when {
-                navState.isSearching || navState.isRouting -> {
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CircularProgressIndicator(color = accents.cyan)
-                            Text(
-                                text = navState.statusMessage ?: "Aranıyor...",
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium
-                            )
+                if (queryDraft.isBlank() && navState.searchResults.isEmpty()) {
+                    listOf("Kadıköy", "Taksim", "Kızılay", "Havalimanı", "Otogar").forEach { city ->
+                        QuickDestChip(city, Icons.Rounded.Place, accents.cyan.copy(alpha = 0.85f)) {
+                            queryDraft = city
+                            showKeyboard = false
+                            onSearch(city)
                         }
                     }
                 }
-                navState.searchResults.isNotEmpty() -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(navState.searchResults, key = { it.id }) { item ->
-                            Surface(
-                                onClick = { onSelectResult(item) },
-                                color = Color(0xFF0E1B2A),
-                                border = BorderStroke(1.dp, accents.cardBorder),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
+            }
+
+            // Results or loading area (kept compact above the on-screen keyboard)
+            if (navState.isSearching || navState.isRouting) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(color = accents.cyan)
+                        Text(
+                            text = navState.statusMessage ?: "Aranıyor...",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+            } else if (navState.searchResults.isNotEmpty() && !showKeyboard) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(navState.searchResults, key = { it.id }) { item ->
+                        Surface(
+                            onClick = { onSelectResult(item) },
+                            color = Color(0xFF0E1B2A),
+                            border = BorderStroke(1.dp, accents.cardBorder),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Place, contentDescription = null, tint = accents.cyan)
-                                    Column(modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Place, contentDescription = null, tint = accents.cyan)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (item.subtitle.isNotBlank()) {
                                         Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            text = item.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (item.subtitle.isNotBlank()) {
-                                            Text(
-                                                text = item.subtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                     }
-                                    item.distanceMeters?.let { dist ->
-                                        Text(
-                                            text = NavigationMath.formatDistanceTr(dist),
-                                            fontFamily = MonoFontFamily,
-                                            color = accents.emerald,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                }
+                                item.distanceMeters?.let { dist ->
+                                    Text(
+                                        text = NavigationMath.formatDistanceTr(dist),
+                                        fontFamily = MonoFontFamily,
+                                        color = accents.emerald,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
                     }
                 }
-                else -> {
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = navState.errorMessage ?: "Gitmek istediğiniz adresi yazın veya yeşil mikrofon butonuyla söyleyin.\nÖrnek: \"Kadıköy'e git\", \"Sabiha Gökçen rota\".",
-                            color = if (navState.errorMessage != null) accents.coral else MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge
+            } else if (navState.errorMessage != null && !showKeyboard) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = navState.errorMessage,
+                        color = accents.coral,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            } else if (!showKeyboard) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Klavye veya mikrofonla gitmek istediğiniz adresi girin.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+
+            // Built-in Turkish touch keyboard (works 100% inside Android Auto Surface!)
+            if (showKeyboard) {
+                AutoTurkishKeyboard(
+                    onKey = { ch -> queryDraft += ch },
+                    onBackspace = { if (queryDraft.isNotEmpty()) queryDraft = queryDraft.dropLast(1) },
+                    onSpace = { if (queryDraft.isNotEmpty() && !queryDraft.endsWith(" ")) queryDraft += " " },
+                    onClear = { queryDraft = "" },
+                    onSubmit = {
+                        showKeyboard = false
+                        onSearch(queryDraft)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auto_nav_turkish_keyboard")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoTurkishKeyboard(
+    onKey: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSpace: () -> Unit,
+    onClear: () -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalCockpitAccents.current
+    val row1 = remember { listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "Ğ", "Ü") }
+    val row2 = remember { listOf("A", "S", "D", "F", "G", "H", "J", "K", "L", "Ş", "İ") }
+    val row3 = remember { listOf("Z", "X", "C", "V", "B", "N", "M", "Ö", "Ç") }
+
+    Surface(
+        color = Color(0xFF0A1420),
+        border = BorderStroke(1.dp, accents.cardBorder),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            KeyboardLetterRow(keys = row1, onKey = onKey)
+            KeyboardLetterRow(keys = row2, onKey = onKey)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                row3.forEach { key ->
+                    KeyboardKeyCap(
+                        label = key,
+                        onClick = { onKey(key) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Surface(
+                    onClick = onBackspace,
+                    color = accents.coral.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, accents.coral.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.5f)
+                        .height(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Backspace,
+                            contentDescription = "Sil",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    onClick = onClear,
+                    color = Color(0xFF152233),
+                    border = BorderStroke(1.dp, accents.cardBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Temizle", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+                Surface(
+                    onClick = onSpace,
+                    color = Color(0xFF17273A),
+                    border = BorderStroke(1.dp, accents.cardBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(2.8f)
+                        .height(46.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.SpaceBar, contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("BOŞLUK", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+                Surface(
+                    onClick = onSubmit,
+                    color = accents.cyan,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(46.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF042229), modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ARA", color = Color(0xFF042229), fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardLetterRow(
+    keys: List<String>,
+    onKey: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        keys.forEach { key ->
+            KeyboardKeyCap(
+                label = key,
+                onClick = { onKey(key) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyboardKeyCap(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = Color(0xFF152334),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.height(44.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -509,15 +722,15 @@ private fun QuickDestChip(
         color = accent.copy(alpha = 0.16f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
         shape = CircleShape,
-        modifier = Modifier.height(48.dp)
+        modifier = Modifier.height(42.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
         }
     }
 }

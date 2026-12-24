@@ -178,12 +178,12 @@ fun RoutePathCanvas(
         currentLon
     ) {
         if (followLiveVehicle && currentLat != null && currentLon != null && canvasWidthPx > 0 && canvasHeightPx > 0) {
-            val finalZoom = (15.8f + userZoomOffset).coerceIn(3f, 18f)
+            val finalZoom = (16.8f + userZoomOffset).coerceIn(3f, 19f)
             MercatorCamera(
                 centerLat = currentLat,
                 centerLon = currentLon,
                 zoomFloat = finalZoom,
-                tileZoom = finalZoom.roundToInt().coerceIn(3, 18),
+                tileZoom = (finalZoom + 0.45f).roundToInt().coerceIn(3, 19),
                 panPx = panOffsetPx
             )
         } else {
@@ -300,7 +300,8 @@ fun RoutePathCanvas(
                             image = bmp.asImageBitmap(),
                             dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
                             dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
-                            colorFilter = tileFilter
+                            colorFilter = tileFilter,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High
                         )
                     }
 
@@ -318,7 +319,8 @@ fun RoutePathCanvas(
                                 image = bmp.asImageBitmap(),
                                 dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
                                 dstSize = IntSize(ceil(tileSizeOnScreen).toInt() + 1, ceil(tileSizeOnScreen).toInt() + 1),
-                                alpha = 0.92f
+                                alpha = 0.78f,
+                                filterQuality = androidx.compose.ui.graphics.FilterQuality.High
                             )
                         }
                     }
@@ -748,15 +750,15 @@ private fun computeMercatorCamera(
     val ySpan = abs(latToNormY(minLat) - latToNormY(maxLonLatSafe(maxLat))).coerceAtLeast(0.00001)
 
     val fitZoom = if (coords.size == 1 || (xSpan < 0.000025 && ySpan < 0.000025)) {
-        15.6f
+        16.8f
     } else {
-        val zx = ln((widthPx * 0.72) / (256.0 * xSpan)) / ln(2.0)
-        val zy = ln((heightPx * 0.72) / (256.0 * ySpan)) / ln(2.0)
-        min(zx, zy).toFloat().coerceIn(4f, 16.5f)
+        val zx = ln((widthPx * 0.76) / (256.0 * xSpan)) / ln(2.0)
+        val zy = ln((heightPx * 0.76) / (256.0 * ySpan)) / ln(2.0)
+        min(zx, zy).toFloat().coerceIn(4f, 17.5f)
     }
 
-    val finalZoom = (fitZoom + zoomOffset).coerceIn(3f, 18f)
-    val tileZoom = finalZoom.roundToInt().coerceIn(3, 18)
+    val finalZoom = (fitZoom + zoomOffset).coerceIn(3f, 19f)
+    val tileZoom = (finalZoom + 0.45f).roundToInt().coerceIn(3, 19)
 
     return MercatorCamera(
         centerLat = centerLat,
@@ -801,19 +803,19 @@ private fun computeVisibleTiles(
         for (ty in minTy.coerceAtLeast(0)..maxTy.coerceAtMost(maxIndex)) {
             val wrappedX = ((tx % (maxIndex + 1)) + (maxIndex + 1)) % (maxIndex + 1)
             result.add(TileCoord(camera.tileZoom, wrappedX, ty))
-            if (result.size >= 36) return result
+            if (result.size >= 56) return result
         }
     }
     return result
 }
 
 private val DarkNightMapColorFilter: ColorFilter by lazy {
-    val desat = ColorMatrix().apply { setToSaturation(0.24f) }
+    val desat = ColorMatrix().apply { setToSaturation(0.42f) }
     val invertCool = ColorMatrix(
         floatArrayOf(
-            -0.86f, 0f, 0f, 0f, 232f,
-            0f, -0.83f, 0f, 0f, 236f,
-            0f, 0f, -0.78f, 0f, 246f,
+            -0.96f, 0f, 0f, 0f, 250f,
+            0f, -0.92f, 0f, 0f, 248f,
+            0f, 0f, -0.84f, 0f, 255f,
             0f, 0f, 0f, 1f, 0f
         )
     )

@@ -82,7 +82,7 @@ object TrafficTileCache {
         y: Int
     ): Bitmap? {
         val trimmed = apiKey.trim()
-        if (trimmed.isEmpty() || z < 5 || z > 18) return null
+        if (trimmed.isEmpty() || z < 5 || z > 19) return null
         val maxTile = (1 shl z)
         if (y < 0 || y >= maxTile) return null
         val wrappedX = ((x % maxTile) + maxTile) % maxTile

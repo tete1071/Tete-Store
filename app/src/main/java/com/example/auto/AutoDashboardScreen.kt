@@ -802,6 +802,18 @@ class AutoDashboardScreen(
         }
     }
 
+    override fun onCycleMapTileStyle() {
+        lifecycleScope.launch {
+            val current = app.userPreferencesRepository.preferences.first().mapTileStyle
+            val next = if (current == com.example.data.local.MapTileStyle.STANDARD) {
+                com.example.data.local.MapTileStyle.DARK
+            } else {
+                com.example.data.local.MapTileStyle.STANDARD
+            }
+            app.userPreferencesRepository.setMapTileStyle(next)
+        }
+    }
+
     override fun onCancelNavigationRoute() {
         app.navigationManager.cancelRoute()
         speakFeedback("Navigasyon iptal edildi.")

@@ -254,6 +254,7 @@ interface AutoSurfaceActions {
     fun onToggleEmergencyOverlay(show: Boolean)
     fun onToggleNavigationSearch(show: Boolean)
     fun onToggleTrafficLayer()
+    fun onCycleMapTileStyle()
     fun onCancelNavigationRoute()
     fun onSetRightPanelContent(content: AutoRightPanelContent)
     fun onSetAutoRightPanelMode(mode: AutoRightPanelMode)
@@ -857,17 +858,22 @@ private fun AutoSurfaceFullscreenMapView(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (trafficEnabled && hasTrafficKey) "Trafik" else "Trafik",
+                        text = "Trafik",
                         color = if (trafficEnabled && hasTrafficKey) accents.emerald else Color.White
                     )
                 }
                 OutlinedButton(
-                    onClick = { actions?.onDropQuickPin("BREAK", "Mola") },
-                    modifier = Modifier.height(48.dp)
+                    onClick = { actions?.onCycleMapTileStyle() },
+                    border = BorderStroke(1.dp, if (tileStyle == MapTileStyle.STANDARD) accents.cyan else accents.cardBorder),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auto_map_style_button")
                 ) {
-                    Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, tint = accents.cyan)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Mola", color = Color.White)
+                    Text(
+                        text = if (tileStyle == MapTileStyle.STANDARD) "Açık" else "Koyu",
+                        color = if (tileStyle == MapTileStyle.STANDARD) accents.cyan else Color.White,
+                        maxLines = 1
+                    )
                 }
                 OutlinedButton(
                     onClick = { actions?.onDropQuickPin("RADAR", "Radar") },
