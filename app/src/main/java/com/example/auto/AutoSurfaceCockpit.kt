@@ -211,6 +211,7 @@ data class AutoSurfaceState(
     val showStyleDialog: Boolean = false,
     val showEmergencyOverlay: Boolean = false,
     val showNavigationSearch: Boolean = false,
+    val showMainMenu: Boolean = false,
     val voiceUiState: AutoVoiceUiState = AutoVoiceUiState(),
     val pendingBrowserSearch: PendingBrowserSearch? = null,
     val showBrandSplash: Boolean = false,
@@ -253,6 +254,7 @@ interface AutoSurfaceActions {
     fun onCancelVoiceAssistant()
     fun onToggleEmergencyOverlay(show: Boolean)
     fun onToggleNavigationSearch(show: Boolean)
+    fun onToggleMainMenu(show: Boolean)
     fun onToggleTrafficLayer()
     fun onCycleMapTileStyle()
     fun onCancelNavigationRoute()
@@ -603,6 +605,7 @@ fun AutoSurfaceCockpit(
             surfaceState.showBrandSplash ||
             surfaceState.showEmergencyOverlay ||
             surfaceState.showNavigationSearch ||
+            surfaceState.showMainMenu ||
             surfaceState.voiceUiState.isVisible
         AutoPersistentBrowserOverlay(
             controller = browserSlotController,
@@ -725,6 +728,23 @@ fun AutoSurfaceCockpit(
             },
             onCancelRoute = { actions?.onCancelNavigationRoute() },
             onDismiss = { actions?.onToggleNavigationSearch(false) },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        AutoMainMenuOverlay(
+            visible = surfaceState.showMainMenu,
+            userPrefs = userPrefs,
+            telemetry = telemetry,
+            weatherState = weatherState,
+            activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
+                ?: radioStations.firstOrNull(),
+            isRadioPlaying = surfaceState.isRadioPlaying,
+            headingUp = surfaceState.headingUp,
+            pipMode = surfaceState.pipMode,
+            navState = navState,
+            trafficStatus = trafficStatus,
+            actions = actions,
+            onDismiss = { actions?.onToggleMainMenu(false) },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -1489,139 +1509,8 @@ private fun AutoSurfaceSpeedCockpit(
                     }
                 }
 
-                // Balanced bottom dock with generous end clearance so floating system icons never overlap controls
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 76.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AutoQuickLayoutCyclePill(
-                        activeLayout = activeLayout,
-                        onOpenCustomizer = { actions?.onToggleStyleDialog(true) }
-                    )
-
-                    AutoInlineThemeSwatches(
-                        activeTheme = activeTheme,
-                        onSelectTheme = { actions?.onSetThemePreset(it) }
-                    )
-
-                    OutlinedButton(
-                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPORT) },
-                        border = BorderStroke(1.dp, accents.amber.copy(alpha = 0.6f)),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Speed, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Spor", maxLines = 1, color = accents.amber, fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val nextPip = when (pipMode) {
-                                AutoPipMode.NONE -> AutoPipMode.RADIO
-                                AutoPipMode.RADIO -> AutoPipMode.TV
-                                AutoPipMode.TV -> AutoPipMode.NONE
-                            }
-                            actions?.onSetPipMode(nextPip)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (pipMode != AutoPipMode.NONE) accents.emerald else accents.cardBorder
-                        ),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text(
-                            text = when (pipMode) {
-                                AutoPipMode.NONE -> "PiP"
-                                AutoPipMode.RADIO -> "PiP: Radyo"
-                                AutoPipMode.TV -> "PiP: TV"
-                            },
-                            maxLines = 1,
-                            color = if (pipMode != AutoPipMode.NONE) accents.emerald else Color.White
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { actions?.onToggleCinemaNightMode() },
-                        border = BorderStroke(
-                            1.dp,
-                            if (cinemaNightMode) accents.cyan else accents.cardBorder
-                        ),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text(
-                            text = if (cinemaNightMode) "Gece: Açık" else "Gece",
-                            maxLines = 1,
-                            color = if (cinemaNightMode) accents.cyan else Color.White
-                        )
-                    }
-
-                    Button(
-                        onClick = { actions?.onTriggerVoiceAssistant() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accents.cyan,
-                            contentColor = Color(0xFF042229)
-                        ),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Sesli Asistan",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Sesli", maxLines = 1, fontWeight = FontWeight.Bold)
-                    }
-
-                    Button(
-                        onClick = { actions?.onToggleEmergencyOverlay(true) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accents.coral,
-                            contentColor = Color.White
-                        ),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Emergency,
-                            contentDescription = "Acil Durum 112",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Acil", maxLines = 1, fontWeight = FontWeight.Black)
-                    }
-
-                    Button(
-                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accents.cyan.copy(alpha = 0.22f),
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.65f)),
-                        shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
-                            contentDescription = null,
-                            tint = accents.cyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Uygulamalar",
-                            maxLines = 1,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                // Clean zero-scroll 4-button bottom dock (Menü • Rota • Sesli • Acil)
+                AutoCleanBottomDock(actions = actions)
             }
         } else {
             Column(

@@ -610,78 +610,8 @@ fun AutoMediaFirstHomeLayout(
             }
         }
 
-        // Bottom dock with live theme swatches + layout switcher
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 76.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AutoQuickLayoutCyclePill(
-                activeLayout = activeLayout,
-                onOpenCustomizer = { actions?.onToggleStyleDialog(true) }
-            )
-            AutoInlineThemeSwatches(
-                activeTheme = activeTheme,
-                onSelectTheme = { actions?.onSetThemePreset(it) }
-            )
-            OutlinedButton(
-                onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPORT) },
-                border = BorderStroke(1.dp, accents.amber.copy(alpha = 0.65f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Speed, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("Spor", color = accents.amber, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            OutlinedButton(
-                onClick = { actions?.onToggleNavigationSearch(true) },
-                border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.7f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Search, contentDescription = "Adres Ara", tint = accents.emerald, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("Rota", color = accents.emerald, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            Button(
-                onClick = { actions?.onTriggerVoiceAssistant() },
-                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Sesli Asistan", modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Sesli", fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            Button(
-                onClick = { actions?.onToggleEmergencyOverlay(true) },
-                colors = ButtonDefaults.buttonColors(containerColor = accents.coral, contentColor = Color.White),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Emergency, contentDescription = "Acil Durum 112", modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Acil", fontWeight = FontWeight.Black, maxLines = 1)
-            }
-            Button(
-                onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accents.cyan.copy(alpha = 0.18f),
-                    contentColor = Color.White
-                ),
-                border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.6f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Apps, contentDescription = null, tint = accents.cyan, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Uygulamalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
-        }
+        // Clean zero-scroll 4-button bottom dock (Menü • Rota • Sesli • Acil)
+        AutoCleanBottomDock(actions = actions)
     }
 }
 
@@ -1076,7 +1006,7 @@ fun AutoTileLauncherHomeLayout(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(104.dp)
+                        .height(92.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -1140,115 +1070,74 @@ fun AutoTileLauncherHomeLayout(
             }
         }
 
-        // Bottom Now Playing + Theme pill bar (safe right clearance)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 76.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            activeStation?.let { station ->
-                Surface(
-                    onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isRadioPlaying) accents.emerald.copy(alpha = 0.72f) else accents.cardBorder
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
+        // Compact Now Playing radio pill right above the clean 4-button dock
+        activeStation?.let { station ->
+            Surface(
+                onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                border = BorderStroke(
+                    1.dp,
+                    if (isRadioPlaying) accents.emerald.copy(alpha = 0.72f) else accents.cardBorder
+                ),
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 76.dp)
+                    .height(48.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AnimatedMediaBars(
-                            isPlaying = isRadioPlaying,
-                            accent = if (isRadioPlaying) accents.emerald else accents.cyan
+                    AnimatedMediaBars(
+                        isPlaying = isRadioPlaying,
+                        accent = if (isRadioPlaying) accents.emerald else accents.cyan
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = station.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        val sub = formatStationSubtitle(station)
+                        if (sub.isNotBlank()) {
                             Text(
-                                text = station.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val sub = formatStationSubtitle(station)
-                            if (sub.isNotBlank()) {
-                                Text(
-                                    text = if (isRadioPlaying) "Canlı • $sub" else sub,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isRadioPlaying) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        IconButton(onClick = { actions?.onStepRadio(-1) }) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki", tint = Color.White)
-                        }
-                        FilledIconButton(
-                            onClick = { actions?.onToggleRadioPlayPause() },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (isRadioPlaying) accents.emerald else accents.cyan,
-                                contentColor = Color(0xFF042229)
-                            ),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isRadioPlaying) "Duraklat" else "Oynat"
+                                text = if (isRadioPlaying) "Canlı • $sub" else sub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isRadioPlaying) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
-                        IconButton(onClick = { actions?.onStepRadio(1) }) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki", tint = Color.White)
-                        }
+                    }
+                    IconButton(onClick = { actions?.onStepRadio(-1) }) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki", tint = Color.White)
+                    }
+                    FilledIconButton(
+                        onClick = { actions?.onToggleRadioPlayPause() },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = if (isRadioPlaying) accents.emerald else accents.cyan,
+                            contentColor = Color(0xFF042229)
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isRadioPlaying) "Duraklat" else "Oynat"
+                        )
+                    }
+                    IconButton(onClick = { actions?.onStepRadio(1) }) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki", tint = Color.White)
                     }
                 }
             }
-
-            Button(
-                onClick = { actions?.onTriggerVoiceAssistant() },
-                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
-                shape = CircleShape,
-                modifier = Modifier.height(52.dp)
-            ) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Sesli Asistan")
-            }
-
-            Button(
-                onClick = { actions?.onToggleEmergencyOverlay(true) },
-                colors = ButtonDefaults.buttonColors(containerColor = accents.coral, contentColor = Color.White),
-                shape = CircleShape,
-                modifier = Modifier.height(52.dp)
-            ) {
-                Icon(Icons.Rounded.Emergency, contentDescription = "Acil Durum 112")
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Acil", fontWeight = FontWeight.Black, maxLines = 1)
-            }
-
-            Button(
-                onClick = { actions?.onToggleTrip() },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
-                    contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
-                ),
-                shape = CircleShape,
-                modifier = Modifier.height(52.dp)
-            ) {
-                Icon(
-                    if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (telemetry.isTracking) "Bitir" else "Başlat", fontWeight = FontWeight.Bold)
-            }
         }
+
+        // Clean zero-scroll 4-button bottom dock (Menü • Rota • Sesli • Acil)
+        AutoCleanBottomDock(actions = actions)
     }
 }
 
@@ -1389,144 +1278,8 @@ fun AutoMinimalClusterHomeLayout(
             }
         }
 
-        // Bottom Multimedia & Trip bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 76.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                onClick = { actions?.onToggleTrip() },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
-                    contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
-                ),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (telemetry.isTracking) "Bitir" else "Başlat", fontWeight = FontWeight.Bold)
-            }
-
-            OutlinedButton(
-                onClick = { actions?.onCycleSpeedLimit() },
-                border = BorderStroke(1.dp, if (isOverLimit) accents.coral else accents.cyan.copy(alpha = 0.5f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text(
-                    text = if (telemetry.speedLimitKmh > 0) "Limit ${telemetry.speedLimitKmh}" else "Limit Yok",
-                    fontFamily = MonoFontFamily,
-                    color = if (isOverLimit) accents.coral else accents.cyan,
-                    maxLines = 1
-                )
-            }
-
-            activeStation?.let { station ->
-                Surface(
-                    onClick = { actions?.onToggleRadioPlayPause() },
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, if (isRadioPlaying) accents.emerald else accents.cardBorder),
-                    shape = CircleShape,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Radyo",
-                            tint = if (isRadioPlaying) accents.emerald else accents.cyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = station.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    actions?.onSetRightPanelContent(AutoRightPanelContent.YOUTUBE)
-                    actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
-                },
-                border = BorderStroke(1.dp, accents.coral.copy(alpha = 0.7f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = accents.coral, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("YouTube", color = Color.White, maxLines = 1)
-            }
-
-            OutlinedButton(
-                onClick = {
-                    actions?.onSetRightPanelContent(AutoRightPanelContent.YT_MUSIC)
-                    actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
-                },
-                border = BorderStroke(1.dp, accents.amber.copy(alpha = 0.7f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = accents.amber, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("YT Music", color = Color.White, maxLines = 1)
-            }
-
-            OutlinedButton(
-                onClick = { actions?.onToggleNavigationSearch(true) },
-                border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.7f)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Search, contentDescription = "Adres Ara", tint = accents.emerald, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("Rota", color = accents.emerald, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-
-            Button(
-                onClick = { actions?.onTriggerVoiceAssistant() },
-                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Sesli Asistan", modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Sesli", fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-
-            Button(
-                onClick = { actions?.onToggleEmergencyOverlay(true) },
-                colors = ButtonDefaults.buttonColors(containerColor = accents.coral, contentColor = Color.White),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Emergency, contentDescription = "Acil Durum 112", modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Acil", fontWeight = FontWeight.Black, maxLines = 1)
-            }
-
-            OutlinedButton(
-                onClick = { actions?.onToggleStyleDialog(true) },
-                border = BorderStroke(1.dp, accents.cardBorder),
-                shape = CircleShape,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.Palette, contentDescription = null, tint = accents.cyan, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("Tema", color = Color.White, maxLines = 1)
-            }
-        }
+        // Clean zero-scroll 4-button bottom dock (Menü • Rota • Sesli • Acil)
+        AutoCleanBottomDock(actions = actions)
     }
 }
 

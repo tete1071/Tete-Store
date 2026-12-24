@@ -746,11 +746,22 @@ class AutoDashboardScreen(
     }
 
     override fun onToggleStyleDialog(show: Boolean) {
-        surfaceState?.update { it.copy(showStyleDialog = show) }
+        surfaceState?.update {
+            it.copy(
+                showStyleDialog = show,
+                showMainMenu = if (show) false else it.showMainMenu
+            )
+        }
     }
 
     override fun onTriggerVoiceAssistant() {
-        surfaceState?.update { it.copy(showEmergencyOverlay = false, showStyleDialog = false) }
+        surfaceState?.update {
+            it.copy(
+                showEmergencyOverlay = false,
+                showStyleDialog = false,
+                showMainMenu = false
+            )
+        }
         voiceAssistant.startListening()
     }
 
@@ -766,6 +777,7 @@ class AutoDashboardScreen(
             it.copy(
                 showEmergencyOverlay = show,
                 showStyleDialog = false,
+                showMainMenu = if (show) false else it.showMainMenu,
                 showNavigationSearch = if (show) false else it.showNavigationSearch
             )
         }
@@ -782,7 +794,22 @@ class AutoDashboardScreen(
             it.copy(
                 showNavigationSearch = show,
                 showStyleDialog = false,
+                showMainMenu = if (show) false else it.showMainMenu,
                 showEmergencyOverlay = if (show) false else it.showEmergencyOverlay
+            )
+        }
+    }
+
+    override fun onToggleMainMenu(show: Boolean) {
+        if (show) {
+            voiceAssistant.cancelAndDismiss()
+        }
+        surfaceState?.update {
+            it.copy(
+                showMainMenu = show,
+                showStyleDialog = if (show) false else it.showStyleDialog,
+                showEmergencyOverlay = if (show) false else it.showEmergencyOverlay,
+                showNavigationSearch = if (show) false else it.showNavigationSearch
             )
         }
     }
