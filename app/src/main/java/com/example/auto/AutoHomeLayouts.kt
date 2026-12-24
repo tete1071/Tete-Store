@@ -309,7 +309,7 @@ fun AutoMediaFirstHomeLayout(
                 ),
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
-                    .weight(0.30f)
+                    .weight(0.24f)
                     .fillMaxHeight()
             ) {
                 Column(
@@ -476,55 +476,58 @@ fun AutoMediaFirstHomeLayout(
             }
 
             // Right large multimedia stage
+            val isWebStage = stageMode == MediaStageMode.YOUTUBE || stageMode == MediaStageMode.YT_MUSIC
             Column(
                 modifier = Modifier
-                    .weight(0.70f)
+                    .weight(0.76f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Big Multimedia Selector Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MediaStageTabButton(
-                        label = "YouTube",
-                        icon = Icons.Rounded.PlayCircle,
-                        selected = stageMode == MediaStageMode.YOUTUBE,
-                        accent = accents.coral,
-                        onClick = { stageMode = MediaStageMode.YOUTUBE }
-                    )
-                    MediaStageTabButton(
-                        label = "YT Music",
-                        icon = Icons.Rounded.LibraryMusic,
-                        selected = stageMode == MediaStageMode.YT_MUSIC,
-                        accent = accents.amber,
-                        onClick = { stageMode = MediaStageMode.YT_MUSIC }
-                    )
-                    MediaStageTabButton(
-                        label = "Canlı Radyo",
-                        icon = Icons.Rounded.Radio,
-                        selected = stageMode == MediaStageMode.RADIO,
-                        accent = accents.emerald,
-                        onClick = { stageMode = MediaStageMode.RADIO }
-                    )
-                    MediaStageTabButton(
-                        label = "Canlı TV",
-                        icon = Icons.Rounded.LiveTv,
-                        selected = false,
-                        accent = accents.coral,
-                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_TV) }
-                    )
-                    MediaStageTabButton(
-                        label = "Harita",
-                        icon = Icons.Rounded.Map,
-                        selected = stageMode == MediaStageMode.MAP,
-                        accent = accents.cyan,
-                        onClick = { stageMode = MediaStageMode.MAP }
-                    )
+                // Big Multimedia Selector Strip (hidden while YT/YT Music is active to maximize screen height)
+                if (!isWebStage) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MediaStageTabButton(
+                            label = "YouTube",
+                            icon = Icons.Rounded.PlayCircle,
+                            selected = stageMode == MediaStageMode.YOUTUBE,
+                            accent = accents.coral,
+                            onClick = { stageMode = MediaStageMode.YOUTUBE }
+                        )
+                        MediaStageTabButton(
+                            label = "YT Music",
+                            icon = Icons.Rounded.LibraryMusic,
+                            selected = stageMode == MediaStageMode.YT_MUSIC,
+                            accent = accents.amber,
+                            onClick = { stageMode = MediaStageMode.YT_MUSIC }
+                        )
+                        MediaStageTabButton(
+                            label = "Canlı Radyo",
+                            icon = Icons.Rounded.Radio,
+                            selected = stageMode == MediaStageMode.RADIO,
+                            accent = accents.emerald,
+                            onClick = { stageMode = MediaStageMode.RADIO }
+                        )
+                        MediaStageTabButton(
+                            label = "Canlı TV",
+                            icon = Icons.Rounded.LiveTv,
+                            selected = false,
+                            accent = accents.coral,
+                            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_TV) }
+                        )
+                        MediaStageTabButton(
+                            label = "Harita",
+                            icon = Icons.Rounded.Map,
+                            selected = stageMode == MediaStageMode.MAP,
+                            accent = accents.cyan,
+                            onClick = { stageMode = MediaStageMode.MAP }
+                        )
+                    }
                 }
 
                 // Active Stage Card

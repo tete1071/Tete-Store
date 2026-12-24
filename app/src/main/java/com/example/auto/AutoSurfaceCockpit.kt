@@ -950,6 +950,9 @@ private fun AutoSurfaceSpeedCockpit(
         else -> AutoRightPanelContent.MAP
     }
 
+    val isBrowserPanel = activeRightPanel == AutoRightPanelContent.YOUTUBE ||
+        activeRightPanel == AutoRightPanelContent.YT_MUSIC
+
     BoxWithConstraints(modifier = modifier) {
         val isWide = maxWidth >= 460.dp
         if (isWide) {
@@ -964,7 +967,7 @@ private fun AutoSurfaceSpeedCockpit(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: Premium Speedometer Cluster Card
+                    // Left: Full Speedometer Cluster for Map, OR sleek compact digital speed sidebar for YouTube / YT Music
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                         border = BorderStroke(
@@ -979,75 +982,37 @@ private fun AutoSurfaceSpeedCockpit(
                         ),
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
-                            .weight(0.95f)
+                            .weight(if (isBrowserPanel) 0.26f else 0.95f)
                             .fillMaxHeight()
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                                            Color(0xFF070C12).copy(alpha = 0.96f)
+                        if (isBrowserPanel) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                                Color(0xFF070C12).copy(alpha = 0.96f)
+                                            )
                                         )
                                     )
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            // Sleek top identity strip inside speedometer card
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     AutoBrandBadgeEmblem(
                                         badge = carBrandBadge,
                                         accent = accents.cyan,
                                         size = 24.dp
                                     )
-                                    Text(
-                                        text = carModelLabel.ifBlank { carBrandBadge.label },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (licensePlate.isNotBlank()) {
-                                        Surface(
-                                            color = Color.White.copy(alpha = 0.08f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                text = licensePlate,
-                                                fontFamily = MonoFontFamily,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White.copy(alpha = 0.92f),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
                                     Surface(
-                                        color = if (telemetry.carHardwareSpeedKmh != null) {
-                                            accents.emerald.copy(alpha = 0.18f)
-                                        } else {
-                                            accents.cyan.copy(alpha = 0.14f)
-                                        },
+                                        color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald.copy(alpha = 0.18f) else accents.cyan.copy(alpha = 0.14f),
                                         shape = CircleShape
                                     ) {
                                         Text(
@@ -1056,113 +1021,276 @@ private fun AutoSurfaceSpeedCockpit(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald else accents.cyan,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
-                            }
 
-                            SpeedometerGauge(
-                                speedKmh = telemetry.currentSpeedKmh,
-                                isTracking = telemetry.isTracking,
-                                isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
-                                speedLimitKmh = telemetry.speedLimitKmh,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Button(
-                                    onClick = { actions?.onToggleTrip() },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
-                                        contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
-                                    ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1.3f)
-                                        .height(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = if (telemetry.isTracking) "Bitir" else "Başlat",
-                                        maxLines = 1,
-                                        fontWeight = FontWeight.Bold
+                                        text = "${telemetry.currentSpeedKmh.roundToInt()}",
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 54.sp,
+                                        lineHeight = 54.sp,
+                                        color = if (isOverLimit) accents.coral else Color.White
+                                    )
+                                    Text(
+                                        text = if (telemetry.speedLimitKmh > 0) "km/s • Lim ${telemetry.speedLimitKmh}" else "km/s",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isOverLimit) accents.coral else accents.cyan,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                                        fontFamily = MonoFontFamily,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accents.emerald,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
+                                        fontFamily = MonoFontFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        maxLines = 1
                                     )
                                 }
 
-                                OutlinedButton(
-                                    onClick = { actions?.onCycleSpeedLimit() },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isOverLimit) accents.coral else accents.cyan.copy(alpha = 0.45f)
-                                    ),
-                                    shape = RoundedCornerShape(14.dp),
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Button(
+                                        onClick = { actions?.onToggleTrip() },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
+                                            contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                    ) {
+                                        Icon(
+                                            if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (telemetry.isTracking) "Bitir" else "Başlat", maxLines = 1, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Surface(
+                                        onClick = { actions?.onSetRightPanelContent(AutoRightPanelContent.MAP) },
+                                        color = accents.cyan.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Map, contentDescription = "Haritaya Dön", tint = accents.cyan, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Harita", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                                Color(0xFF070C12).copy(alpha = 0.96f)
+                                            )
+                                        )
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                // Sleek top identity strip inside speedometer card
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        AutoBrandBadgeEmblem(
+                                            badge = carBrandBadge,
+                                            accent = accents.cyan,
+                                            size = 24.dp
+                                        )
+                                        Text(
+                                            text = carModelLabel.ifBlank { carBrandBadge.label },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White.copy(alpha = 0.9f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (licensePlate.isNotBlank()) {
+                                            Surface(
+                                                color = Color.White.copy(alpha = 0.08f),
+                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = licensePlate,
+                                                    fontFamily = MonoFontFamily,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            color = if (telemetry.carHardwareSpeedKmh != null) {
+                                                accents.emerald.copy(alpha = 0.18f)
+                                            } else {
+                                                accents.cyan.copy(alpha = 0.14f)
+                                            },
+                                            shape = CircleShape
+                                        ) {
+                                            Text(
+                                                text = if (telemetry.carHardwareSpeedKmh != null) "ARAÇ" else "GPS",
+                                                fontFamily = MonoFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald else accents.cyan,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                SpeedometerGauge(
+                                    speedKmh = telemetry.currentSpeedKmh,
+                                    isTracking = telemetry.isTracking,
+                                    isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
+                                    speedLimitKmh = telemetry.speedLimitKmh,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
-                                ) {
-                                    Text(
-                                        text = if (telemetry.speedLimitKmh > 0) "Limit ${telemetry.speedLimitKmh}" else "Limit Yok",
-                                        maxLines = 1,
-                                        fontFamily = MonoFontFamily,
-                                        color = if (isOverLimit) accents.coral else accents.cyan,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                        .fillMaxWidth()
+                                )
 
-                                FilledIconButton(
-                                    onClick = { actions?.onResetTrip() },
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                    ),
-                                    modifier = Modifier.size(48.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.RestartAlt,
-                                        contentDescription = "Sıfırla"
-                                    )
+                                    Button(
+                                        onClick = { actions?.onToggleTrip() },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
+                                            contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
+                                        ),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .height(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (telemetry.isTracking) "Bitir" else "Başlat",
+                                            maxLines = 1,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { actions?.onCycleSpeedLimit() },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isOverLimit) accents.coral else accents.cyan.copy(alpha = 0.45f)
+                                        ),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                    ) {
+                                        Text(
+                                            text = if (telemetry.speedLimitKmh > 0) "Limit ${telemetry.speedLimitKmh}" else "Limit Yok",
+                                            maxLines = 1,
+                                            fontFamily = MonoFontFamily,
+                                            color = if (isOverLimit) accents.coral else accents.cyan,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    FilledIconButton(
+                                        onClick = { actions?.onResetTrip() },
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                                        ),
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestartAlt,
+                                            contentDescription = "Sıfırla"
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Right: Sleek Single-Row Telemetry Strip + Bigger Map/YouTube/YT Music Stage + Frosted Media Deck
+                    // Right: Full-size YouTube / YT Music stage (when active) OR Telemetry + Map + Media Deck
                     Column(
                         modifier = Modifier
-                            .weight(1.10f)
+                            .weight(if (isBrowserPanel) 0.74f else 1.10f)
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val weatherShort = when (val w = weatherState) {
-                            is WeatherUiState.Success -> "${w.info.temperatureC}°C"
-                            WeatherUiState.Loading -> "..."
-                            is WeatherUiState.Error -> w.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                        if (!isBrowserPanel) {
+                            val weatherShort = when (val w = weatherState) {
+                                is WeatherUiState.Success -> "${w.info.temperatureC}°C"
+                                WeatherUiState.Loading -> "..."
+                                is WeatherUiState.Error -> w.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                            }
+                            val weatherSub = when (val w = weatherState) {
+                                is WeatherUiState.Success -> w.info.conditionText
+                                else -> "Hava"
+                            }
+                            AutoCompactTelemetryStrip(
+                                avgMax = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
+                                distance = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                                duration = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
+                                compass = formatCompass(telemetry.bearingDegrees),
+                                altitude = telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--",
+                                weatherTemp = weatherShort,
+                                weatherLabel = weatherSub,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        val weatherSub = when (val w = weatherState) {
-                            is WeatherUiState.Success -> w.info.conditionText
-                            else -> "Hava"
-                        }
-                        AutoCompactTelemetryStrip(
-                            avgMax = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
-                            distance = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
-                            duration = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
-                            compass = formatCompass(telemetry.bearingDegrees),
-                            altitude = telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--",
-                            weatherTemp = weatherShort,
-                            weatherLabel = weatherSub,
-                            modifier = Modifier.fillMaxWidth()
-                        )
 
                         welcomeBannerText?.let { banner ->
                             Surface(
@@ -1394,8 +1522,9 @@ private fun AutoSurfaceSpeedCockpit(
                             }
                         }
 
-                        // Frosted Glass Media Deck (Radio) with live animated equalizer bars
-                        activeStation?.let { station ->
+                        // Frosted Glass Media Deck (Radio) hidden while YouTube/YT Music fills the stage
+                        if (!isBrowserPanel) {
+                            activeStation?.let { station ->
                             val subtitle = remember(station.country, station.category) {
                                 listOf(station.country, station.category)
                                     .map { it.trim() }
@@ -1505,6 +1634,7 @@ private fun AutoSurfaceSpeedCockpit(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

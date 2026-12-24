@@ -51,6 +51,9 @@ object AutoWebMediaBridge {
     @Volatile
     private var pauseOnlyHandler: (() -> Unit)? = null
 
+    @Volatile
+    var isBrowserSlotVisible: Boolean = false
+
     val isWebActive: Boolean
         get() = _state.value.target == ActiveMediaTarget.WEB_BROWSER
 
@@ -123,6 +126,7 @@ object AutoWebMediaBridge {
     }
 
     fun resetSession() {
+        isBrowserSlotVisible = false
         _state.value = WebMediaState()
     }
 
@@ -340,6 +344,68 @@ object AutoWebMediaJs {
                 if (ytVideo) { ytVideo.click(); return 'yt'; }
             } catch (e) {}
             return 'none';
+        })();
+    """
+
+    /**
+     * Scrolls the active document AND any inner scrollable SPA container (critical for
+     * YouTube Music desktop Polymer layout and m.youtube.com feeds).
+     */
+    fun scrollByJs(deltaY: Int): String = """
+        (function() {
+            var d = $deltaY;
+            try {
+                window.scrollBy(0, d);
+                if (document.scrollingElement) {
+                    document.scrollingElement.scrollTop += d;
+                }
+                if (document.documentElement) {
+                    document.documentElement.scrollTop += d;
+                }
+                if (document.body) {
+                    document.body.scrollTop += d;
+                }
+                var selectors = [
+                    'ytmusic-app-layout #content',
+                    'ytmusic-app-layout',
+                    'ytmusic-browse-response',
+                    'ytmusic-search-page',
+                    'ytm-app',
+                    'main',
+                    '#content'
+                ];
+                for (var i = 0; i < selectors.length; i++) {
+                    var el = document.querySelector(selectors[i]);
+                    if (el && el.scrollHeight > el.clientHeight + 20) {
+                        var before = el.scrollTop;
+                        el.scrollTop += d;
+                        if (el.scrollTop !== before) return 'sel:' + selectors[i];
+                    }
+                }
+                // Fallback: find the largest visible vertically scrollable element
+                var best = null;
+                var bestArea = 0;
+                var all = document.querySelectorAll('div, section, main, article');
+                for (var j = 0; j < all.length; j++) {
+                    var node = all[j];
+                    if (node.scrollHeight <= node.clientHeight + 40) continue;
+                    var st = window.getComputedStyle(node);
+                    var ov = st.overflowY;
+                    if (ov === 'auto' || ov === 'scroll' || ov === 'overlay') {
+                        var r = node.getBoundingClientRect();
+                        var area = r.width * r.height;
+                        if (area > bestArea && r.height > 120) {
+                            best = node;
+                            bestArea = area;
+                        }
+                    }
+                }
+                if (best) {
+                    best.scrollTop += d;
+                    return 'best';
+                }
+            } catch (e) {}
+            return 'win';
         })();
     """
 

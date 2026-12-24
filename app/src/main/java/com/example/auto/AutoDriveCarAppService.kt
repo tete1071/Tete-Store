@@ -225,7 +225,12 @@ class AutoDriveSession(
             val isScrollableGridTab = state.activeTabId == AutoDashboardScreen.TAB_TV ||
                 state.activeTabId == AutoDashboardScreen.TAB_RADIO ||
                 state.activeTabId == AutoDashboardScreen.TAB_APPS
-            if (isScrollableGridTab && !state.isMapFullscreen) {
+            val isBrowserActive = com.example.media.AutoWebMediaBridge.isBrowserSlotVisible ||
+                (state.activeTabId == AutoDashboardScreen.TAB_SPEED && (
+                    state.rightPanelOverride == AutoRightPanelContent.YOUTUBE ||
+                        state.rightPanelOverride == AutoRightPanelContent.YT_MUSIC
+                    ))
+            if ((isScrollableGridTab || isBrowserActive) && !state.isMapFullscreen && !state.showMainMenu) {
                 if (kotlin.math.abs(distanceY) >= 1f) {
                     scrollEvents.tryEmit(distanceY)
                 }

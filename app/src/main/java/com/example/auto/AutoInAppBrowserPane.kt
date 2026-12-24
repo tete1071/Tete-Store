@@ -35,10 +35,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.OpenInFull
@@ -354,11 +358,37 @@ fun AutoPersistentBrowserOverlay(
         }
     }
 
+    LaunchedEffect(isVisible) {
+        AutoWebMediaBridge.isBrowserSlotVisible = isVisible
+    }
+
+    val scrollWebView: (Int) -> Unit = remember(webViewRef) {
+        { rawDelta ->
+            val view = webViewRef
+            if (view != null) {
+                val delta = if (rawDelta == 0) 0 else rawDelta
+                view.post {
+                    runCatching {
+                        view.scrollBy(0, delta)
+                        view.evaluateJavascript(AutoWebMediaJs.scrollByJs(delta), null)
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(scrollEvents, webViewRef, isVisible) {
         if (!isVisible) return@LaunchedEffect
         val view = webViewRef ?: return@LaunchedEffect
         scrollEvents?.collect { delta ->
-            view.scrollBy(0, delta.roundToInt())
+            val scaled = (delta * 1.45f).roundToInt()
+            val step = if (scaled == 0) 0 else scaled
+            if (step != 0) {
+                runCatching {
+                    view.scrollBy(0, step)
+                    view.evaluateJavascript(AutoWebMediaJs.scrollByJs(step), null)
+                }
+            }
         }
     }
 
@@ -483,9 +513,10 @@ fun AutoPersistentBrowserOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilledIconButton(
                             onClick = {
@@ -524,6 +555,42 @@ fun AutoPersistentBrowserOverlay(
 
                         FilledIconButton(
                             onClick = {
+                                val step = ((webViewRef?.height ?: 420) * 0.65f).roundToInt().coerceAtLeast(260)
+                                scrollWebView(-step)
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.cyan.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = "Yukarı Kaydır",
+                                tint = accents.cyan,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                val step = ((webViewRef?.height ?: 420) * 0.65f).roundToInt().coerceAtLeast(260)
+                                scrollWebView(step)
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.cyan.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Aşağı Kaydır",
+                                tint = accents.cyan,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
                                 initFailed = false
                                 webViewRef?.reload()
                             },
@@ -557,8 +624,6 @@ fun AutoPersistentBrowserOverlay(
                             )
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
-
                         if (slot.onShowMap != null) {
                             Surface(
                                 onClick = slot.onShowMap,
@@ -568,7 +633,7 @@ fun AutoPersistentBrowserOverlay(
                                 modifier = Modifier.height(48.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -590,7 +655,7 @@ fun AutoPersistentBrowserOverlay(
 
                         Button(
                             onClick = { slot.onSwitchMode(!activeIsMusic) },
-                            contentPadding = PaddingValues(horizontal = 9.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (activeIsMusic) accents.coral else accents.amber,
                                 contentColor = if (activeIsMusic) Color.White else Color.Black
@@ -603,7 +668,7 @@ fun AutoPersistentBrowserOverlay(
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (activeIsMusic) "YT" else "Müzik",
                                 style = MaterialTheme.typography.labelMedium,
@@ -696,6 +761,40 @@ fun AutoPersistentBrowserOverlay(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki")
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                val step = ((webViewRef?.height ?: 480) * 0.65f).roundToInt().coerceAtLeast(300)
+                                scrollWebView(-step)
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.cyan.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = "Yukarı Kaydır",
+                                tint = accents.cyan
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                val step = ((webViewRef?.height ?: 480) * 0.65f).roundToInt().coerceAtLeast(300)
+                                scrollWebView(step)
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = accents.cyan.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Aşağı Kaydır",
+                                tint = accents.cyan
+                            )
                         }
 
                         Column(
@@ -882,12 +981,18 @@ fun AutoPersistentBrowserOverlay(
                                     // Software layer avoids EGL/GPU composition crashes on Android 12-16 / One UI VirtualDisplay.
                                     setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                                     setBackgroundColor(android.graphics.Color.BLACK)
+                                    isVerticalScrollBarEnabled = true
+                                    isHorizontalScrollBarEnabled = false
+                                    isScrollbarFadingEnabled = false
+                                    overScrollMode = View.OVER_SCROLL_ALWAYS
+                                    isNestedScrollingEnabled = true
                                     settings.apply {
                                         javaScriptEnabled = true
                                         domStorageEnabled = true
                                         mediaPlaybackRequiresUserGesture = false
                                         loadWithOverviewMode = true
                                         useWideViewPort = true
+                                        textZoom = if (activeIsMusic) 105 else 100
                                         setSupportZoom(false)
                                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         cacheMode = WebSettings.LOAD_DEFAULT
