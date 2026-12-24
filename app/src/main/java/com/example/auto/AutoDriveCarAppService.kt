@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
@@ -137,6 +138,12 @@ class AutoDriveSession(
                 // Use the Presentation's own themed display context so window tokens, themes,
                 // ripples, and inflated child views resolve safely on Android 12-16 / One UI.
                 val pres = Presentation(carContext, display, R.style.Theme_MyApplication)
+                runCatching {
+                    pres.window?.setFlags(
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                    )
+                }
                 val composeView = ComposeView(pres.context).apply {
                     setViewTreeLifecycleOwner(this@AutoDriveSession)
                     setViewTreeSavedStateRegistryOwner(this@AutoDriveSession)

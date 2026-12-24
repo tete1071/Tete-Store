@@ -1,11 +1,13 @@
 package com.example.auto
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -73,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,13 +103,14 @@ import kotlin.math.roundToInt
 
 private const val YOUTUBE_HOME_URL = "https://m.youtube.com"
 private const val YT_MUSIC_HOME_URL = "https://music.youtube.com"
-private const val AUTO_DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
 private val ALLOWED_IN_APP_HOSTS = listOf(
     "youtube.com",
+    "youtube-nocookie.com",
     "youtu.be",
     "googlevideo.com",
+    "gvt1.com",
+    "widevine.com",
     "ytimg.com",
     "ggpht.com",
     "accounts.google.com",
@@ -120,6 +124,27 @@ private fun isAllowedBrowserUrl(uri: Uri): Boolean {
     if (scheme != "https" && scheme != "http") return false
     val host = uri.host?.lowercase() ?: return false
     return ALLOWED_IN_APP_HOSTS.any { host == it || host.endsWith(".$it") }
+}
+
+private fun resolveAutoUserAgent(defaultUa: String, isMusic: Boolean): String {
+    if (isMusic) {
+        val chromeVersion = Regex("Chrome/([0-9.]+)").find(defaultUa)?.groupValues?.getOrNull(1)
+            ?: "131.0.0.0"
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Safari/537.36"
+    }
+    return defaultUa
+        .replace("; wv", "")
+        .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
+        .trim()
+        .ifBlank { defaultUa }
+}
+
+private fun extractAutoIntentFallbackUrl(intentUri: String): String? {
+    return runCatching {
+        val parsed = Intent.parseUri(intentUri, Intent.URI_INTENT_SCHEME)
+        parsed.getStringExtra("browser_fallback_url")?.takeIf { it.isNotBlank() }
+            ?: parsed.dataString?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+    }.getOrNull()
 }
 
 @Stable
@@ -279,6 +304,7 @@ fun AutoPersistentBrowserOverlay(
     var lastHandledSearchNonce by remember { mutableStateOf(0L) }
     var pendingAutoPlayResult by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var defaultUa by remember { mutableStateOf("") }
     var progress by remember { mutableIntStateOf(0) }
     var pageTitle by remember { mutableStateOf("YouTube Music") }
     var currentUrl by remember { mutableStateOf("") }
@@ -358,8 +384,16 @@ fun AutoPersistentBrowserOverlay(
         }
     }
 
-    LaunchedEffect(isVisible) {
+    LaunchedEffect(isVisible, webViewRef) {
         AutoWebMediaBridge.isBrowserSlotVisible = isVisible
+        if (isVisible) {
+            webViewRef?.let { wv ->
+                runCatching {
+                    wv.onResume()
+                    wv.resumeTimers()
+                }
+            }
+        }
     }
 
     val scrollWebView: (Int) -> Unit = remember(webViewRef) {
@@ -408,7 +442,10 @@ fun AutoPersistentBrowserOverlay(
             "$YOUTUBE_HOME_URL/results?search_query=$encoded"
         }
         runCatching {
-            view.settings.userAgentString = if (search.isMusic) AUTO_DESKTOP_USER_AGENT else null
+            val base = defaultUa.ifBlank { view.settings.userAgentString.orEmpty() }
+            view.settings.userAgentString = resolveAutoUserAgent(base, search.isMusic)
+            view.onResume()
+            view.resumeTimers()
             view.loadUrl(searchUrl)
             AutoWebMediaBridge.updateWebStatus(
                 isMusic = search.isMusic,
@@ -446,7 +483,10 @@ fun AutoPersistentBrowserOverlay(
         if (lastLoadedMode != activeIsMusic) {
             lastLoadedMode = activeIsMusic
             runCatching {
-                view.settings.userAgentString = if (activeIsMusic) AUTO_DESKTOP_USER_AGENT else null
+                val base = defaultUa.ifBlank { view.settings.userAgentString.orEmpty() }
+                view.settings.userAgentString = resolveAutoUserAgent(base, activeIsMusic)
+                view.onResume()
+                view.resumeTimers()
                 view.loadUrl(homeUrl)
                 AutoWebMediaBridge.updateWebStatus(
                     isMusic = activeIsMusic,
@@ -468,19 +508,20 @@ fun AutoPersistentBrowserOverlay(
         val raw = minOf(widthScale, heightScale)
         if (compact) raw.coerceIn(0.56f, 0.84f) else raw.coerceIn(0.68f, 0.94f)
     } else {
-        when {
-            !compact -> 0.94f
-            slotWidthDp < 520f -> 0.76f
-            slotWidthDp < 680f -> 0.84f
-            else -> 0.90f
-        }
+        1.0f
     }
+    val latestIsMusic by rememberUpdatedState(activeIsMusic)
+    val latestPanelZoom by rememberUpdatedState(panelZoom)
+    val latestCompact by rememberUpdatedState(compact)
 
     val applyFitJs: (WebView?) -> Unit = remember(activeIsMusic, panelZoom, compact) {
         { targetView ->
             targetView?.post {
                 runCatching {
-                    targetView.settings.textZoom = if (compact) 88 else 96
+                    val desiredTextZoom = if (compact && activeIsMusic) 90 else 100
+                    if (targetView.settings.textZoom != desiredTextZoom) {
+                        targetView.settings.textZoom = desiredTextZoom
+                    }
                     targetView.evaluateJavascript(
                         AutoWebMediaJs.fitToPanelJs(
                             isMusic = activeIsMusic,
@@ -1077,35 +1118,56 @@ fun AutoPersistentBrowserOverlay(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                         ViewGroup.LayoutParams.MATCH_PARENT
                                     )
-                                    // Software layer avoids EGL/GPU composition crashes on Android 12-16 / One UI VirtualDisplay.
-                                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                                    // Hardware layer is required for Chromium HTML5 <video> texture compositing on Android Auto.
+                                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
                                     setBackgroundColor(android.graphics.Color.BLACK)
                                     isVerticalScrollBarEnabled = true
                                     isHorizontalScrollBarEnabled = false
                                     isScrollbarFadingEnabled = false
                                     overScrollMode = View.OVER_SCROLL_ALWAYS
                                     isNestedScrollingEnabled = true
+                                    val capturedDefaultUa = settings.userAgentString.orEmpty()
+                                    defaultUa = capturedDefaultUa
                                     settings.apply {
                                         javaScriptEnabled = true
                                         domStorageEnabled = true
+                                        allowContentAccess = true
+                                        allowFileAccess = false
                                         mediaPlaybackRequiresUserGesture = false
+                                        javaScriptCanOpenWindowsAutomatically = false
+                                        setSupportMultipleWindows(false)
                                         loadWithOverviewMode = true
                                         useWideViewPort = true
                                         layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
-                                        textZoom = if (compact) 88 else 96
+                                        textZoom = if (latestCompact && latestIsMusic) 90 else 100
                                         setSupportZoom(false)
                                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         cacheMode = WebSettings.LOAD_DEFAULT
-                                        if (activeIsMusic) {
-                                            userAgentString = AUTO_DESKTOP_USER_AGENT
-                                        }
+                                        userAgentString = resolveAutoUserAgent(capturedDefaultUa, latestIsMusic)
                                     }
                                     runCatching {
                                         val cm = CookieManager.getInstance()
                                         cm.setAcceptCookie(true)
                                         cm.setAcceptThirdPartyCookies(this, true)
                                     }
+                                    val posterBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+                                        eraseColor(android.graphics.Color.BLACK)
+                                    }
                                     webChromeClient = object : WebChromeClient() {
+                                        override fun getDefaultVideoPoster(): Bitmap = posterBitmap
+
+                                        override fun onPermissionRequest(request: PermissionRequest?) {
+                                            request ?: return
+                                            val granted = request.resources.filter {
+                                                it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                                            }.toTypedArray()
+                                            if (granted.isNotEmpty()) {
+                                                runCatching { request.grant(granted) }
+                                            } else {
+                                                runCatching { request.deny() }
+                                            }
+                                        }
+
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             progress = newProgress
                                             if (newProgress >= 45) {
@@ -1113,9 +1175,9 @@ fun AutoPersistentBrowserOverlay(
                                                     runCatching {
                                                         v.evaluateJavascript(
                                                             AutoWebMediaJs.fitToPanelJs(
-                                                                isMusic = activeIsMusic,
-                                                                zoom = panelZoom,
-                                                                compact = compact
+                                                                isMusic = latestIsMusic,
+                                                                zoom = latestPanelZoom,
+                                                                compact = latestCompact
                                                             ),
                                                             null
                                                         )
@@ -1141,11 +1203,13 @@ fun AutoPersistentBrowserOverlay(
                                             if (!url.isNullOrBlank()) currentUrl = url
                                             view?.let { v ->
                                                 runCatching {
+                                                    v.onResume()
+                                                    v.resumeTimers()
                                                     v.evaluateJavascript(
                                                         AutoWebMediaJs.fitToPanelJs(
-                                                            isMusic = activeIsMusic,
-                                                            zoom = panelZoom,
-                                                            compact = compact
+                                                            isMusic = latestIsMusic,
+                                                            zoom = latestPanelZoom,
+                                                            compact = latestCompact
                                                         ),
                                                         null
                                                     )
@@ -1158,10 +1222,23 @@ fun AutoPersistentBrowserOverlay(
                                             request: WebResourceRequest?
                                         ): Boolean {
                                             val uri = request?.url ?: return true
+                                            val scheme = uri.scheme?.lowercase() ?: return true
+                                            if (scheme == "intent") {
+                                                val fallback = extractAutoIntentFallbackUrl(uri.toString())
+                                                if (!fallback.isNullOrBlank()) {
+                                                    val parsed = Uri.parse(fallback)
+                                                    if (isAllowedBrowserUrl(parsed)) {
+                                                        view?.loadUrl(fallback)
+                                                    }
+                                                }
+                                                return true
+                                            }
                                             return !isAllowedBrowserUrl(uri)
                                         }
                                     }
-                                    lastLoadedMode = activeIsMusic
+                                    onResume()
+                                    resumeTimers()
+                                    lastLoadedMode = latestIsMusic
                                     loadUrl(homeUrl)
                                     webViewRef = this
                                 }

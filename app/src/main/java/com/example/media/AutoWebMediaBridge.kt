@@ -516,7 +516,11 @@ object AutoWebMediaJs {
      * without horizontal clipping, oversized desktop sidebars, or full-screen song takeovers.
      */
     fun fitToPanelJs(isMusic: Boolean, zoom: Float, compact: Boolean): String {
-        val safeZoom = "%.2f".format(java.util.Locale.US, zoom.coerceIn(0.55f, 1.0f))
+        val safeZoom = if (isMusic) {
+            "%.2f".format(java.util.Locale.US, zoom.coerceIn(0.55f, 1.0f))
+        } else {
+            "1"
+        }
         val navH = if (compact) "44px" else "52px"
         val playerH = if (compact) "52px" else "58px"
         val musicCss = if (isMusic) {
@@ -552,7 +556,6 @@ object AutoWebMediaJs {
                 margin-right: 0 !important;
                 width: 100% !important;
                 max-width: 100% !important;
-                height: 100% !important;
             }
             ytmusic-nav-bar {
                 position: fixed !important;
@@ -672,11 +675,12 @@ object AutoWebMediaJs {
                 left: 0 !important;
                 right: 0 !important;
                 width: 100% !important;
-                height: calc(100% - $navH - $playerH) !important;
-                max-height: calc(100% - $navH - $playerH) !important;
+                height: auto !important;
+                max-height: none !important;
                 padding: 8px 10px !important;
                 margin: 0 !important;
-                overflow: hidden !important;
+                overflow-y: auto !important;
+                overflow-x: hidden !important;
                 z-index: 90 !important;
                 box-sizing: border-box !important;
             }
@@ -687,15 +691,13 @@ object AutoWebMediaJs {
                 padding: 0 !important;
                 margin: 0 !important;
                 width: 100% !important;
-                height: 100% !important;
-                max-height: 100% !important;
-                overflow: hidden !important;
+                min-height: 0 !important;
+                align-items: stretch !important;
             }
             ytmusic-player-page .main-panel {
-                flex: 0 0 38% !important;
-                max-width: 38% !important;
+                flex: 0 0 40% !important;
+                max-width: 40% !important;
                 min-width: 0 !important;
-                height: 100% !important;
                 padding: 0 !important;
                 margin: 0 !important;
                 display: flex !important;
@@ -703,20 +705,30 @@ object AutoWebMediaJs {
                 justify-content: center !important;
             }
             ytmusic-player-page #player,
-            ytmusic-player-page ytmusic-player,
+            ytmusic-player-page ytmusic-player {
+                width: 100% !important;
+                max-width: 100% !important;
+                aspect-ratio: 16 / 9 !important;
+            }
             ytmusic-player-page #song-image,
             ytmusic-player-page .song-media-controls {
                 max-width: 100% !important;
                 max-height: 100% !important;
             }
             ytmusic-player-page .side-panel {
-                flex: 1 1 62% !important;
-                max-width: 62% !important;
+                flex: 1 1 60% !important;
+                max-width: 60% !important;
                 min-width: 0 !important;
-                height: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 overflow-y: auto !important;
+            }
+            ytmusic-player video,
+            #movie_player video {
+                visibility: visible !important;
+                opacity: 1 !important;
+                object-fit: contain !important;
+                background: #000 !important;
             }
             """
         } else {
@@ -732,10 +744,10 @@ object AutoWebMediaJs {
             ytm-mobile-topbar-renderer {
                 height: ${if (compact) "42px" else "48px"} !important;
             }
-            ytm-watch-flexy, .player-container, .media-container {
+            .player-container, .html5-video-player, video {
+                visibility: visible !important;
+                opacity: 1 !important;
                 max-width: 100% !important;
-                width: 100% !important;
-                box-sizing: border-box !important;
             }
             """
         }
@@ -744,14 +756,10 @@ object AutoWebMediaJs {
             html, body {
                 width: 100% !important;
                 max-width: 100% !important;
-                height: 100% !important;
                 overflow-x: hidden !important;
                 background-color: #070B10 !important;
                 margin: 0 !important;
                 padding: 0 !important;
-            }
-            * {
-                box-sizing: border-box !important;
             }
             ::-webkit-scrollbar {
                 width: 6px !important;
@@ -771,7 +779,6 @@ object AutoWebMediaJs {
                     try {
                         var t = e.target;
                         if (!t || !t.closest) return;
-                        // Close player page automatically if user taps a top nav tab or logo
                         var navTap = t.closest('ytmusic-nav-bar ytmusic-pivot-bar-item-renderer, ytmusic-nav-bar #left-content a, ytmusic-nav-bar .home-button');
                         if (navTap) {
                             var layout = document.querySelector('ytmusic-app-layout');
@@ -786,7 +793,6 @@ object AutoWebMediaJs {
                             }
                             return;
                         }
-                        // Prevent tapping the playing song title/thumbnail/blank bar from expanding over the menu
                         var bar = t.closest('ytmusic-player-bar');
                         if (!bar) return;
                         var isControl = t.closest(
@@ -808,14 +814,15 @@ object AutoWebMediaJs {
         return """
             (function() {
                 try {
+                    var desiredMeta = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
                     var meta = document.querySelector('meta[name="viewport"]');
-                    if (!meta) {
+                    if (!meta && document.head) {
                         meta = document.createElement('meta');
                         meta.name = 'viewport';
-                        document.head && document.head.appendChild(meta);
+                        document.head.appendChild(meta);
                     }
-                    if (meta) {
-                        meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                    if (meta && meta.getAttribute('content') !== desiredMeta) {
+                        meta.setAttribute('content', desiredMeta);
                     }
                     var id = 'yd-auto-fit-style';
                     var st = document.getElementById(id);
@@ -827,8 +834,19 @@ object AutoWebMediaJs {
                     var css = '$escapedCss';
                     if (st.textContent !== css) { st.textContent = css; }
                     if (document.documentElement) {
-                        document.documentElement.style.zoom = '$safeZoom';
-                        document.documentElement.style.overflowX = 'hidden';
+                        if (document.documentElement.style.zoom !== '$safeZoom') {
+                            document.documentElement.style.zoom = '$safeZoom';
+                        }
+                        if (document.documentElement.style.overflowX !== 'hidden') {
+                            document.documentElement.style.overflowX = 'hidden';
+                        }
+                    }
+                    var vids = document.querySelectorAll('video');
+                    for (var i = 0; i < vids.length; i++) {
+                        if (!vids[i].hasAttribute('playsinline')) {
+                            vids[i].setAttribute('playsinline', '');
+                            vids[i].setAttribute('webkit-playsinline', '');
+                        }
                     }
                     $musicGuardJs
                 } catch (e) {}
