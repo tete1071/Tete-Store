@@ -113,8 +113,6 @@ import com.example.YolDostuApplication
 import com.example.auto.mirror.InstalledAppEntry
 import com.example.auto.mirror.MirrorState
 import com.example.auto.mirror.ScreenMirrorService
-import com.example.media.AutoWebMediaJs
-import kotlinx.coroutines.delay
 import com.example.location.TelemetryState
 import com.example.ui.theme.LocalCockpitAccents
 
@@ -728,10 +726,7 @@ fun StrictInAppYouTubeWebView(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         onProgressChanged(100)
                         if (url?.contains("music.youtube.com") == true) {
-                            view?.evaluateJavascript(
-                                AutoWebMediaJs.fitToPanelJs(isMusic = true, zoom = 1.0f, compact = false),
-                                null
-                            )
+                            view?.evaluateJavascript(PHONE_YTM_CLEAN_FIT_JS, null)
                         }
                     }
 
@@ -795,23 +790,6 @@ fun StrictInAppYouTubeWebView(
         }
     }
 
-    // Re-apply responsive edge-to-edge layout CSS after YT Music SPA route updates
-    LaunchedEffect(webView, useDesktopUserAgent) {
-        val wv = webView ?: return@LaunchedEffect
-        if (!useDesktopUserAgent) return@LaunchedEffect
-        while (true) {
-            delay(1_200L)
-            runCatching {
-                if (wv.url?.contains("music.youtube.com") == true) {
-                    wv.evaluateJavascript(
-                        AutoWebMediaJs.fitToPanelJs(isMusic = true, zoom = 1.0f, compact = false),
-                        null
-                    )
-                }
-            }
-        }
-    }
-
     DisposableEffect(webView) {
         onDispose {
             runCatching {
@@ -830,6 +808,36 @@ fun StrictInAppYouTubeWebView(
         )
     }
 }
+
+private const val PHONE_YTM_CLEAN_FIT_JS = """
+(function() {
+    try {
+        var meta = document.querySelector('meta[name="viewport"]');
+        var desired = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+        if (!meta && document.head) {
+            meta = document.createElement('meta');
+            meta.name = 'viewport';
+            document.head.appendChild(meta);
+        }
+        if (meta && meta.getAttribute('content') !== desired) {
+            meta.setAttribute('content', desired);
+        }
+        var oldFit = document.getElementById('yd-auto-fit-style');
+        if (oldFit && oldFit.parentNode) oldFit.parentNode.removeChild(oldFit);
+        var id = 'yd-phone-ytm-fit';
+        var st = document.getElementById(id);
+        if (!st) {
+            st = document.createElement('style');
+            st.id = id;
+            (document.head || document.documentElement).appendChild(st);
+        }
+        st.textContent = '#guide-wrapper,#guide,#mini-guide,#mini-guide-background,ytmusic-guide-renderer,tp-yt-app-drawer,ytmusic-mealbar-promo-renderer,ytmusic-promo-banner-renderer,ytmusic-upsell-dialog-renderer{display:none!important;width:0!important;visibility:hidden!important;}ytmusic-app,ytmusic-app-layout{--ytmusic-guide-width:0px!important;--ytmusic-mini-guide-width:0px!important;}ytmusic-app-layout>#content,#browse-page,ytmusic-browse-response{margin-left:0!important;margin-right:0!important;left:0!important;}html,body{background:#030303!important;overflow-x:hidden!important;margin:0!important;padding:0!important;}';
+        if (document.documentElement) {
+            document.documentElement.style.zoom = '';
+        }
+    } catch (e) {}
+})();
+"""
 
 private fun extractIntentFallbackUrl(intentUri: String): String? {
     return runCatching {

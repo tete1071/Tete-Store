@@ -516,10 +516,8 @@ object AutoWebMediaJs {
      * without horizontal clipping, oversized desktop sidebars, or full-screen song takeovers.
      */
     fun fitToPanelJs(isMusic: Boolean, zoom: Float = 1.0f, compact: Boolean = false): String {
-        val navH = if (compact) "44px" else "52px"
-        val playerH = if (compact) "52px" else "58px"
-        val cardWidth = if (compact) "clamp(112px, 31vw, 152px)" else "clamp(138px, 22vw, 188px)"
-        val shelfRowWidth = if (compact) "min(88vw, 340px)" else "min(86vw, 440px)"
+        val navH = if (compact) "48px" else "56px"
+        val playerH = if (compact) "56px" else "64px"
         val musicCss = if (isMusic) {
             """
             #guide-wrapper, #guide, #mini-guide, #mini-guide-background,
@@ -530,196 +528,25 @@ object AutoWebMediaJs {
             ytmusic-nav-bar ytmusic-cast-button,
             ytmusic-nav-bar #right-content ytmusic-settings-button,
             ytmusic-nav-bar #right-content .cast-button,
-            ytmusic-nav-bar #right-content tp-yt-paper-icon-button[aria-label*="Cast" i],
-            ytmusic-carousel-shelf-renderer .previous-items-button,
-            ytmusic-carousel-shelf-renderer .next-items-button,
-            ytmusic-chip-cloud-renderer .right-arrow,
-            ytmusic-chip-cloud-renderer .left-arrow {
+            ytmusic-nav-bar #right-content tp-yt-paper-icon-button[aria-label*="Cast" i] {
                 display: none !important;
                 width: 0 !important;
                 max-width: 0 !important;
                 visibility: hidden !important;
             }
-            ${if (compact) """
-            ytmusic-player-bar #right-controls .volume-slider,
-            ytmusic-player-bar #right-controls ytmusic-cast-button,
-            ytmusic-player-bar #right-controls .right-controls-buttons .expand-button,
-            ytmusic-player-bar #right-controls .right-controls-buttons tp-yt-paper-icon-button.volume,
-            ytmusic-player-bar .middle-controls-buttons,
-            ytmusic-player-bar .time-info {
-                display: none !important;
-            }
-            """ else ""}
-            html, body, ytmusic-app, ytmusic-app-layout {
+            ytmusic-app, ytmusic-app-layout {
                 --ytmusic-guide-width: 0px !important;
                 --ytmusic-mini-guide-width: 0px !important;
                 --ytmusic-scrollbar-width: 0px !important;
-                --ytmusic-content-width: 100% !important;
-                --ytmusic-nav-bar-height: $navH !important;
-                --ytmusic-player-bar-height: $playerH !important;
-                --ytmusic-player-page-content-gap: 10px !important;
-                --ytmusic-player-page-horizontal-padding: 10px !important;
-                --ytmusic-player-page-vertical-padding: 6px !important;
-                --ytmusic-responsive-padding: 8px !important;
-                padding-left: 0 !important;
-                padding-right: 0 !important;
-                margin-left: 0 !important;
-                margin-right: 0 !important;
-                width: 100% !important;
-                max-width: 100vw !important;
-                min-width: 0 !important;
-                box-sizing: border-box !important;
-                overflow-x: hidden !important;
             }
             ytmusic-app-layout > #content,
             ytmusic-app-layout[is-bauhaus-sidenav-enabled] > #content,
-            ytmusic-app-layout[guide-persistent-and-visible] > #content {
-                margin-left: 0 !important;
-                padding-left: 0 !important;
-            }
-            ytmusic-nav-bar {
-                position: fixed !important;
-                top: 0 !important;
-                left: 0 !important;
-                right: 0 !important;
-                height: $navH !important;
-                width: 100% !important;
-                max-width: 100vw !important;
-                padding: 0 8px !important;
-                display: flex !important;
-                align-items: center !important;
-                box-sizing: border-box !important;
-                overflow: hidden !important;
-                z-index: 120 !important;
-            }
-            ytmusic-nav-bar #left-content {
-                flex: 0 0 auto !important;
-                min-width: 0 !important;
-                margin-right: 6px !important;
-            }
-            ytmusic-nav-bar #left-content .logo,
-            ytmusic-nav-bar #left-content img {
-                height: ${if (compact) "20px" else "24px"} !important;
-                width: auto !important;
-            }
-            ytmusic-nav-bar #center-content {
-                margin-left: 0 !important;
-                margin-right: 4px !important;
-                padding: 0 !important;
-                min-width: 0 !important;
-                max-width: 100% !important;
-                flex: 1 1 auto !important;
-                display: flex !important;
-                align-items: center !important;
-                overflow-x: auto !important;
-                overflow-y: hidden !important;
-                scrollbar-width: none !important;
-            }
-            ytmusic-nav-bar #center-content::-webkit-scrollbar {
-                display: none !important;
-            }
-            ytmusic-pivot-bar-renderer {
-                display: flex !important;
-                flex-wrap: nowrap !important;
-                gap: 4px !important;
-                min-width: 0 !important;
-            }
-            ytmusic-pivot-bar-item-renderer {
-                padding: 0 ${if (compact) "6px" else "10px"} !important;
-                font-size: ${if (compact) "13px" else "14px"} !important;
-                white-space: nowrap !important;
-                flex: 0 0 auto !important;
-            }
-            ytmusic-search-box {
-                min-width: 0 !important;
-                max-width: ${if (compact) "160px" else "280px"} !important;
-                width: auto !important;
-                flex: 1 1 auto !important;
-                margin: 0 !important;
-            }
-            ytmusic-nav-bar #right-content {
-                flex: 0 0 auto !important;
-                min-width: 0 !important;
-                margin-left: 4px !important;
-            }
-            ytmusic-app-layout > #content,
-            #browse-page,
-            #search-page,
+            ytmusic-app-layout[guide-persistent-and-visible] > #content,
             ytmusic-browse-response,
-            ytmusic-search-page,
-            ytmusic-section-list-renderer,
-            ytmusic-browse-response #contents,
-            ytmusic-browse-response #header,
-            ytmusic-search-page #contents {
-                padding-left: ${if (compact) "6px" else "10px"} !important;
-                padding-right: ${if (compact) "6px" else "10px"} !important;
+            #browse-page {
                 margin-left: 0 !important;
                 margin-right: 0 !important;
-                max-width: 100vw !important;
-                width: 100% !important;
-                min-width: 0 !important;
-                box-sizing: border-box !important;
-            }
-            ytmusic-app-layout > #content {
-                padding-top: $navH !important;
-                padding-bottom: calc($playerH + 8px) !important;
-            }
-            ytmusic-carousel-shelf-renderer,
-            ytmusic-carousel-renderer,
-            ytmusic-shelf-renderer,
-            ytmusic-grid-renderer,
-            ytmusic-chip-cloud-renderer {
-                margin: 8px 0 !important;
-                padding: 0 !important;
-                max-width: 100% !important;
-                width: 100% !important;
-                min-width: 0 !important;
-                box-sizing: border-box !important;
-            }
-            ytmusic-chip-cloud-renderer #chips,
-            ytmusic-carousel-renderer #items-wrapper {
-                max-width: 100% !important;
-                width: 100% !important;
-                overflow-x: auto !important;
-                overflow-y: hidden !important;
-                -webkit-overflow-scrolling: touch !important;
-                scrollbar-width: none !important;
-            }
-            ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar,
-            ytmusic-carousel-renderer #items-wrapper::-webkit-scrollbar {
-                display: none !important;
-            }
-            ytmusic-carousel-shelf-basic-header-renderer {
-                padding: 4px 0 6px 0 !important;
-                margin: 0 !important;
-                max-width: 100% !important;
-            }
-            ytmusic-carousel-shelf-basic-header-renderer h2,
-            ytmusic-carousel-shelf-basic-header-renderer .title {
-                font-size: ${if (compact) "16px" else "19px"} !important;
-                line-height: 22px !important;
-            }
-            ytmusic-two-row-item-renderer {
-                width: $cardWidth !important;
-                min-width: $cardWidth !important;
-                max-width: $cardWidth !important;
-                flex: 0 0 auto !important;
-            }
-            ytmusic-two-row-item-renderer .title {
-                font-size: ${if (compact) "13px" else "14px"} !important;
-                line-height: 17px !important;
-            }
-            ytmusic-two-row-item-renderer .subtitle {
-                font-size: ${if (compact) "11px" else "12px"} !important;
-                line-height: 15px !important;
-            }
-            ytmusic-responsive-list-item-renderer,
-            ytmusic-responsive-list-item-renderer.ytmusic-carousel {
-                padding: 4px 6px !important;
-                min-height: 48px !important;
-                max-width: $shelfRowWidth !important;
-                width: 100% !important;
-                box-sizing: border-box !important;
+                left: 0 !important;
             }
             ytmusic-player-bar {
                 position: fixed !important;
@@ -727,27 +554,12 @@ object AutoWebMediaJs {
                 right: 0 !important;
                 bottom: 0 !important;
                 width: 100% !important;
-                max-width: 100vw !important;
-                height: $playerH !important;
-                padding: 0 6px !important;
                 box-sizing: border-box !important;
                 z-index: 120 !important;
             }
             ytmusic-player-bar .middle-controls {
                 min-width: 0 !important;
-                flex: 1 1 auto !important;
                 overflow: hidden !important;
-            }
-            ytmusic-player-bar .middle-controls .content-info-wrapper {
-                cursor: default !important;
-                min-width: 0 !important;
-                max-width: 100% !important;
-            }
-            ytmusic-player-bar .left-controls {
-                flex: 0 0 auto !important;
-            }
-            ytmusic-player-bar .right-controls {
-                flex: 0 0 auto !important;
             }
             /* Keep player page strictly inside the frame below top nav & above player bar */
             ytmusic-player-page {
@@ -839,16 +651,16 @@ object AutoWebMediaJs {
                 width: 100% !important;
                 max-width: 100% !important;
                 overflow-x: hidden !important;
-                background-color: #070B10 !important;
+                background-color: #030303 !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
             ::-webkit-scrollbar {
-                width: 6px !important;
+                width: 4px !important;
                 height: 0px !important;
             }
             ::-webkit-scrollbar-thumb {
-                background: rgba(56, 217, 255, 0.45) !important;
+                background: rgba(255, 255, 255, 0.22) !important;
                 border-radius: 99px !important;
             }
             """ + musicCss
