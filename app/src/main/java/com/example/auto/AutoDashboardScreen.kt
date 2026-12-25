@@ -41,6 +41,7 @@ import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
 import com.example.data.local.RoutePinEntity
+import com.example.data.radio.RadioCountry
 import com.example.data.radio.RadioRepository
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
@@ -472,8 +473,59 @@ class AutoDashboardScreen(
         invalidateSafe()
     }
 
+    private fun activeRadioQueuePool(): List<RadioStation> {
+        val queue = app.radioRepository.playbackQueue.value
+        if (queue.isNotEmpty()) return queue
+        val dir = app.radioRepository.directoryStations.value
+        if (dir.isNotEmpty()) return dir
+        return radioStations
+    }
+
+    private fun resolveRadioStation(stationId: String?): RadioStation? {
+        if (stationId == null) return activeRadioQueuePool().firstOrNull()
+        return app.radioRepository.directoryStations.value.firstOrNull { it.id == stationId }
+            ?: app.radioRepository.playbackQueue.value.firstOrNull { it.id == stationId }
+            ?: radioStations.firstOrNull { it.id == stationId }
+            ?: activeRadioQueuePool().firstOrNull()
+    }
+
     override fun onSelectRadioStation(station: RadioStation) {
         playRadioStation(station)
+    }
+
+    override fun onSelectRadioStationWithQueue(station: RadioStation, queue: List<RadioStation>) {
+        if (queue.isNotEmpty()) {
+            app.radioRepository.setPlaybackQueue(queue)
+        }
+        playRadioStation(station)
+    }
+
+    override fun onSelectRadioCountry(country: RadioCountry) {
+        lifecycleScope.launch {
+            app.radioRepository.selectCountry(country)
+        }
+    }
+
+    override fun onBackToRadioCountries() {
+        app.radioRepository.clearSelectedCountry()
+    }
+
+    override fun onLoadMoreRadioStations() {
+        lifecycleScope.launch {
+            app.radioRepository.loadMoreCountryStations()
+        }
+    }
+
+    override fun onRefreshRadioCountries() {
+        lifecycleScope.launch {
+            app.radioRepository.loadCountries(force = true)
+        }
+    }
+
+    override fun onToggleRadioFavorite(station: RadioStation) {
+        lifecycleScope.launch {
+            app.radioRepository.toggleFavorite(station)
+        }
     }
 
     override fun onToggleRadioPlayPause() {
@@ -482,7 +534,7 @@ class AutoDashboardScreen(
         if (controller == null || wasWebActive) {
             AutoWebMediaBridge.pauseWebOnly()
             AutoWebMediaBridge.markRadioActive()
-            val target = radioStations.firstOrNull { it.id == activeRadioStationId } ?: radioStations.firstOrNull()
+            val target = resolveRadioStation(activeRadioStationId)
             if (target != null) playRadioStation(target)
             return
         }
@@ -491,7 +543,8 @@ class AutoDashboardScreen(
             syncMediaStateToSurface()
             invalidateSafe()
         } else if (controller.currentMediaItem != null &&
-            radioStations.any { it.id == controller.currentMediaItem?.mediaId }
+            (activeRadioQueuePool().any { it.id == controller.currentMediaItem?.mediaId } ||
+                radioStations.any { it.id == controller.currentMediaItem?.mediaId })
         ) {
             AutoWebMediaBridge.pauseWebOnly()
             AutoWebMediaBridge.markRadioActive()
@@ -499,16 +552,17 @@ class AutoDashboardScreen(
             syncMediaStateToSurface()
             invalidateSafe()
         } else {
-            val target = radioStations.firstOrNull { it.id == activeRadioStationId } ?: radioStations.firstOrNull()
+            val target = resolveRadioStation(activeRadioStationId)
             if (target != null) playRadioStation(target)
         }
     }
 
     override fun onStepRadio(step: Int) {
-        if (radioStations.isEmpty()) return
-        val currentIdx = radioStations.indexOfFirst { it.id == activeRadioStationId }.coerceAtLeast(0)
-        val nextIdx = ((currentIdx + step) % radioStations.size + radioStations.size) % radioStations.size
-        playRadioStation(radioStations[nextIdx])
+        val pool = activeRadioQueuePool()
+        if (pool.isEmpty()) return
+        val currentIdx = pool.indexOfFirst { it.id == activeRadioStationId }.coerceAtLeast(0)
+        val nextIdx = ((currentIdx + step) % pool.size + pool.size) % pool.size
+        playRadioStation(pool[nextIdx])
     }
 
     override fun onSelectTvChannel(channel: TvChannel) {
@@ -1636,9 +1690,22 @@ class AutoDashboardScreen(
             return
         }
         val started = runCatching {
-            val queue = if (radioStations.any { it.id == station.id }) radioStations else listOf(station)
+            val playbackPool = app.radioRepository.playbackQueue.value
+            val fullQueue = when {
+                playbackPool.any { it.id == station.id } -> playbackPool
+                radioStations.any { it.id == station.id } -> radioStations
+                else -> listOf(station)
+            }
+            val fullTargetIndex = fullQueue.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
+            // Keep MediaController queue bounded to <= 250 items centered around the active station for snappy IPC
+            val queue = if (fullQueue.size <= 250) {
+                fullQueue
+            } else {
+                val start = (fullTargetIndex - 125).coerceIn(0, fullQueue.size - 250)
+                fullQueue.subList(start, start + 250)
+            }
             val targetIndex = queue.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
-            // Keep the full station queue loaded so car steering-wheel Next/Previous immediately switches stations
+            // Keep the active country queue loaded so car steering-wheel Next/Previous immediately switches stations
             val queueMatches = controller.mediaItemCount == queue.size &&
                 queue.indices.all { idx -> controller.getMediaItemAt(idx).mediaId == queue[idx].id }
             if (queueMatches) {

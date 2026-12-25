@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -75,6 +77,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -170,6 +173,7 @@ import com.example.data.local.SpeedometerStyle
 import com.example.data.local.UserPreferences
 import com.example.data.poi.NearbyPoi
 import com.example.data.poi.PoiUiState
+import com.example.data.radio.RadioCountry
 import com.example.data.radio.RadioStation
 import com.example.data.radio.countryFlag
 import com.example.data.radio.countryFlagFor
@@ -182,9 +186,13 @@ import com.example.media.ActiveMediaTarget
 import com.example.media.AutoWebMediaBridge
 import com.example.media.WebMediaState
 import com.example.data.navigation.InAppNavigationState
+import com.example.ui.components.RadioCountryRowCard
+import com.example.ui.components.RadioEmblemHero
+import com.example.ui.components.RadioStationDirectoryCard
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.components.TrafficTileCache
+import com.example.ui.components.formatStationCount
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
@@ -235,6 +243,12 @@ interface AutoSurfaceActions {
     fun onResetTrip()
     fun onCycleSpeedLimit()
     fun onSelectRadioStation(station: RadioStation)
+    fun onSelectRadioStationWithQueue(station: RadioStation, queue: List<RadioStation>)
+    fun onSelectRadioCountry(country: RadioCountry)
+    fun onBackToRadioCountries()
+    fun onLoadMoreRadioStations()
+    fun onRefreshRadioCountries()
+    fun onToggleRadioFavorite(station: RadioStation)
     fun onToggleRadioPlayPause()
     fun onStepRadio(step: Int)
     fun onSelectTvChannel(channel: TvChannel)
@@ -296,6 +310,28 @@ fun AutoSurfaceCockpit(
     val radioStations by app.radioRepository.stations.collectAsStateWithLifecycle(
         initialValue = app.radioRepository.builtInStations
     )
+    val radioCountries by app.radioRepository.countries.collectAsStateWithLifecycle()
+    val isLoadingRadioCountries by app.radioRepository.isLoadingCountries.collectAsStateWithLifecycle()
+    val radioCountriesError by app.radioRepository.countriesError.collectAsStateWithLifecycle()
+    val selectedRadioCountry by app.radioRepository.selectedCountry.collectAsStateWithLifecycle()
+    val directoryRadioStations by app.radioRepository.directoryStations.collectAsStateWithLifecycle()
+    val isLoadingDirectoryStations by app.radioRepository.isLoadingDirectoryStations.collectAsStateWithLifecycle()
+    val hasMoreDirectoryStations by app.radioRepository.hasMoreDirectoryStations.collectAsStateWithLifecycle()
+    val directoryStationsError by app.radioRepository.directoryStationsError.collectAsStateWithLifecycle()
+    val radioPlaybackQueue by app.radioRepository.playbackQueue.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        app.radioRepository.loadCountries(force = false)
+    }
+    val resolveActiveRadioStation: (String?) -> RadioStation? = { id ->
+        if (id != null) {
+            directoryRadioStations.firstOrNull { it.id == id }
+                ?: radioPlaybackQueue.firstOrNull { it.id == id }
+                ?: radioStations.firstOrNull { it.id == id }
+                ?: radioStations.firstOrNull()
+        } else {
+            radioStations.firstOrNull()
+        }
+    }
     val tvChannels by app.tvChannelRepository.channels.collectAsStateWithLifecycle(
         initialValue = app.tvChannelRepository.builtInChannels
     )
@@ -500,6 +536,15 @@ fun AutoSurfaceCockpit(
                 AutoDashboardScreen.TAB_RADIO -> {
                     AutoSurfaceRadioPlayer(
                         stations = radioStations,
+                        countries = radioCountries,
+                        isLoadingCountries = isLoadingRadioCountries,
+                        countriesError = radioCountriesError,
+                        selectedCountry = selectedRadioCountry,
+                        directoryStations = directoryRadioStations,
+                        isLoadingDirectoryStations = isLoadingDirectoryStations,
+                        hasMoreDirectoryStations = hasMoreDirectoryStations,
+                        directoryStationsError = directoryStationsError,
+                        playbackQueue = radioPlaybackQueue,
                         activeStationId = surfaceState.activeRadioStationId,
                         isPlaying = surfaceState.isRadioPlaying,
                         isBuffering = surfaceState.isRadioBuffering,
@@ -537,8 +582,7 @@ fun AutoSurfaceCockpit(
                 }
 
                 else -> {
-                    val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
-                        ?: radioStations.firstOrNull()
+                    val activeStation = resolveActiveRadioStation(surfaceState.activeRadioStationId)
                     when (userPrefs.autoHomeLayout) {
                         AutoHomeLayout.MEDIA_FIRST -> {
                             AutoMediaFirstHomeLayout(
@@ -641,8 +685,7 @@ fun AutoSurfaceCockpit(
                 !surfaceState.isMapFullscreen &&
                 surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED
             ) {
-                val activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
-                    ?: radioStations.firstOrNull()
+                val activeStation = resolveActiveRadioStation(surfaceState.activeRadioStationId)
                 val activeChannel = surfaceState.tvVideoChannel ?: tvChannels.firstOrNull()
                 AutoSplitPipOverlay(
                     pipMode = surfaceState.pipMode,
@@ -807,8 +850,7 @@ fun AutoSurfaceCockpit(
             userPrefs = userPrefs,
             telemetry = telemetry,
             weatherState = weatherState,
-            activeStation = radioStations.firstOrNull { it.id == surfaceState.activeRadioStationId }
-                ?: radioStations.firstOrNull(),
+            activeStation = resolveActiveRadioStation(surfaceState.activeRadioStationId),
             isRadioPlaying = surfaceState.isRadioPlaying,
             headingUp = surfaceState.headingUp,
             pipMode = surfaceState.pipMode,
@@ -1769,9 +1811,24 @@ private fun AutoSurfaceSpeedCockpit(
     }
 }
 
+private val AutoRadioGold = Color(0xFFD8BF8A)
+private val AutoRadioObsidianTop = Color(0xFF0B0C0E)
+private val AutoRadioObsidianBottom = Color(0xFF101114)
+private val AutoRadioPanelSurface = Color(0xFF141518)
+private val AutoRadioPillSurface = Color(0xFF1E2024)
+
 @Composable
 private fun AutoSurfaceRadioPlayer(
     stations: List<RadioStation>,
+    countries: List<RadioCountry>,
+    isLoadingCountries: Boolean,
+    countriesError: String?,
+    selectedCountry: RadioCountry?,
+    directoryStations: List<RadioStation>,
+    isLoadingDirectoryStations: Boolean,
+    hasMoreDirectoryStations: Boolean,
+    directoryStationsError: String?,
+    playbackQueue: List<RadioStation>,
     activeStationId: String?,
     isPlaying: Boolean,
     isBuffering: Boolean,
@@ -1781,366 +1838,684 @@ private fun AutoSurfaceRadioPlayer(
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
-    var selectedFilter by remember { mutableStateOf("Tümü") }
-    val countryCounts = remember(stations) {
-        val counts = stations.groupingBy { it.country.trim().ifBlank { "Diğer" } }.eachCount()
-        counts.entries
-            .sortedWith(
-                compareByDescending<Map.Entry<String, Int>> { it.key.equals("Türkiye", ignoreCase = true) }
-                    .thenByDescending { it.value }
-                    .thenBy { it.key }
-            )
-            .map { it.key to it.value }
-    }
+    val activeAccent = if (isPlaying) accents.emerald else AutoRadioGold
+    var sortAlphabetical by remember { mutableStateOf(false) }
+    var gridMode by remember { mutableStateOf(false) }
+
     val favoriteCount = remember(stations) { stations.count { it.isFavorite } }
-    val filterKeys = remember(countryCounts) {
-        listOf("Tümü", "Favoriler") + countryCounts.map { it.first }
-    }
-    val filteredStations = remember(stations, selectedFilter) {
-        when (selectedFilter) {
-            "Tümü" -> stations
-            "Favoriler" -> stations.filter { it.isFavorite }
-            else -> stations.filter { it.country.trim().ifBlank { "Diğer" } == selectedFilter }
+    val customCount = remember(stations) { stations.count { it.isCustom } }
+    val sortedCountries = remember(countries, sortAlphabetical) {
+        if (sortAlphabetical) {
+            countries.sortedBy { it.name.lowercase() }
+        } else {
+            countries
         }
     }
-    val activeStation = stations.firstOrNull { it.id == activeStationId } ?: stations.firstOrNull()
+    val displayedStations = remember(directoryStations, sortAlphabetical) {
+        if (sortAlphabetical) {
+            directoryStations.sortedBy { it.name.lowercase() }
+        } else {
+            directoryStations
+        }
+    }
+    val activeStation = remember(activeStationId, directoryStations, playbackQueue, stations) {
+        if (activeStationId != null) {
+            directoryStations.firstOrNull { it.id == activeStationId }
+                ?: playbackQueue.firstOrNull { it.id == activeStationId }
+                ?: stations.firstOrNull { it.id == activeStationId }
+                ?: stations.firstOrNull()
+        } else {
+            stations.firstOrNull()
+        }
+    }
+
+    val turkeyCountry = remember(countries) {
+        countries.firstOrNull { it.isoCode.equals("TR", ignoreCase = true) }
+    }
 
     Row(
-        modifier = modifier,
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(AutoRadioObsidianTop, AutoRadioObsidianBottom)
+                )
+            )
+            .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left: Dedicated Full-Screen Radio Deck
+        // Left: Obsidian & Gold Circular Radio Emblem Hero + Controls
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.5.dp, if (isPlaying) accents.emerald else accents.cardBorder),
-            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = AutoRadioPanelSurface),
+            border = BorderStroke(
+                width = if (isPlaying) 1.5.dp else 1.dp,
+                color = if (isPlaying) accents.emerald.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f)
+            ),
+            shape = RoundedCornerShape(24.dp),
             modifier = Modifier
-                .weight(0.95f)
+                .weight(0.88f)
                 .fillMaxHeight()
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accents.cyan.copy(alpha = 0.16f),
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
-                    .padding(16.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = when {
+                            isPlaying -> accents.emerald
+                            isBuffering -> accents.amber
+                            else -> AutoRadioPillSurface
+                        },
+                        shape = CircleShape
                     ) {
-                        Surface(
-                            color = when {
-                                isPlaying -> accents.emerald
-                                isBuffering -> accents.amber
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            shape = CircleShape
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
-                                    contentDescription = null,
-                                    tint = if (isPlaying || isBuffering) Color.Black else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = when {
-                                        isBuffering -> "BAĞLANIYOR..."
-                                        isPlaying -> "CANLI RADYO"
-                                        else -> "HAZIR"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isPlaying || isBuffering) Color.Black else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        Text(
-                            text = activeStation?.countryWithFlag.orEmpty(),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    // Glowing Center Emblem + Station Info
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = (if (isPlaying) accents.emerald else accents.cyan).copy(alpha = 0.18f),
-                            border = BorderStroke(2.dp, if (isPlaying) accents.emerald else accents.cyan),
-                            modifier = Modifier.size(84.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (activeStation != null) {
-                                    Text(
-                                        text = activeStation.countryFlag,
-                                        fontSize = 38.sp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Public,
-                                        contentDescription = null,
-                                        tint = if (isPlaying) accents.emerald else accents.cyan,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = activeStation?.name ?: "Dünya Radyoları",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = activeStation?.let { "${it.countryWithFlag} • ${it.genre}" } ?: "İstasyon seçin",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        AutoAudioSpectrumVisualizer(
-                            isPlaying = isPlaying,
-                            isBuffering = isBuffering,
-                            eqPreset = eqPreset,
-                            accentColor = if (isPlaying) accents.emerald else accents.cyan,
-                            barCount = 22,
-                            modifier = Modifier
-                                .fillMaxWidth(0.92f)
-                                .height(36.dp)
-                                .padding(top = 4.dp)
-                        )
-                    }
-
-                    // Tactile Transport Controls
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledIconButton(
-                            onClick = { actions?.onStepRadio(-1) },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            modifier = Modifier.size(54.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Önceki radyo",
-                                modifier = Modifier.size(28.dp)
+                                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Radio,
+                                contentDescription = null,
+                                tint = if (isPlaying || isBuffering) Color.Black else AutoRadioGold,
+                                modifier = Modifier.size(14.dp)
                             )
-                        }
-
-                        FilledIconButton(
-                            onClick = { actions?.onToggleRadioPlayPause() },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = accents.cyan,
-                                contentColor = Color(0xFF042229)
-                            ),
-                            modifier = Modifier.size(68.dp)
-                        ) {
-                            if (isBuffering) {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF042229),
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (isPlaying) "Duraklat" else "Oynat",
-                                    modifier = Modifier.size(34.dp)
-                                )
-                            }
-                        }
-
-                        FilledIconButton(
-                            onClick = { actions?.onStepRadio(1) },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            modifier = Modifier.size(54.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Sonraki radyo",
-                                modifier = Modifier.size(28.dp)
+                            Text(
+                                text = when {
+                                    isBuffering -> "BAĞLANIYOR..."
+                                    isPlaying -> "CANLI"
+                                    else -> "HAZIR"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isPlaying || isBuffering) Color.Black else Color.White.copy(alpha = 0.85f)
                             )
                         }
                     }
-
-                    AutoEqualizerBar(
-                        activePreset = eqPreset,
-                        onSelect = { actions?.onSetEqualizerPreset(it) }
+                    Text(
+                        text = activeStation?.countryWithFlag ?: "Dünya",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RadioEmblemHero(
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        accentColor = activeAccent,
+                        flagEmoji = activeStation?.countryFlag,
+                        diameter = 124.dp
+                    )
+                    Text(
+                        text = activeStation?.name ?: "Radyo",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = activeStation?.let {
+                            buildString {
+                                append(it.genre.ifBlank { "Canlı Yayın" })
+                                if (it.bitrateKbps > 0) append(" • ${it.bitrateKbps} kbps")
+                            }
+                        } ?: "Bir istasyon seçin",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    AutoAudioSpectrumVisualizer(
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        eqPreset = eqPreset,
+                        accentColor = activeAccent,
+                        barCount = 20,
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .height(28.dp)
+                    )
+                }
+
+                // Transport Controls (min 48.dp touch targets)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledIconButton(
+                        onClick = { actions?.onStepRadio(-1) },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = AutoRadioPillSurface,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(50.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Önceki istasyon",
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    FilledIconButton(
+                        onClick = { actions?.onToggleRadioPlayPause() },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = activeAccent,
+                            contentColor = Color(0xFF14110A)
+                        ),
+                        modifier = Modifier.size(62.dp)
+                    ) {
+                        if (isBuffering) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF14110A),
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Duraklat" else "Oynat",
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+
+                    FilledIconButton(
+                        onClick = { actions?.onStepRadio(1) },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = AutoRadioPillSurface,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(50.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Sonraki istasyon",
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+
+                AutoEqualizerBar(
+                    activePreset = eqPreset,
+                    onSelect = { actions?.onSetEqualizerPreset(it) }
+                )
+            }
+        }
+
+        // Right: World Countries -> Country Stations Drill-Down
+        val countryListState = rememberLazyListState()
+        val stationListState = rememberLazyListState()
+        val stationGridState = rememberLazyGridState()
+        val radioScope = rememberCoroutineScope()
+
+        LaunchedEffect(scrollEvents, selectedCountry, gridMode) {
+            scrollEvents?.collect { deltaY ->
+                if (selectedCountry == null) {
+                    countryListState.scrollBy(deltaY)
+                } else if (gridMode) {
+                    stationGridState.scrollBy(deltaY)
+                } else {
+                    stationListState.scrollBy(deltaY)
                 }
             }
         }
+        LaunchedEffect(selectedCountry?.isoCode) {
+            stationListState.scrollToItem(0)
+            stationGridState.scrollToItem(0)
+        }
 
-        // Right: Categories + Page Controls + Station Grid
-        val radioGridState = rememberLazyGridState()
-        val radioScope = rememberCoroutineScope()
-        LaunchedEffect(scrollEvents) {
-            scrollEvents?.collect { deltaY ->
-                radioGridState.scrollBy(deltaY)
+        // Trigger pagination when user scrolls near the end of a country's live station list
+        val shouldLoadMore = selectedCountry != null &&
+            hasMoreDirectoryStations &&
+            !isLoadingDirectoryStations &&
+            displayedStations.isNotEmpty()
+        LaunchedEffect(
+            stationListState.firstVisibleItemIndex,
+            stationGridState.firstVisibleItemIndex,
+            shouldLoadMore,
+            gridMode
+        ) {
+            if (!shouldLoadMore) return@LaunchedEffect
+            val lastVisible = if (gridMode) {
+                stationGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            } else {
+                stationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            }
+            if (lastVisible >= (displayedStations.size - 16).coerceAtLeast(0)) {
+                actions?.onLoadMoreRadioStations()
             }
         }
-        LaunchedEffect(selectedFilter) {
-            radioGridState.scrollToItem(0)
+
+        val canScrollBack = when {
+            selectedCountry == null -> countryListState.canScrollBackward
+            gridMode -> stationGridState.canScrollBackward
+            else -> stationListState.canScrollBackward
         }
-        val canRadioScrollBack = radioGridState.canScrollBackward
-        val canRadioScrollForward = radioGridState.canScrollForward
+        val canScrollForward = when {
+            selectedCountry == null -> countryListState.canScrollForward
+            gridMode -> stationGridState.canScrollForward
+            else -> stationListState.canScrollForward
+        }
 
         Column(
             modifier = Modifier
-                .weight(1.25f)
+                .weight(1.32f)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Top bar for Countries vs Stations
+            Surface(
+                color = AutoRadioPanelSurface,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filterKeys, key = { it }) { filterKey ->
-                        val chipLabel = when (filterKey) {
-                            "Tümü" -> "🌍 Tümü (${stations.size})"
-                            "Favoriler" -> "⭐ Favoriler ($favoriteCount)"
-                            else -> {
-                                val count = countryCounts.firstOrNull { it.first == filterKey }?.second ?: 0
-                                "${countryFlagFor(filterKey)} $filterKey ($count)"
+                    if (selectedCountry != null) {
+                        FilledIconButton(
+                            onClick = { actions?.onBackToRadioCountries() },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = AutoRadioPillSurface,
+                                contentColor = AutoRadioGold
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Ülkelere dön"
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${selectedCountry.flag} ${selectedCountry.name}".trim(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append("${formatStationCount(displayedStations.size)} yüklü")
+                                    if (selectedCountry.stationCount > displayedStations.size) {
+                                        append(" / ${formatStationCount(selectedCountry.stationCount)}")
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AutoRadioGold.copy(alpha = 0.85f),
+                                maxLines = 1
+                            )
+                        }
+                        FilledIconButton(
+                            onClick = { sortAlphabetical = !sortAlphabetical },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = if (sortAlphabetical) AutoRadioGold.copy(alpha = 0.22f) else AutoRadioPillSurface,
+                                contentColor = if (sortAlphabetical) AutoRadioGold else Color.White.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SortByAlpha,
+                                contentDescription = "Sırala"
+                            )
+                        }
+                        FilledIconButton(
+                            onClick = { gridMode = !gridMode },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = if (gridMode) AutoRadioGold.copy(alpha = 0.22f) else AutoRadioPillSurface,
+                                contentColor = if (gridMode) AutoRadioGold else Color.White.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (gridMode) Icons.Rounded.List else Icons.Rounded.GridView,
+                                contentDescription = "Görünüm değiştir"
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = AutoRadioGold,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ülkeler",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${countries.size} ülke • Dünya radyoları",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.58f),
+                                maxLines = 1
+                            )
+                        }
+                        FilledIconButton(
+                            onClick = { sortAlphabetical = !sortAlphabetical },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = if (sortAlphabetical) AutoRadioGold.copy(alpha = 0.22f) else AutoRadioPillSurface,
+                                contentColor = if (sortAlphabetical) AutoRadioGold else Color.White.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SortByAlpha,
+                                contentDescription = "Ülkeleri sırala"
+                            )
+                        }
+                        FilledIconButton(
+                            onClick = { actions?.onRefreshRadioCountries() },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = AutoRadioPillSurface,
+                                contentColor = AutoRadioGold
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            if (isLoadingCountries) {
+                                CircularProgressIndicator(
+                                    color = AutoRadioGold,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Ülkeleri yenile"
+                                )
                             }
                         }
-                        FilterChip(
-                            selected = selectedFilter == filterKey,
-                            onClick = { selectedFilter = filterKey },
-                            label = { Text(chipLabel, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = accents.cyan.copy(alpha = 0.24f),
-                                selectedLabelColor = accents.cyan
-                            )
-                        )
                     }
-                }
-                FilledIconButton(
-                    onClick = {
-                        radioScope.launch { radioGridState.scrollBy(-360f) }
-                    },
-                    enabled = canRadioScrollBack,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Yukarı kaydır")
-                }
-                FilledIconButton(
-                    onClick = {
-                        radioScope.launch { radioGridState.scrollBy(360f) }
-                    },
-                    enabled = canRadioScrollForward,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Aşağı kaydır")
+
+                    FilledIconButton(
+                        onClick = {
+                            radioScope.launch {
+                                when {
+                                    selectedCountry == null -> countryListState.scrollBy(-400f)
+                                    gridMode -> stationGridState.scrollBy(-400f)
+                                    else -> stationListState.scrollBy(-400f)
+                                }
+                            }
+                        },
+                        enabled = canScrollBack,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = AutoRadioPillSurface,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Yukarı kaydır")
+                    }
+                    FilledIconButton(
+                        onClick = {
+                            radioScope.launch {
+                                when {
+                                    selectedCountry == null -> countryListState.scrollBy(400f)
+                                    gridMode -> stationGridState.scrollBy(400f)
+                                    else -> stationListState.scrollBy(400f)
+                                }
+                            }
+                        },
+                        enabled = canScrollForward,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = AutoRadioPillSurface,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Aşağı kaydır")
+                    }
                 }
             }
 
-            LazyVerticalGrid(
-                state = radioGridState,
-                columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                items(filteredStations, key = { it.id }) { station ->
-                    val isSelected = station.id == activeStation?.id
-                    Card(
-                        onClick = { actions?.onSelectRadioStation(station) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected && isPlaying) accents.emerald else if (isSelected) accents.cyan else accents.cardBorder
-                        ),
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                if (isSelected && isPlaying) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = null,
-                                        tint = accents.emerald,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                } else {
+            if (selectedCountry == null) {
+                // Quick shortcut chips: Türkiye, Favoriler, Özel
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    if (turkeyCountry != null) {
+                        item(key = "shortcut_tr") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { actions?.onSelectRadioCountry(turkeyCountry) },
+                                label = {
                                     Text(
-                                        text = station.countryFlag,
-                                        fontSize = 20.sp
+                                        text = "🇹🇷 Türkiye (${formatStationCount(turkeyCountry.stationCount)})",
+                                        maxLines = 1
                                     )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = AutoRadioPillSurface,
+                                    labelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    item(key = "shortcut_fav") {
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                actions?.onSelectRadioCountry(
+                                    RadioCountry(
+                                        name = "Favoriler",
+                                        isoCode = RadioCountry.CODE_FAVORITES,
+                                        stationCount = favoriteCount,
+                                        flag = "⭐"
+                                    )
+                                )
+                            },
+                            label = { Text("⭐ Favoriler ($favoriteCount)", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = AutoRadioPillSurface,
+                                labelColor = Color.White
+                            )
+                        )
+                    }
+                    if (customCount > 0) {
+                        item(key = "shortcut_custom") {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    actions?.onSelectRadioCountry(
+                                        RadioCountry(
+                                            name = "Özel İstasyonlar",
+                                            isoCode = RadioCountry.CODE_CUSTOM,
+                                            stationCount = customCount,
+                                            flag = "📻"
+                                        )
+                                    )
+                                },
+                                label = { Text("📻 Özel ($customCount)", maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = AutoRadioPillSurface,
+                                    labelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+
+                if (!countriesError.isNullOrBlank()) {
+                    Text(
+                        text = countriesError,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accents.amber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                }
+
+                LazyColumn(
+                    state = countryListState,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    items(sortedCountries, key = { "${it.isoCode}_${it.name}" }) { country ->
+                        RadioCountryRowCard(
+                            country = country,
+                            accentColor = AutoRadioGold,
+                            isActive = false,
+                            onClick = { actions?.onSelectRadioCountry(country) }
+                        )
+                    }
+                }
+            } else {
+                if (!directoryStationsError.isNullOrBlank()) {
+                    Text(
+                        text = directoryStationsError,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accents.amber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                }
+
+                if (isLoadingDirectoryStations && displayedStations.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(color = AutoRadioGold)
+                            Text(
+                                text = "${selectedCountry.name} istasyonları yükleniyor...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+                } else if (displayedStations.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Bu ülkede henüz istasyon bulunamadı.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.6f)
+                        )
+                    }
+                } else if (gridMode) {
+                    LazyVerticalGrid(
+                        state = stationGridState,
+                        columns = GridCells.Fixed(2),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        items(displayedStations, key = { it.id }) { station ->
+                            RadioStationDirectoryCard(
+                                station = station,
+                                isSelected = station.id == activeStation?.id,
+                                isPlaying = isPlaying && station.id == activeStation?.id,
+                                onSelect = { actions?.onSelectRadioStationWithQueue(station, displayedStations) },
+                                onToggleFavorite = { actions?.onToggleRadioFavorite(station) },
+                                accentColor = AutoRadioGold,
+                                compact = true
+                            )
+                        }
+                        if (hasMoreDirectoryStations || isLoadingDirectoryStations) {
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isLoadingDirectoryStations) {
+                                        CircularProgressIndicator(color = AutoRadioGold, modifier = Modifier.size(28.dp))
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { actions?.onLoadMoreRadioStations() },
+                                            border = BorderStroke(1.dp, AutoRadioGold.copy(alpha = 0.6f)),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("Daha Fazla İstasyon Yükle", color = AutoRadioGold)
+                                        }
+                                    }
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = station.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${station.countryWithFlag} • ${station.genre}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = stationListState,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        items(displayedStations, key = { it.id }) { station ->
+                            RadioStationDirectoryCard(
+                                station = station,
+                                isSelected = station.id == activeStation?.id,
+                                isPlaying = isPlaying && station.id == activeStation?.id,
+                                onSelect = { actions?.onSelectRadioStationWithQueue(station, displayedStations) },
+                                onToggleFavorite = { actions?.onToggleRadioFavorite(station) },
+                                accentColor = AutoRadioGold,
+                                compact = true
+                            )
+                        }
+                        if (hasMoreDirectoryStations || isLoadingDirectoryStations) {
+                            item(key = "load_more_footer") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isLoadingDirectoryStations) {
+                                        CircularProgressIndicator(color = AutoRadioGold, modifier = Modifier.size(28.dp))
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { actions?.onLoadMoreRadioStations() },
+                                            border = BorderStroke(1.dp, AutoRadioGold.copy(alpha = 0.6f)),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("Daha Fazla İstasyon Yükle", color = AutoRadioGold)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

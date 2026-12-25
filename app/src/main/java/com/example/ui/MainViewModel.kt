@@ -54,6 +54,7 @@ import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
 import com.example.data.local.UserPreferences
 import com.example.data.poi.PoiUiState
+import com.example.data.radio.RadioCountry
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.data.weather.WeatherUiState
@@ -132,6 +133,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SharingStarted.WhileSubscribed(5000),
             app.radioRepository.builtInStations
         )
+    val radioCountries: StateFlow<List<RadioCountry>> = app.radioRepository.countries
+    val isLoadingRadioCountries: StateFlow<Boolean> = app.radioRepository.isLoadingCountries
+    val radioCountriesError: StateFlow<String?> = app.radioRepository.countriesError
+    val selectedRadioCountry: StateFlow<RadioCountry?> = app.radioRepository.selectedCountry
+    val directoryRadioStations: StateFlow<List<RadioStation>> = app.radioRepository.directoryStations
+    val isLoadingDirectoryStations: StateFlow<Boolean> = app.radioRepository.isLoadingDirectoryStations
+    val hasMoreDirectoryStations: StateFlow<Boolean> = app.radioRepository.hasMoreDirectoryStations
+    val directoryStationsError: StateFlow<String?> = app.radioRepository.directoryStationsError
 
     private val _selectedChannelId = MutableStateFlow(app.tvChannelRepository.builtInChannels.first().id)
     val selectedChannelId: StateFlow<String> = _selectedChannelId.asStateFlow()
@@ -1188,14 +1197,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun loadRadioCountries(force: Boolean = false) {
+        viewModelScope.launch {
+            app.radioRepository.loadCountries(force = force)
+        }
+    }
+
+    fun selectRadioCountry(country: RadioCountry) {
+        viewModelScope.launch {
+            app.radioRepository.selectCountry(country)
+        }
+    }
+
+    fun backToRadioCountries() {
+        app.radioRepository.clearSelectedCountry()
+    }
+
+    fun loadMoreRadioStations() {
+        viewModelScope.launch {
+            app.radioRepository.loadMoreCountryStations()
+        }
+    }
+
+    fun searchRadioDirectory(query: String, countryCode: String? = null) {
+        viewModelScope.launch {
+            app.radioRepository.searchDirectoryStations(query, countryCode)
+        }
+    }
+
     fun toggleRadioFavorite(stationId: String) {
         viewModelScope.launch {
             app.radioRepository.toggleFavorite(stationId)
         }
     }
 
+    fun toggleRadioFavoriteStation(station: RadioStation) {
+        viewModelScope.launch {
+            app.radioRepository.toggleFavorite(station)
+        }
+    }
+
     fun connectRadioControllerIfNeeded() {
         ensureRadioController()
+    }
+
+    fun playRadioStationWithQueue(station: RadioStation, queue: List<RadioStation>) {
+        if (queue.isNotEmpty()) {
+            app.radioRepository.setPlaybackQueue(queue)
+        }
+        playRadioStation(station)
     }
 
     fun playRadioStation(station: RadioStation) {
@@ -1218,8 +1268,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun resolveRadioStationById(stationId: String): RadioStation? {
+        return directoryRadioStations.value.firstOrNull { it.id == stationId }
+            ?: app.radioRepository.playbackQueue.value.firstOrNull { it.id == stationId }
+            ?: radioStations.value.firstOrNull { it.id == stationId }
+    }
+
     fun toggleRadioPlayPause() {
-        val currentStation = radioStations.value.firstOrNull { it.id == _selectedRadioId.value }
+        val currentStation = resolveRadioStationById(_selectedRadioId.value)
+            ?: directoryRadioStations.value.firstOrNull()
             ?: radioStations.value.firstOrNull()
             ?: return
 
@@ -1249,7 +1306,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playAdjacentRadio(stationsInView: List<RadioStation>, step: Int) {
-        val pool = stationsInView.ifEmpty { radioStations.value }
+        val pool = stationsInView.ifEmpty {
+            app.radioRepository.playbackQueue.value.ifEmpty {
+                directoryRadioStations.value.ifEmpty { radioStations.value }
+            }
+        }
         if (pool.isEmpty()) return
         val currentIndex = pool.indexOfFirst { it.id == _selectedRadioId.value }
         val nextIndex = if (currentIndex == -1) {

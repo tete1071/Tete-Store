@@ -193,6 +193,14 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val tvChannels by viewModel.tvChannels.collectAsStateWithLifecycle()
     val selectedChannelId by viewModel.selectedChannelId.collectAsStateWithLifecycle()
     val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
+    val radioCountries by viewModel.radioCountries.collectAsStateWithLifecycle()
+    val isLoadingRadioCountries by viewModel.isLoadingRadioCountries.collectAsStateWithLifecycle()
+    val radioCountriesError by viewModel.radioCountriesError.collectAsStateWithLifecycle()
+    val selectedRadioCountry by viewModel.selectedRadioCountry.collectAsStateWithLifecycle()
+    val directoryRadioStations by viewModel.directoryRadioStations.collectAsStateWithLifecycle()
+    val isLoadingDirectoryStations by viewModel.isLoadingDirectoryStations.collectAsStateWithLifecycle()
+    val hasMoreDirectoryStations by viewModel.hasMoreDirectoryStations.collectAsStateWithLifecycle()
+    val directoryStationsError by viewModel.directoryStationsError.collectAsStateWithLifecycle()
     val selectedRadioId by viewModel.selectedRadioId.collectAsStateWithLifecycle()
     val isRadioPlaying by viewModel.isRadioPlaying.collectAsStateWithLifecycle()
     val isRadioBuffering by viewModel.isRadioBuffering.collectAsStateWithLifecycle()
@@ -594,15 +602,30 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             sleepTimerRemainingSec = sleepTimerRemainingSec,
                             isFullscreen = isAppFullscreen,
                             m3uImportState = m3uImportState,
+                            countries = radioCountries,
+                            isLoadingCountries = isLoadingRadioCountries,
+                            countriesError = radioCountriesError,
+                            selectedCountry = selectedRadioCountry,
+                            directoryStations = directoryRadioStations,
+                            isLoadingDirectoryStations = isLoadingDirectoryStations,
+                            hasMoreDirectoryStations = hasMoreDirectoryStations,
+                            directoryStationsError = directoryStationsError,
+                            onLoadCountries = { force -> viewModel.loadRadioCountries(force) },
+                            onSelectCountry = { country -> viewModel.selectRadioCountry(country) },
+                            onBackToCountries = { viewModel.backToRadioCountries() },
+                            onLoadMoreStations = { viewModel.loadMoreRadioStations() },
+                            onSearchDirectory = { query, code -> viewModel.searchRadioDirectory(query, code) },
                             onFullscreenChange = { isAppFullscreen = it },
                             onSelectEqualizer = { viewModel.setEqualizerPreset(it) },
                             onSelectSleepTimer = { viewModel.setSleepTimer(it) },
                             onConnectController = { viewModel.connectRadioControllerIfNeeded() },
                             onSelectStation = { viewModel.playRadioStation(it) },
+                            onSelectStationWithQueue = { st, queue -> viewModel.playRadioStationWithQueue(st, queue) },
                             onTogglePlayPause = { viewModel.toggleRadioPlayPause() },
                             onNextStation = { list -> viewModel.playAdjacentRadio(list, step = 1) },
                             onPrevStation = { list -> viewModel.playAdjacentRadio(list, step = -1) },
                             onToggleFavorite = { viewModel.toggleRadioFavorite(it) },
+                            onToggleFavoriteStation = { viewModel.toggleRadioFavoriteStation(it) },
                             onAddCustomStation = { name, cat, country, url ->
                                 viewModel.addCustomRadio(name, cat, country, url)
                             },

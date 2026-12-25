@@ -8,10 +8,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.media.M3uBatchResult
 import com.example.media.M3uEntry
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 private val Context.radioDataStore by preferencesDataStore(name = "world_radio_prefs")
@@ -20,6 +24,52 @@ class RadioRepository(private val context: Context) {
 
     private val customRadiosKey = stringPreferencesKey("custom_radios_json")
     private val favoriteRadiosKey = stringSetPreferencesKey("favorite_radio_ids")
+    private val favoriteRemoteRadiosKey = stringPreferencesKey("favorite_remote_radios_json")
+
+    private val radioBrowserApi = RadioBrowserApi()
+    private val cachePrefs = context.getSharedPreferences("radio_browser_cache", Context.MODE_PRIVATE)
+
+    private val _countries = MutableStateFlow<List<RadioCountry>>(emptyList())
+    val countries: StateFlow<List<RadioCountry>> = _countries.asStateFlow()
+
+    private val _isLoadingCountries = MutableStateFlow(false)
+    val isLoadingCountries: StateFlow<Boolean> = _isLoadingCountries.asStateFlow()
+
+    private val _countriesError = MutableStateFlow<String?>(null)
+    val countriesError: StateFlow<String?> = _countriesError.asStateFlow()
+
+    private val _selectedCountry = MutableStateFlow<RadioCountry?>(null)
+    val selectedCountry: StateFlow<RadioCountry?> = _selectedCountry.asStateFlow()
+
+    private val _directoryStations = MutableStateFlow<List<RadioStation>>(emptyList())
+    val directoryStations: StateFlow<List<RadioStation>> = _directoryStations.asStateFlow()
+
+    private val _isLoadingDirectoryStations = MutableStateFlow(false)
+    val isLoadingDirectoryStations: StateFlow<Boolean> = _isLoadingDirectoryStations.asStateFlow()
+
+    private val _hasMoreDirectoryStations = MutableStateFlow(false)
+    val hasMoreDirectoryStations: StateFlow<Boolean> = _hasMoreDirectoryStations.asStateFlow()
+
+    private val _directoryStationsError = MutableStateFlow<String?>(null)
+    val directoryStationsError: StateFlow<String?> = _directoryStationsError.asStateFlow()
+
+    private val _directorySearchQuery = MutableStateFlow("")
+    val directorySearchQuery: StateFlow<String> = _directorySearchQuery.asStateFlow()
+
+    private val _favoriteIds = MutableStateFlow<Set<String>>(emptySet())
+    val favoriteIds: StateFlow<Set<String>> = _favoriteIds.asStateFlow()
+
+    private val _playbackQueue = MutableStateFlow<List<RadioStation>>(emptyList())
+    val playbackQueue: StateFlow<List<RadioStation>> = _playbackQueue.asStateFlow()
+
+    private var currentCountryOffset: Int = 0
+    private var lastCountriesFetchAtMs: Long = 0L
+    private var countryStationsCache = HashMap<String, List<RadioStation>>()
+
+    init {
+        val cached = loadCachedCountries()
+        _countries.value = if (cached.isNotEmpty()) cached else buildFallbackCountries()
+    }
 
     val builtInStations: List<RadioStation> = listOf(
         // Türkiye
@@ -570,19 +620,366 @@ class RadioRepository(private val context: Context) {
     val stations: Flow<List<RadioStation>> = context.radioDataStore.data.map { prefs ->
         val rawJson = prefs[customRadiosKey].orEmpty()
         val favIds = prefs[favoriteRadiosKey].orEmpty()
+        val favRemoteJson = prefs[favoriteRemoteRadiosKey].orEmpty()
+        _favoriteIds.value = favIds
         val customList = parseCustomStations(rawJson)
-        (builtInStations + customList)
+        val favRemoteList = parseRemoteStations(favRemoteJson)
+        (builtInStations + customList + favRemoteList)
             .distinctBy { it.id }
             .map { it.copy(isFavorite = it.id in favIds) }
             .sortedByDescending { it.isFavorite }
     }
 
+    fun setPlaybackQueue(stations: List<RadioStation>) {
+        if (stations.isNotEmpty()) {
+            _playbackQueue.value = stations
+        }
+    }
+
+    suspend fun loadCountries(force: Boolean = false) {
+        if (_isLoadingCountries.value) return
+        val now = System.currentTimeMillis()
+        if (!force && lastCountriesFetchAtMs > 0L && now - lastCountriesFetchAtMs < 30 * 60 * 1000L && _countries.value.size > 20) {
+            return
+        }
+        _isLoadingCountries.value = true
+        _countriesError.value = null
+        val result = radioBrowserApi.fetchCountries()
+        result.onSuccess { fetched ->
+            if (fetched.isNotEmpty()) {
+                _countries.value = fetched
+                lastCountriesFetchAtMs = System.currentTimeMillis()
+                saveCachedCountries(fetched)
+            }
+        }.onFailure { err ->
+            if (_countries.value.size <= 20) {
+                _countries.value = buildFallbackCountries()
+            }
+            _countriesError.value = err.localizedMessage ?: "Dünya listesi yüklenemedi"
+        }
+        _isLoadingCountries.value = false
+    }
+
+    suspend fun selectCountry(country: RadioCountry, forceRefresh: Boolean = false) {
+        _selectedCountry.value = country
+        _directorySearchQuery.value = ""
+        _directoryStationsError.value = null
+        currentCountryOffset = 0
+
+        if (country.isoCode == RadioCountry.CODE_FAVORITES) {
+            val allKnown = stations.first().filter { it.isFavorite }
+            _directoryStations.value = allKnown
+            _hasMoreDirectoryStations.value = false
+            _isLoadingDirectoryStations.value = false
+            return
+        }
+
+        if (country.isoCode == RadioCountry.CODE_CUSTOM) {
+            val customOnly = stations.first().filter { it.isCustom }
+            _directoryStations.value = customOnly
+            _hasMoreDirectoryStations.value = false
+            _isLoadingDirectoryStations.value = false
+            return
+        }
+
+        val favIds = context.radioDataStore.data.first()[favoriteRadiosKey].orEmpty()
+        val builtInForCountry = builtInForIso(country.isoCode).map { it.copy(isFavorite = it.id in favIds) }
+
+        val cacheKey = country.isoCode.uppercase(Locale.ROOT)
+        if (!forceRefresh) {
+            val cached = countryStationsCache[cacheKey]
+            if (!cached.isNullOrEmpty()) {
+                val merged = mergeStations(builtInForCountry, cached, favIds)
+                _directoryStations.value = merged
+                _hasMoreDirectoryStations.value = cached.size < country.stationCount
+                currentCountryOffset = cached.size
+                _isLoadingDirectoryStations.value = false
+                return
+            }
+        }
+
+        _directoryStations.value = builtInForCountry
+        _isLoadingDirectoryStations.value = true
+        val res = radioBrowserApi.fetchStationsByCountry(country.isoCode, offset = 0, limit = PAGE_SIZE)
+        res.onSuccess { fetched ->
+            currentCountryOffset = fetched.size
+            countryStationsCache[cacheKey] = fetched
+            val merged = mergeStations(builtInForCountry, fetched, favIds)
+            _directoryStations.value = merged
+            _hasMoreDirectoryStations.value = fetched.size >= PAGE_SIZE
+        }.onFailure { err ->
+            _directoryStationsError.value = if (builtInForCountry.isNotEmpty()) {
+                "Çevrimdışı: kayıtlı ${builtInForCountry.size} istasyon gösteriliyor"
+            } else {
+                "İstasyonlar yüklenemedi (${err.localizedMessage ?: "bağlantı hatası"})"
+            }
+            _hasMoreDirectoryStations.value = false
+        }
+        _isLoadingDirectoryStations.value = false
+    }
+
+    suspend fun loadMoreCountryStations() {
+        val country = _selectedCountry.value ?: return
+        if (country.isSpecialShortcut || country.isoCode == RadioCountry.CODE_SEARCH) return
+        if (_isLoadingDirectoryStations.value || !_hasMoreDirectoryStations.value) return
+        if (_directorySearchQuery.value.isNotBlank()) return
+
+        _isLoadingDirectoryStations.value = true
+        _directoryStationsError.value = null
+        val favIds = context.radioDataStore.data.first()[favoriteRadiosKey].orEmpty()
+        val cacheKey = country.isoCode.uppercase(Locale.ROOT)
+        val res = radioBrowserApi.fetchStationsByCountry(country.isoCode, offset = currentCountryOffset, limit = PAGE_SIZE)
+        res.onSuccess { fetched ->
+            currentCountryOffset += fetched.size
+            val existingRemote = countryStationsCache[cacheKey].orEmpty()
+            val combinedRemote = (existingRemote + fetched).distinctBy { it.streamUrl.lowercase(Locale.ROOT) }
+            countryStationsCache[cacheKey] = combinedRemote
+            val builtInForCountry = builtInForIso(country.isoCode)
+            _directoryStations.value = mergeStations(builtInForCountry, combinedRemote, favIds)
+            _hasMoreDirectoryStations.value = fetched.size >= PAGE_SIZE
+        }.onFailure {
+            _hasMoreDirectoryStations.value = false
+        }
+        _isLoadingDirectoryStations.value = false
+    }
+
+    suspend fun searchDirectoryStations(query: String, countryCode: String? = null) {
+        val clean = query.trim()
+        _directorySearchQuery.value = clean
+        if (clean.isEmpty()) {
+            val selected = _selectedCountry.value
+            if (selected != null && selected.isoCode != RadioCountry.CODE_SEARCH) {
+                selectCountry(selected)
+            } else {
+                _selectedCountry.value = null
+                _directoryStations.value = emptyList()
+            }
+            return
+        }
+
+        val effectiveCountry = countryCode?.takeIf {
+            it.isNotBlank() &&
+                it != RadioCountry.CODE_FAVORITES &&
+                it != RadioCountry.CODE_CUSTOM &&
+                it != RadioCountry.CODE_SEARCH
+        }
+        if (effectiveCountry == null) {
+            _selectedCountry.value = RadioCountry(
+                name = "\"$clean\"",
+                isoCode = RadioCountry.CODE_SEARCH,
+                stationCount = 0,
+                flag = "🔍"
+            )
+        }
+
+        _isLoadingDirectoryStations.value = true
+        _directoryStationsError.value = null
+        val favIds = context.radioDataStore.data.first()[favoriteRadiosKey].orEmpty()
+        val localMatches = builtInStations.filter { st ->
+            (effectiveCountry == null || countryNameToIsoFallback(st.country).equals(effectiveCountry, ignoreCase = true)) &&
+                (st.name.contains(clean, ignoreCase = true) || st.genre.contains(clean, ignoreCase = true))
+        }
+        val res = radioBrowserApi.searchStations(clean, countryCode = effectiveCountry, limit = 200)
+        res.onSuccess { fetched ->
+            _directoryStations.value = mergeStations(localMatches, fetched, favIds)
+            _hasMoreDirectoryStations.value = false
+        }.onFailure {
+            _directoryStations.value = localMatches.map { it.copy(isFavorite = it.id in favIds) }
+            if (localMatches.isEmpty()) {
+                _directoryStationsError.value = "Arama sırasında bağlantı hatası oluştu"
+            }
+            _hasMoreDirectoryStations.value = false
+        }
+        _isLoadingDirectoryStations.value = false
+    }
+
+    fun clearSelectedCountry() {
+        _selectedCountry.value = null
+        _directorySearchQuery.value = ""
+        _directoryStationsError.value = null
+        _hasMoreDirectoryStations.value = false
+    }
+
     suspend fun toggleFavorite(id: String) {
         context.radioDataStore.edit { prefs ->
             val current = prefs[favoriteRadiosKey].orEmpty().toMutableSet()
-            if (id in current) current.remove(id) else current.add(id)
+            val removed = if (id in current) {
+                current.remove(id)
+                true
+            } else {
+                current.add(id)
+                false
+            }
             prefs[favoriteRadiosKey] = current
+            if (removed && id.startsWith("rb_")) {
+                val remotes = parseRemoteStations(prefs[favoriteRemoteRadiosKey].orEmpty()).filterNot { it.id == id }
+                prefs[favoriteRemoteRadiosKey] = encodeStationsJson(remotes)
+            }
+            _favoriteIds.value = current
         }
+        refreshDirectoryFavoriteFlags()
+    }
+
+    suspend fun toggleFavorite(station: RadioStation) {
+        context.radioDataStore.edit { prefs ->
+            val current = prefs[favoriteRadiosKey].orEmpty().toMutableSet()
+            val remotes = parseRemoteStations(prefs[favoriteRemoteRadiosKey].orEmpty()).toMutableList()
+            if (station.id in current) {
+                current.remove(station.id)
+                remotes.removeAll { it.id == station.id }
+            } else {
+                current.add(station.id)
+                val isBuiltInOrCustom = builtInStations.any { it.id == station.id } || station.isCustom
+                if (!isBuiltInOrCustom && remotes.none { it.id == station.id }) {
+                    remotes.add(0, station.copy(isFavorite = true))
+                }
+            }
+            prefs[favoriteRadiosKey] = current
+            prefs[favoriteRemoteRadiosKey] = encodeStationsJson(remotes.take(250))
+            _favoriteIds.value = current
+        }
+        refreshDirectoryFavoriteFlags()
+    }
+
+    private fun refreshDirectoryFavoriteFlags() {
+        val favs = _favoriteIds.value
+        _directoryStations.value = _directoryStations.value.map { it.copy(isFavorite = it.id in favs) }
+    }
+
+    private fun builtInForIso(isoCode: String): List<RadioStation> {
+        val target = isoCode.trim().uppercase(Locale.ROOT)
+        return builtInStations.filter { st ->
+            val stIso = st.countryCode.ifBlank { countryNameToIsoFallback(st.country) }
+            stIso.equals(target, ignoreCase = true)
+        }
+    }
+
+    private fun mergeStations(
+        primary: List<RadioStation>,
+        remote: List<RadioStation>,
+        favIds: Set<String>
+    ): List<RadioStation> {
+        val seenUrls = HashSet<String>()
+        val seenIds = HashSet<String>()
+        val out = ArrayList<RadioStation>(primary.size + remote.size)
+        (primary + remote).forEach { st ->
+            val urlKey = st.streamUrl.trim().lowercase(Locale.ROOT)
+            if (seenIds.add(st.id) && seenUrls.add(urlKey)) {
+                out.add(st.copy(isFavorite = st.id in favIds))
+            }
+        }
+        return out
+    }
+
+    private fun buildFallbackCountries(): List<RadioCountry> {
+        return builtInStations
+            .groupBy { it.countryCode.ifBlank { countryNameToIsoFallback(it.country) }.ifBlank { it.country } }
+            .map { (key, list) ->
+                val sample = list.first()
+                val iso = sample.countryCode.ifBlank { countryNameToIsoFallback(sample.country) }
+                RadioCountry(
+                    name = sample.country,
+                    isoCode = iso.ifBlank { key },
+                    stationCount = list.size,
+                    flag = if (iso.length == 2) isoCodeToFlag(iso) else countryFlagFor(sample.country)
+                )
+            }
+            .sortedWith(
+                compareByDescending<RadioCountry> { it.isoCode.equals("TR", ignoreCase = true) }
+                    .thenByDescending { it.stationCount }
+            )
+    }
+
+    private fun saveCachedCountries(list: List<RadioCountry>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { c ->
+                arr.put(
+                    JSONObject().apply {
+                        put("name", c.name)
+                        put("iso", c.isoCode)
+                        put("count", c.stationCount)
+                        put("flag", c.flag)
+                    }
+                )
+            }
+            cachePrefs.edit().putString("countries_json", arr.toString()).apply()
+        }
+    }
+
+    private fun loadCachedCountries(): List<RadioCountry> {
+        val raw = cachePrefs.getString("countries_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val iso = obj.optString("iso")
+                    val name = obj.optString("name")
+                    val count = obj.optInt("count", 0)
+                    if (name.isBlank() || count <= 0) continue
+                    add(
+                        RadioCountry(
+                            name = name,
+                            isoCode = iso,
+                            stationCount = count,
+                            flag = obj.optString("flag").ifBlank { isoCodeToFlag(iso) }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseRemoteStations(json: String): List<RadioStation> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(json)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    val url = obj.optString("streamUrl")
+                    if (id.isBlank() || name.isBlank() || url.isBlank()) continue
+                    add(
+                        RadioStation(
+                            id = id,
+                            name = name,
+                            category = obj.optString("category", "Dünya"),
+                            country = obj.optString("country", "Dünya"),
+                            genre = obj.optString("genre", "Canlı Yayın"),
+                            streamUrl = url,
+                            isCustom = false,
+                            isFavorite = true,
+                            countryCode = obj.optString("countryCode", ""),
+                            bitrateKbps = obj.optInt("bitrateKbps", 0),
+                            codec = obj.optString("codec", "")
+                        )
+                    )
+                }
+            }.distinctBy { it.id }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStationsJson(list: List<RadioStation>): String {
+        val array = JSONArray()
+        list.forEach { station ->
+            array.put(
+                JSONObject().apply {
+                    put("id", station.id)
+                    put("name", station.name)
+                    put("category", station.category)
+                    put("country", station.country)
+                    put("genre", station.genre)
+                    put("streamUrl", station.streamUrl)
+                    put("countryCode", station.countryCode)
+                    put("bitrateKbps", station.bitrateKbps)
+                    put("codec", station.codec)
+                }
+            )
+        }
+        return array.toString()
     }
 
     suspend fun addCustomStation(
@@ -769,6 +1166,8 @@ class RadioRepository(private val context: Context) {
         const val CAT_CLASSICAL = "Klasik Müzik"
         const val CAT_POP = "Pop & Dünya"
         const val CAT_CUSTOM = "Özel İstasyonlar"
+
+        private const val PAGE_SIZE = 250
 
         val orderedCategories: List<String> = listOf(
             CAT_TURKEY,
