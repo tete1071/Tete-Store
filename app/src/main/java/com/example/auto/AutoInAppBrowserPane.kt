@@ -574,16 +574,7 @@ fun AutoPersistentBrowserOverlay(
     }
 
     val compact = slot?.compact == true
-    val slotWidthDp = if (bounds != null) with(density) { bounds.width.toDp().value } else 640f
-    val slotHeightDp = if (bounds != null) with(density) { bounds.height.toDp().value } else 420f
-    val panelZoom = if (activeIsMusic) {
-        val widthScale = slotWidthDp / 880f
-        val heightScale = slotHeightDp / 520f
-        val raw = minOf(widthScale, heightScale)
-        if (compact) raw.coerceIn(0.56f, 0.84f) else raw.coerceIn(0.68f, 0.94f)
-    } else {
-        1.0f
-    }
+    val panelZoom = 1.0f
     val latestIsMusic by rememberUpdatedState(activeIsMusic)
     val latestPanelZoom by rememberUpdatedState(panelZoom)
     val latestCompact by rememberUpdatedState(compact)
@@ -592,7 +583,7 @@ fun AutoPersistentBrowserOverlay(
         { targetView ->
             targetView?.post {
                 runCatching {
-                    val desiredTextZoom = if (compact && activeIsMusic) 90 else 100
+                    val desiredTextZoom = 100
                     if (targetView.settings.textZoom != desiredTextZoom) {
                         targetView.settings.textZoom = desiredTextZoom
                     }
@@ -1346,10 +1337,10 @@ fun AutoPersistentBrowserOverlay(
                                         mediaPlaybackRequiresUserGesture = false
                                         javaScriptCanOpenWindowsAutomatically = false
                                         setSupportMultipleWindows(false)
-                                        loadWithOverviewMode = true
+                                        loadWithOverviewMode = false
                                         useWideViewPort = true
                                         layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
-                                        textZoom = if (latestCompact && latestIsMusic) 90 else 100
+                                        textZoom = 100
                                         setSupportZoom(false)
                                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         cacheMode = WebSettings.LOAD_DEFAULT

@@ -515,17 +515,15 @@ object AutoWebMediaJs {
      * YouTube & YouTube Music fit cleanly edge-to-edge inside the Android Auto side panel
      * without horizontal clipping, oversized desktop sidebars, or full-screen song takeovers.
      */
-    fun fitToPanelJs(isMusic: Boolean, zoom: Float, compact: Boolean): String {
-        val safeZoom = if (isMusic) {
-            "%.2f".format(java.util.Locale.US, zoom.coerceIn(0.55f, 1.0f))
-        } else {
-            "1"
-        }
+    fun fitToPanelJs(isMusic: Boolean, zoom: Float = 1.0f, compact: Boolean = false): String {
         val navH = if (compact) "44px" else "52px"
         val playerH = if (compact) "52px" else "58px"
+        val cardWidth = if (compact) "clamp(112px, 31vw, 152px)" else "clamp(138px, 22vw, 188px)"
+        val shelfRowWidth = if (compact) "min(88vw, 340px)" else "min(86vw, 440px)"
         val musicCss = if (isMusic) {
             """
-            #guide-wrapper, #guide, ytmusic-guide-renderer, tp-yt-app-drawer,
+            #guide-wrapper, #guide, #mini-guide, #mini-guide-background,
+            ytmusic-guide-renderer, tp-yt-app-drawer,
             ytmusic-mealbar-promo-renderer, ytmusic-promo-banner-renderer,
             ytmusic-upsell-dialog-renderer,
             ytmusic-nav-bar #left-content #guide-button,
@@ -533,6 +531,8 @@ object AutoWebMediaJs {
             ytmusic-nav-bar #right-content ytmusic-settings-button,
             ytmusic-nav-bar #right-content .cast-button,
             ytmusic-nav-bar #right-content tp-yt-paper-icon-button[aria-label*="Cast" i],
+            ytmusic-carousel-shelf-renderer .previous-items-button,
+            ytmusic-carousel-shelf-renderer .next-items-button,
             ytmusic-chip-cloud-renderer .right-arrow,
             ytmusic-chip-cloud-renderer .left-arrow {
                 display: none !important;
@@ -540,8 +540,19 @@ object AutoWebMediaJs {
                 max-width: 0 !important;
                 visibility: hidden !important;
             }
-            ytmusic-app, ytmusic-app-layout {
+            ${if (compact) """
+            ytmusic-player-bar #right-controls .volume-slider,
+            ytmusic-player-bar #right-controls ytmusic-cast-button,
+            ytmusic-player-bar #right-controls .right-controls-buttons .expand-button,
+            ytmusic-player-bar #right-controls .right-controls-buttons tp-yt-paper-icon-button.volume,
+            ytmusic-player-bar .middle-controls-buttons,
+            ytmusic-player-bar .time-info {
+                display: none !important;
+            }
+            """ else ""}
+            html, body, ytmusic-app, ytmusic-app-layout {
                 --ytmusic-guide-width: 0px !important;
+                --ytmusic-mini-guide-width: 0px !important;
                 --ytmusic-scrollbar-width: 0px !important;
                 --ytmusic-content-width: 100% !important;
                 --ytmusic-nav-bar-height: $navH !important;
@@ -555,7 +566,16 @@ object AutoWebMediaJs {
                 margin-left: 0 !important;
                 margin-right: 0 !important;
                 width: 100% !important;
-                max-width: 100% !important;
+                max-width: 100vw !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+                overflow-x: hidden !important;
+            }
+            ytmusic-app-layout > #content,
+            ytmusic-app-layout[is-bauhaus-sidenav-enabled] > #content,
+            ytmusic-app-layout[guide-persistent-and-visible] > #content {
+                margin-left: 0 !important;
+                padding-left: 0 !important;
             }
             ytmusic-nav-bar {
                 position: fixed !important;
@@ -564,42 +584,61 @@ object AutoWebMediaJs {
                 right: 0 !important;
                 height: $navH !important;
                 width: 100% !important;
-                max-width: 100% !important;
+                max-width: 100vw !important;
                 padding: 0 8px !important;
+                display: flex !important;
+                align-items: center !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
                 z-index: 120 !important;
             }
             ytmusic-nav-bar #left-content {
+                flex: 0 0 auto !important;
                 min-width: 0 !important;
-                margin-right: 4px !important;
+                margin-right: 6px !important;
             }
             ytmusic-nav-bar #left-content .logo,
             ytmusic-nav-bar #left-content img {
-                height: 20px !important;
+                height: ${if (compact) "20px" else "24px"} !important;
                 width: auto !important;
             }
             ytmusic-nav-bar #center-content {
-                margin-left: 4px !important;
+                margin-left: 0 !important;
                 margin-right: 4px !important;
                 padding: 0 !important;
                 min-width: 0 !important;
                 max-width: 100% !important;
                 flex: 1 1 auto !important;
+                display: flex !important;
+                align-items: center !important;
+                overflow-x: auto !important;
+                overflow-y: hidden !important;
+                scrollbar-width: none !important;
+            }
+            ytmusic-nav-bar #center-content::-webkit-scrollbar {
+                display: none !important;
             }
             ytmusic-pivot-bar-renderer {
+                display: flex !important;
+                flex-wrap: nowrap !important;
                 gap: 4px !important;
+                min-width: 0 !important;
             }
             ytmusic-pivot-bar-item-renderer {
-                padding: 0 8px !important;
-                font-size: 13px !important;
+                padding: 0 ${if (compact) "6px" else "10px"} !important;
+                font-size: ${if (compact) "13px" else "14px"} !important;
                 white-space: nowrap !important;
+                flex: 0 0 auto !important;
             }
             ytmusic-search-box {
                 min-width: 0 !important;
-                max-width: 240px !important;
+                max-width: ${if (compact) "160px" else "280px"} !important;
                 width: auto !important;
                 flex: 1 1 auto !important;
+                margin: 0 !important;
             }
             ytmusic-nav-bar #right-content {
+                flex: 0 0 auto !important;
                 min-width: 0 !important;
                 margin-left: 4px !important;
             }
@@ -610,20 +649,23 @@ object AutoWebMediaJs {
             ytmusic-search-page,
             ytmusic-section-list-renderer,
             ytmusic-browse-response #contents,
+            ytmusic-browse-response #header,
             ytmusic-search-page #contents {
-                padding-left: 8px !important;
-                padding-right: 8px !important;
+                padding-left: ${if (compact) "6px" else "10px"} !important;
+                padding-right: ${if (compact) "6px" else "10px"} !important;
                 margin-left: 0 !important;
                 margin-right: 0 !important;
-                max-width: 100% !important;
+                max-width: 100vw !important;
                 width: 100% !important;
+                min-width: 0 !important;
                 box-sizing: border-box !important;
             }
             ytmusic-app-layout > #content {
                 padding-top: $navH !important;
-                padding-bottom: $playerH !important;
+                padding-bottom: calc($playerH + 8px) !important;
             }
             ytmusic-carousel-shelf-renderer,
+            ytmusic-carousel-renderer,
             ytmusic-shelf-renderer,
             ytmusic-grid-renderer,
             ytmusic-chip-cloud-renderer {
@@ -631,24 +673,53 @@ object AutoWebMediaJs {
                 padding: 0 !important;
                 max-width: 100% !important;
                 width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+            }
+            ytmusic-chip-cloud-renderer #chips,
+            ytmusic-carousel-renderer #items-wrapper {
+                max-width: 100% !important;
+                width: 100% !important;
+                overflow-x: auto !important;
+                overflow-y: hidden !important;
+                -webkit-overflow-scrolling: touch !important;
+                scrollbar-width: none !important;
+            }
+            ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar,
+            ytmusic-carousel-renderer #items-wrapper::-webkit-scrollbar {
+                display: none !important;
             }
             ytmusic-carousel-shelf-basic-header-renderer {
                 padding: 4px 0 6px 0 !important;
                 margin: 0 !important;
+                max-width: 100% !important;
             }
             ytmusic-carousel-shelf-basic-header-renderer h2,
             ytmusic-carousel-shelf-basic-header-renderer .title {
-                font-size: 18px !important;
+                font-size: ${if (compact) "16px" else "19px"} !important;
                 line-height: 22px !important;
             }
             ytmusic-two-row-item-renderer {
-                width: ${if (compact) "128px" else "152px"} !important;
-                min-width: ${if (compact) "120px" else "140px"} !important;
-                max-width: ${if (compact) "138px" else "164px"} !important;
+                width: $cardWidth !important;
+                min-width: $cardWidth !important;
+                max-width: $cardWidth !important;
+                flex: 0 0 auto !important;
             }
-            ytmusic-responsive-list-item-renderer {
+            ytmusic-two-row-item-renderer .title {
+                font-size: ${if (compact) "13px" else "14px"} !important;
+                line-height: 17px !important;
+            }
+            ytmusic-two-row-item-renderer .subtitle {
+                font-size: ${if (compact) "11px" else "12px"} !important;
+                line-height: 15px !important;
+            }
+            ytmusic-responsive-list-item-renderer,
+            ytmusic-responsive-list-item-renderer.ytmusic-carousel {
                 padding: 4px 6px !important;
-                min-height: 46px !important;
+                min-height: 48px !important;
+                max-width: $shelfRowWidth !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
             }
             ytmusic-player-bar {
                 position: fixed !important;
@@ -656,16 +727,27 @@ object AutoWebMediaJs {
                 right: 0 !important;
                 bottom: 0 !important;
                 width: 100% !important;
+                max-width: 100vw !important;
                 height: $playerH !important;
+                padding: 0 6px !important;
+                box-sizing: border-box !important;
                 z-index: 120 !important;
             }
             ytmusic-player-bar .middle-controls {
                 min-width: 0 !important;
+                flex: 1 1 auto !important;
                 overflow: hidden !important;
             }
             ytmusic-player-bar .middle-controls .content-info-wrapper {
                 cursor: default !important;
                 min-width: 0 !important;
+                max-width: 100% !important;
+            }
+            ytmusic-player-bar .left-controls {
+                flex: 0 0 auto !important;
+            }
+            ytmusic-player-bar .right-controls {
+                flex: 0 0 auto !important;
             }
             /* Keep player page strictly inside the frame below top nav & above player bar */
             ytmusic-player-page {
@@ -834,8 +916,8 @@ object AutoWebMediaJs {
                     var css = '$escapedCss';
                     if (st.textContent !== css) { st.textContent = css; }
                     if (document.documentElement) {
-                        if (document.documentElement.style.zoom !== '$safeZoom') {
-                            document.documentElement.style.zoom = '$safeZoom';
+                        if (document.documentElement.style.zoom !== '1') {
+                            document.documentElement.style.zoom = '1';
                         }
                         if (document.documentElement.style.overflowX !== 'hidden') {
                             document.documentElement.style.overflowX = 'hidden';

@@ -113,6 +113,8 @@ import com.example.YolDostuApplication
 import com.example.auto.mirror.InstalledAppEntry
 import com.example.auto.mirror.MirrorState
 import com.example.auto.mirror.ScreenMirrorService
+import com.example.media.AutoWebMediaJs
+import kotlinx.coroutines.delay
 import com.example.location.TelemetryState
 import com.example.ui.theme.LocalCockpitAccents
 
@@ -697,8 +699,9 @@ fun StrictInAppYouTubeWebView(
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     mediaPlaybackRequiresUserGesture = false
-                    loadWithOverviewMode = true
+                    loadWithOverviewMode = false
                     useWideViewPort = true
+                    textZoom = 100
                     builtInZoomControls = false
                     displayZoomControls = false
                     setSupportMultipleWindows(false)
@@ -724,6 +727,12 @@ fun StrictInAppYouTubeWebView(
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         onProgressChanged(100)
+                        if (url?.contains("music.youtube.com") == true) {
+                            view?.evaluateJavascript(
+                                AutoWebMediaJs.fitToPanelJs(isMusic = true, zoom = 1.0f, compact = false),
+                                null
+                            )
+                        }
                     }
 
                     override fun shouldOverrideUrlLoading(
@@ -782,6 +791,23 @@ fun StrictInAppYouTubeWebView(
             }
             if (targetUrl.isNotBlank() && (wv.url != targetUrl || uaChanged)) {
                 wv.loadUrl(targetUrl)
+            }
+        }
+    }
+
+    // Re-apply responsive edge-to-edge layout CSS after YT Music SPA route updates
+    LaunchedEffect(webView, useDesktopUserAgent) {
+        val wv = webView ?: return@LaunchedEffect
+        if (!useDesktopUserAgent) return@LaunchedEffect
+        while (true) {
+            delay(1_200L)
+            runCatching {
+                if (wv.url?.contains("music.youtube.com") == true) {
+                    wv.evaluateJavascript(
+                        AutoWebMediaJs.fitToPanelJs(isMusic = true, zoom = 1.0f, compact = false),
+                        null
+                    )
+                }
             }
         }
     }
