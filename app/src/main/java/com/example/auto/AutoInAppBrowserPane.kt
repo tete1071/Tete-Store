@@ -1321,7 +1321,7 @@ fun AutoPersistentBrowserOverlay(
                                     )
                                     // Hardware layer is required for Chromium HTML5 <video> texture compositing on Android Auto.
                                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    setBackgroundColor(android.graphics.Color.parseColor("#030303"))
                                     isVerticalScrollBarEnabled = true
                                     isHorizontalScrollBarEnabled = false
                                     isScrollbarFadingEnabled = false
