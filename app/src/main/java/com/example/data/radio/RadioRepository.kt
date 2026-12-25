@@ -66,11 +66,6 @@ class RadioRepository(private val context: Context) {
     private var lastCountriesFetchAtMs: Long = 0L
     private var countryStationsCache = HashMap<String, List<RadioStation>>()
 
-    init {
-        val cached = loadCachedCountries()
-        _countries.value = if (cached.isNotEmpty()) cached else buildFallbackCountries()
-    }
-
     val builtInStations: List<RadioStation> = listOf(
         // Türkiye
         RadioStation(
@@ -616,6 +611,11 @@ class RadioRepository(private val context: Context) {
             streamUrl = "https://cbcliveradio2-lh.akamaihd.net/i/CBCR2_HFX@382379/master.m3u8"
         )
     )
+
+    init {
+        val cached = loadCachedCountries()
+        _countries.value = if (cached.isNotEmpty()) cached else buildFallbackCountries()
+    }
 
     val stations: Flow<List<RadioStation>> = context.radioDataStore.data.map { prefs ->
         val rawJson = prefs[customRadiosKey].orEmpty()
