@@ -5,8 +5,11 @@ import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -102,6 +106,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +118,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -160,6 +166,7 @@ import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
 import com.example.data.local.MapTileStyle
 import com.example.data.local.RoutePinEntity
+import com.example.data.local.SpeedometerStyle
 import com.example.data.local.UserPreferences
 import com.example.data.poi.NearbyPoi
 import com.example.data.poi.PoiUiState
@@ -264,6 +271,8 @@ interface AutoSurfaceActions {
     fun onSetRightPanelContent(content: AutoRightPanelContent)
     fun onSetAutoRightPanelMode(mode: AutoRightPanelMode)
     fun onSetAutoHomeLayout(layout: AutoHomeLayout)
+    fun onSetSpeedometerStyle(style: SpeedometerStyle)
+    fun onToggleAutoHideCockpitChrome()
     fun onOpenBrowserFullscreen(isMusic: Boolean)
     fun onSetPipMode(mode: AutoPipMode)
     fun onArmLaunchTimer()
@@ -310,6 +319,31 @@ fun AutoSurfaceCockpit(
         surfaceState.expandBrowserOnAppsOpen
     val isFullScreenChrome = isFullScreenTvOrMap || isBrowserFullscreen || isHtmlVideoFullscreen
 
+    val anyBlockingOverlay = isFullScreenTvOrMap ||
+        surfaceState.showStyleDialog ||
+        surfaceState.showBrandSplash ||
+        surfaceState.showEmergencyOverlay ||
+        surfaceState.showNavigationSearch ||
+        surfaceState.showMainMenu ||
+        surfaceState.voiceUiState.isVisible
+
+    var isChromeAutoHidden by remember { mutableStateOf(false) }
+    var lastInteractionTick by remember { mutableIntStateOf(0) }
+    val canAutoHideChrome = surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED &&
+        !isFullScreenChrome &&
+        userPrefs.autoHideCockpitChrome &&
+        !anyBlockingOverlay
+
+    LaunchedEffect(lastInteractionTick, canAutoHideChrome) {
+        if (canAutoHideChrome) {
+            delay(6_000L)
+            isChromeAutoHidden = true
+        } else {
+            isChromeAutoHidden = false
+        }
+    }
+    val isCalmHidden = canAutoHideChrome && isChromeAutoHidden
+
     val rect = surfaceState.visibleArea
     val hasValidRect = rect != null &&
         rect.width() > 40 &&
@@ -318,26 +352,44 @@ fun AutoSurfaceCockpit(
         surfaceState.surfaceHeight > 0
 
     // Keep padding minimal and responsive so there's never a forced side block;
-    // when ActionStrip auto-hides, visibleArea expands smoothly to full edge-to-edge.
-    val targetTop = if (isFullScreenChrome) {
-        0.dp
-    } else if (hasValidRect && rect != null) {
-        with(density) { (rect.top - 4).coerceIn(0, 120).toDp() }.coerceAtLeast(8.dp)
-    } else {
-        10.dp
+    // when ActionStrip or cockpit chrome auto-hides, the cockpit expands smoothly edge-to-edge.
+    val targetTop = when {
+        isFullScreenChrome -> 0.dp
+        isCalmHidden -> 4.dp
+        hasValidRect && rect != null -> with(density) { (rect.top - 4).coerceIn(0, 120).toDp() }.coerceAtLeast(8.dp)
+        else -> 10.dp
     }
-    val targetBottom = if (isFullScreenChrome) 0.dp else 10.dp
-    val targetHorizontal = if (isFullScreenChrome) 0.dp else 12.dp
+    val targetBottom = when {
+        isFullScreenChrome -> 0.dp
+        isCalmHidden -> 4.dp
+        else -> 10.dp
+    }
+    val targetHorizontal = when {
+        isFullScreenChrome -> 0.dp
+        isCalmHidden -> 6.dp
+        else -> 12.dp
+    }
 
-    val padTop by animateDpAsState(targetValue = targetTop, label = "autoPadTop")
-    val padBottom by animateDpAsState(targetValue = targetBottom, label = "autoPadBottom")
-    val padHorizontal by animateDpAsState(targetValue = targetHorizontal, label = "autoPadHorizontal")
+    val padTop by animateDpAsState(targetValue = targetTop, animationSpec = tween(320), label = "autoPadTop")
+    val padBottom by animateDpAsState(targetValue = targetBottom, animationSpec = tween(320), label = "autoPadBottom")
+    val padHorizontal by animateDpAsState(targetValue = targetHorizontal, animationSpec = tween(320), label = "autoPadHorizontal")
 
     CompositionLocalProvider(LocalAutoBrowserSlotController provides browserSlotController) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.pressed }) {
+                                lastInteractionTick++
+                                isChromeAutoHidden = false
+                            }
+                        }
+                    }
+                }
                 .onGloballyPositioned { coords ->
                     browserSlotController.rootOriginInRoot = coords.positionInRoot()
                 }
@@ -355,21 +407,29 @@ fun AutoSurfaceCockpit(
             // Fill the empty top-left black band next to Android Auto's system ActionStrip
             if (!isFullScreenChrome && hasValidRect && rect != null && rect.top >= 40) {
                 val topStripHeight = with(density) { (rect.top - 10).coerceIn(32, 46).toDp() }
-                AutoTopGlassStatusStrip(
-                    badge = userPrefs.carBrandBadge,
-                    modelLabel = userPrefs.carModelLabel,
-                    licensePlate = userPrefs.licensePlate,
-                    weatherState = weatherState,
-                    isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
-                    isRadioPlaying = surfaceState.isRadioPlaying,
-                    webMediaState = webMediaState,
-                    activeLayout = userPrefs.autoHomeLayout,
+                AnimatedVisibility(
+                    visible = !isCalmHidden,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(420)),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth()
                         .padding(start = 12.dp, top = 5.dp, end = 248.dp)
-                        .height(topStripHeight)
-                )
+                ) {
+                    AutoTopGlassStatusStrip(
+                        badge = userPrefs.carBrandBadge,
+                        modelLabel = userPrefs.carModelLabel,
+                        licensePlate = userPrefs.licensePlate,
+                        weatherState = weatherState,
+                        isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
+                        isRadioPlaying = surfaceState.isRadioPlaying,
+                        webMediaState = webMediaState,
+                        activeLayout = userPrefs.autoHomeLayout,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(topStripHeight)
+                    )
+                }
             }
 
         Box(
@@ -532,6 +592,8 @@ fun AutoSurfaceCockpit(
                                 isRadioPlaying = surfaceState.isRadioPlaying,
                                 activeTheme = userPrefs.themePreset,
                                 activeLayout = userPrefs.autoHomeLayout,
+                                speedometerStyle = userPrefs.speedometerStyle,
+                                isChromeAutoHidden = isCalmHidden,
                                 carBrandBadge = userPrefs.carBrandBadge,
                                 carModelLabel = userPrefs.carModelLabel,
                                 licensePlate = userPrefs.licensePlate,
@@ -556,6 +618,8 @@ fun AutoSurfaceCockpit(
                                 pipMode = surfaceState.pipMode,
                                 activeTheme = userPrefs.themePreset,
                                 activeLayout = userPrefs.autoHomeLayout,
+                                speedometerStyle = userPrefs.speedometerStyle,
+                                isChromeAutoHidden = isCalmHidden,
                                 rightPanelMode = userPrefs.autoRightPanelMode,
                                 rightPanelOverride = surfaceState.rightPanelOverride,
                                 scrollEvents = scrollEvents,
@@ -607,13 +671,6 @@ fun AutoSurfaceCockpit(
         }
 
         // Single persistent WebView overlay: stays alive across all tabs/layouts so YT Music never cuts off!
-        val anyBlockingOverlay = isFullScreenTvOrMap ||
-            surfaceState.showStyleDialog ||
-            surfaceState.showBrandSplash ||
-            surfaceState.showEmergencyOverlay ||
-            surfaceState.showNavigationSearch ||
-            surfaceState.showMainMenu ||
-            surfaceState.voiceUiState.isVisible
         AutoPersistentBrowserOverlay(
             controller = browserSlotController,
             speedKmh = telemetry.currentSpeedKmh,
@@ -672,13 +729,17 @@ fun AutoSurfaceCockpit(
                 licensePlate = userPrefs.licensePlate,
                 cinemaNightMode = userPrefs.cinemaNightMode,
                 ambientEdgeGlowEnabled = userPrefs.ambientEdgeGlowEnabled,
+                autoHideCockpitChrome = userPrefs.autoHideCockpitChrome,
                 activeRightPanelMode = userPrefs.autoRightPanelMode,
                 activeHomeLayout = userPrefs.autoHomeLayout,
+                activeSpeedometerStyle = userPrefs.speedometerStyle,
                 onSelectTheme = { actions?.onSetThemePreset(it) },
                 onSelectWallpaper = { actions?.onSetWallpaperStyle(it) },
                 onSelectBrand = { actions?.onSetCarBrandBadge(it) },
                 onSelectRightPanelMode = { actions?.onSetAutoRightPanelMode(it) },
                 onSelectHomeLayout = { actions?.onSetAutoHomeLayout(it) },
+                onSelectSpeedometerStyle = { actions?.onSetSpeedometerStyle(it) },
+                onToggleAutoHideCockpitChrome = { actions?.onToggleAutoHideCockpitChrome() },
                 onToggleCinemaNightMode = { actions?.onToggleCinemaNightMode() },
                 onToggleAmbientEdgeGlow = { actions?.onToggleAmbientEdgeGlow() },
                 onDismiss = { actions?.onToggleStyleDialog(false) },
@@ -940,6 +1001,8 @@ private fun AutoSurfaceSpeedCockpit(
     pipMode: AutoPipMode,
     activeTheme: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
     activeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
+    speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
+    isChromeAutoHidden: Boolean = false,
     rightPanelMode: AutoRightPanelMode,
     rightPanelOverride: AutoRightPanelContent,
     scrollEvents: SharedFlow<Float>?,
@@ -1009,30 +1072,36 @@ private fun AutoSurfaceSpeedCockpit(
                                     )
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = if (isChromeAutoHidden) Arrangement.Center else Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                AnimatedVisibility(
+                                    visible = !isChromeAutoHidden,
+                                    enter = fadeIn(tween(220)) + expandVertically(),
+                                    exit = fadeOut(tween(360)) + shrinkVertically()
                                 ) {
-                                    AutoBrandBadgeEmblem(
-                                        badge = carBrandBadge,
-                                        accent = accents.cyan,
-                                        size = 24.dp
-                                    )
-                                    Surface(
-                                        color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald.copy(alpha = 0.18f) else accents.cyan.copy(alpha = 0.14f),
-                                        shape = CircleShape
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = if (telemetry.carHardwareSpeedKmh != null) "ARAÇ" else "GPS",
-                                            fontFamily = MonoFontFamily,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald else accents.cyan,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        AutoBrandBadgeEmblem(
+                                            badge = carBrandBadge,
+                                            accent = accents.cyan,
+                                            size = 24.dp
                                         )
+                                        Surface(
+                                            color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald.copy(alpha = 0.18f) else accents.cyan.copy(alpha = 0.14f),
+                                            shape = CircleShape
+                                        ) {
+                                            Text(
+                                                text = if (telemetry.carHardwareSpeedKmh != null) "ARAÇ" else "GPS",
+                                                fontFamily = MonoFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald else accents.cyan,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
 
@@ -1041,77 +1110,91 @@ private fun AutoSurfaceSpeedCockpit(
                                         text = "${telemetry.currentSpeedKmh.roundToInt()}",
                                         fontFamily = MonoFontFamily,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 54.sp,
-                                        lineHeight = 54.sp,
+                                        fontSize = if (isChromeAutoHidden) 66.sp else 54.sp,
+                                        lineHeight = if (isChromeAutoHidden) 66.sp else 54.sp,
                                         color = if (isOverLimit) accents.coral else Color.White
                                     )
                                     Text(
-                                        text = if (telemetry.speedLimitKmh > 0) "km/s • Lim ${telemetry.speedLimitKmh}" else "km/s",
+                                        text = if (!isChromeAutoHidden && telemetry.speedLimitKmh > 0) "km/s • Lim ${telemetry.speedLimitKmh}" else "km/s",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isOverLimit) accents.coral else accents.cyan,
                                         maxLines = 1
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
-                                        fontFamily = MonoFontFamily,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accents.emerald,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
-                                        fontFamily = MonoFontFamily,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.72f),
-                                        maxLines = 1
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !isChromeAutoHidden,
+                                        enter = fadeIn(tween(220)) + expandVertically(),
+                                        exit = fadeOut(tween(360)) + shrinkVertically()
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                                                fontFamily = MonoFontFamily,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accents.emerald,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
+                                                fontFamily = MonoFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.72f),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
 
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                AnimatedVisibility(
+                                    visible = !isChromeAutoHidden,
+                                    enter = fadeIn(tween(220)) + expandVertically(),
+                                    exit = fadeOut(tween(360)) + shrinkVertically()
                                 ) {
-                                    Button(
-                                        onClick = { actions?.onToggleTrip() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
-                                            contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(
-                                            if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(if (telemetry.isTracking) "Bitir" else "Başlat", maxLines = 1, fontWeight = FontWeight.Bold)
-                                    }
-
-                                    Surface(
-                                        onClick = { actions?.onSetRightPanelContent(AutoRightPanelContent.MAP) },
-                                        color = accents.cyan.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 6.dp)
+                                        Button(
+                                            onClick = { actions?.onToggleTrip() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
+                                                contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Map, contentDescription = "Haritaya Dön", tint = accents.cyan, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Harita", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text(if (telemetry.isTracking) "Bitir" else "Başlat", maxLines = 1, fontWeight = FontWeight.Bold)
+                                        }
+
+                                        Surface(
+                                            onClick = { actions?.onSetRightPanelContent(AutoRightPanelContent.MAP) },
+                                            color = accents.cyan.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 6.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Map, contentDescription = "Haritaya Dön", tint = accents.cyan, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Harita", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            }
                                         }
                                     }
                                 }
@@ -1128,145 +1211,115 @@ private fun AutoSurfaceSpeedCockpit(
                                             )
                                         )
                                     )
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(
+                                        horizontal = if (isChromeAutoHidden) 8.dp else 12.dp,
+                                        vertical = if (isChromeAutoHidden) 6.dp else 10.dp
+                                    ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.Center
                             ) {
-                                // Sleek top identity strip inside speedometer card
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        AutoBrandBadgeEmblem(
-                                            badge = carBrandBadge,
-                                            accent = accents.cyan,
-                                            size = 24.dp
-                                        )
-                                        Text(
-                                            text = carModelLabel.ifBlank { carBrandBadge.label },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White.copy(alpha = 0.9f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (licensePlate.isNotBlank()) {
-                                            Surface(
-                                                color = Color.White.copy(alpha = 0.08f),
-                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = licensePlate,
-                                                    fontFamily = MonoFontFamily,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White.copy(alpha = 0.92f),
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                        Surface(
-                                            color = if (telemetry.carHardwareSpeedKmh != null) {
-                                                accents.emerald.copy(alpha = 0.18f)
-                                            } else {
-                                                accents.cyan.copy(alpha = 0.14f)
-                                            },
-                                            shape = CircleShape
-                                        ) {
-                                            Text(
-                                                text = if (telemetry.carHardwareSpeedKmh != null) "ARAÇ" else "GPS",
-                                                fontFamily = MonoFontFamily,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (telemetry.carHardwareSpeedKmh != null) accents.emerald else accents.cyan,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
+                                // Removed duplicate carModelLabel/plate header that overlapped the dial arc/ticks
                                 SpeedometerGauge(
                                     speedKmh = telemetry.currentSpeedKmh,
                                     isTracking = telemetry.isTracking,
                                     isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
                                     speedLimitKmh = telemetry.speedLimitKmh,
+                                    style = speedometerStyle,
+                                    minimalMode = isChromeAutoHidden,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
                                 )
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                AnimatedVisibility(
+                                    visible = !isChromeAutoHidden,
+                                    enter = fadeIn(tween(220)) + expandVertically(),
+                                    exit = fadeOut(tween(380)) + shrinkVertically()
                                 ) {
-                                    Button(
-                                        onClick = { actions?.onToggleTrip() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
-                                            contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
-                                        ),
-                                        shape = RoundedCornerShape(14.dp),
+                                    Row(
                                         modifier = Modifier
-                                            .weight(1.3f)
-                                            .height(48.dp)
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = if (telemetry.isTracking) "Bitir" else "Başlat",
-                                            maxLines = 1,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                        Button(
+                                            onClick = { actions?.onToggleTrip() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (telemetry.isTracking) accents.coral else accents.cyan,
+                                                contentColor = if (telemetry.isTracking) Color.White else Color(0xFF042229)
+                                            ),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .weight(1.25f)
+                                                .height(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = if (telemetry.isTracking) "Bitir" else "Başlat",
+                                                maxLines = 1,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
 
-                                    OutlinedButton(
-                                        onClick = { actions?.onCycleSpeedLimit() },
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isOverLimit) accents.coral else accents.cyan.copy(alpha = 0.45f)
-                                        ),
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                    ) {
-                                        Text(
-                                            text = if (telemetry.speedLimitKmh > 0) "Limit ${telemetry.speedLimitKmh}" else "Limit Yok",
-                                            maxLines = 1,
-                                            fontFamily = MonoFontFamily,
-                                            color = if (isOverLimit) accents.coral else accents.cyan,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
+                                        OutlinedButton(
+                                            onClick = { actions?.onCycleSpeedLimit() },
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isOverLimit) accents.coral else accents.cyan.copy(alpha = 0.45f)
+                                            ),
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                            modifier = Modifier
+                                                .weight(0.95f)
+                                                .height(48.dp)
+                                        ) {
+                                            Text(
+                                                text = if (telemetry.speedLimitKmh > 0) "Limit ${telemetry.speedLimitKmh}" else "Limit",
+                                                maxLines = 1,
+                                                fontFamily = MonoFontFamily,
+                                                color = if (isOverLimit) accents.coral else accents.cyan,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
 
-                                    FilledIconButton(
-                                        onClick = { actions?.onResetTrip() },
-                                        colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                        ),
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.RestartAlt,
-                                            contentDescription = "Sıfırla"
-                                        )
+                                        FilledIconButton(
+                                            onClick = {
+                                                val allStyles = SpeedometerStyle.entries
+                                                val next = allStyles[(speedometerStyle.ordinal + 1) % allStyles.size]
+                                                actions?.onSetSpeedometerStyle(next)
+                                            },
+                                            colors = IconButtonDefaults.filledIconButtonColors(
+                                                containerColor = accents.cyan.copy(alpha = 0.16f),
+                                                contentColor = accents.cyan
+                                            ),
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("auto_cycle_speedometer_style")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Palette,
+                                                contentDescription = "Kadran Tipini Değiştir"
+                                            )
+                                        }
+
+                                        FilledIconButton(
+                                            onClick = { actions?.onResetTrip() },
+                                            colors = IconButtonDefaults.filledIconButtonColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                                            ),
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RestartAlt,
+                                                contentDescription = "Sıfırla"
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1281,49 +1334,61 @@ private fun AutoSurfaceSpeedCockpit(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (!isBrowserPanel) {
-                            val weatherShort = when (val w = weatherState) {
-                                is WeatherUiState.Success -> "${w.info.temperatureC}°C"
-                                WeatherUiState.Loading -> "..."
-                                is WeatherUiState.Error -> w.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                            AnimatedVisibility(
+                                visible = !isChromeAutoHidden,
+                                enter = fadeIn(tween(220)) + expandVertically(),
+                                exit = fadeOut(tween(380)) + shrinkVertically()
+                            ) {
+                                val weatherShort = when (val w = weatherState) {
+                                    is WeatherUiState.Success -> "${w.info.temperatureC}°C"
+                                    WeatherUiState.Loading -> "..."
+                                    is WeatherUiState.Error -> w.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                                }
+                                val weatherSub = when (val w = weatherState) {
+                                    is WeatherUiState.Success -> w.info.conditionText
+                                    else -> "Hava"
+                                }
+                                AutoCompactTelemetryStrip(
+                                    avgMax = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
+                                    distance = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                                    duration = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
+                                    compass = formatCompass(telemetry.bearingDegrees),
+                                    altitude = telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--",
+                                    weatherTemp = weatherShort,
+                                    weatherLabel = weatherSub,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            val weatherSub = when (val w = weatherState) {
-                                is WeatherUiState.Success -> w.info.conditionText
-                                else -> "Hava"
-                            }
-                            AutoCompactTelemetryStrip(
-                                avgMax = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
-                                distance = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
-                                duration = AutoDashboardScreen.formatDuration(telemetry.elapsedSeconds),
-                                compass = formatCompass(telemetry.bearingDegrees),
-                                altitude = telemetry.lastAltitudeMeters?.roundToInt()?.let { "$it m" } ?: "--",
-                                weatherTemp = weatherShort,
-                                weatherLabel = weatherSub,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
 
-                        welcomeBannerText?.let { banner ->
-                            Surface(
-                                color = accents.cyan.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.45f)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                        AnimatedVisibility(
+                            visible = welcomeBannerText != null && !isChromeAutoHidden,
+                            enter = fadeIn(tween(220)) + expandVertically(),
+                            exit = fadeOut(tween(380)) + shrinkVertically()
+                        ) {
+                            welcomeBannerText?.let { banner ->
+                                Surface(
+                                    color = accents.cyan.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, accents.cyan.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = banner,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = { actions?.onDismissWelcomeBanner() }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = accents.cyan)
+                                    Row(
+                                        modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = banner,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(onClick = { actions?.onDismissWelcomeBanner() }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = accents.cyan)
+                                        }
                                     }
                                 }
                             }
@@ -1388,6 +1453,7 @@ private fun AutoSurfaceSpeedCockpit(
                                             navigationRoute = navState.activeRoute?.points.orEmpty(),
                                             showTrafficLayer = trafficEnabled,
                                             tomtomApiKey = tomtomApiKey,
+                                            showOverlays = !isChromeAutoHidden,
                                             modifier = Modifier.fillMaxSize()
                                         )
 
@@ -1402,16 +1468,17 @@ private fun AutoSurfaceSpeedCockpit(
                                             )
                                         }
 
-                                        // Floating sleek switcher: Harita | YT | Müzik
-                                        Row(
+                                        // Simplified floating switcher: YT | Müzik | Rota (auto-hides in calm mode)
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = !isChromeAutoHidden,
+                                            enter = fadeIn(tween(240)),
+                                            exit = fadeOut(tween(380)),
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
-                                                .padding(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                .padding(6.dp)
                                         ) {
                                             Surface(
-                                                color = Color(0xFF0A0F16).copy(alpha = 0.84f),
+                                                color = Color(0xFF0A0F16).copy(alpha = 0.78f),
                                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                                                 shape = CircleShape
                                             ) {
@@ -1421,46 +1488,21 @@ private fun AutoSurfaceSpeedCockpit(
                                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                                 ) {
                                                     Surface(
-                                                        color = accents.cyan.copy(alpha = 0.22f),
-                                                        shape = CircleShape
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.Map,
-                                                                contentDescription = null,
-                                                                tint = accents.cyan,
-                                                                modifier = Modifier.size(13.dp)
-                                                            )
-                                                            Text(
-                                                                text = if (telemetry.isTracking) "${telemetry.pointCount} nk" else "Harita",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = accents.cyan,
-                                                                maxLines = 1
-                                                            )
-                                                        }
-                                                    }
-
-                                                    Surface(
                                                         onClick = { actions?.onSetRightPanelContent(AutoRightPanelContent.YOUTUBE) },
                                                         color = Color.Transparent,
                                                         shape = CircleShape,
                                                         modifier = Modifier.height(48.dp)
                                                     ) {
                                                         Row(
-                                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.PlayCircle,
                                                                 contentDescription = "YouTube Aç",
                                                                 tint = accents.coral,
-                                                                modifier = Modifier.size(14.dp)
+                                                                modifier = Modifier.size(16.dp)
                                                             )
                                                             Text(
                                                                 text = "YT",
@@ -1479,15 +1521,15 @@ private fun AutoSurfaceSpeedCockpit(
                                                         modifier = Modifier.height(48.dp)
                                                     ) {
                                                         Row(
-                                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.LibraryMusic,
                                                                 contentDescription = "YT Music Aç",
                                                                 tint = accents.amber,
-                                                                modifier = Modifier.size(14.dp)
+                                                                modifier = Modifier.size(16.dp)
                                                             )
                                                             Text(
                                                                 text = "Müzik",
@@ -1498,6 +1540,7 @@ private fun AutoSurfaceSpeedCockpit(
                                                             )
                                                         }
                                                     }
+
                                                     Surface(
                                                         onClick = { actions?.onToggleNavigationSearch(true) },
                                                         color = Color.Transparent,
@@ -1505,15 +1548,15 @@ private fun AutoSurfaceSpeedCockpit(
                                                         modifier = Modifier.height(48.dp)
                                                     ) {
                                                         Row(
-                                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Search,
                                                                 contentDescription = "Adres Ara",
                                                                 tint = accents.emerald,
-                                                                modifier = Modifier.size(14.dp)
+                                                                modifier = Modifier.size(16.dp)
                                                             )
                                                             Text(
                                                                 text = "Rota",
@@ -1532,125 +1575,137 @@ private fun AutoSurfaceSpeedCockpit(
                             }
                         }
 
-                        // Frosted Glass Media Deck (Radio) hidden while YouTube/YT Music fills the stage
+                        // Frosted Glass Media Deck (Radio) hidden while YouTube/YT Music fills stage or chrome auto-hides
                         if (!isBrowserPanel) {
-                            activeStation?.let { station ->
-                            val subtitle = remember(station.country, station.category) {
-                                listOf(station.country, station.category)
-                                    .map { it.trim() }
-                                    .filter { it.isNotBlank() }
-                                    .distinct()
-                                    .joinToString(" • ")
-                            }
-                            val mediaAccent = if (isRadioPlaying) accents.emerald else accents.cyan
-                            Card(
-                                onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
-                                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                                border = BorderStroke(
-                                    width = if (isRadioPlaying) 1.3.dp else 1.dp,
-                                    color = if (isRadioPlaying) accents.emerald.copy(alpha = 0.72f) else accents.cardBorder
-                                ),
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            AnimatedVisibility(
+                                visible = !isChromeAutoHidden && activeStation != null,
+                                enter = fadeIn(tween(220)) + expandVertically(),
+                                exit = fadeOut(tween(380)) + shrinkVertically()
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(
-                                                    mediaAccent.copy(alpha = if (isRadioPlaying) 0.22f else 0.10f),
-                                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                                                    Color(0xFF070C12).copy(alpha = 0.96f)
-                                                )
-                                            )
-                                        )
-                                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        color = mediaAccent.copy(alpha = 0.18f),
-                                        border = BorderStroke(1.dp, mediaAccent.copy(alpha = 0.42f)),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.size(40.dp)
+                                activeStation?.let { station ->
+                                    val subtitle = remember(station.country, station.category) {
+                                        listOf(station.country, station.category)
+                                            .map { it.trim() }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .joinToString(" • ")
+                                    }
+                                    val mediaAccent = if (isRadioPlaying) accents.emerald else accents.cyan
+                                    Card(
+                                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
+                                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                                        border = BorderStroke(
+                                            width = if (isRadioPlaying) 1.3.dp else 1.dp,
+                                            color = if (isRadioPlaying) accents.emerald.copy(alpha = 0.72f) else accents.cardBorder
+                                        ),
+                                        shape = RoundedCornerShape(18.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            if (isRadioPlaying) {
-                                                AnimatedMediaBars(
-                                                    isPlaying = true,
-                                                    accent = mediaAccent,
-                                                    modifier = Modifier.height(20.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(
+                                                            mediaAccent.copy(alpha = if (isRadioPlaying) 0.22f else 0.10f),
+                                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                                            Color(0xFF070C12).copy(alpha = 0.96f)
+                                                        )
+                                                    )
                                                 )
-                                            } else {
+                                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                color = mediaAccent.copy(alpha = 0.18f),
+                                                border = BorderStroke(1.dp, mediaAccent.copy(alpha = 0.42f)),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (isRadioPlaying) {
+                                                        AnimatedMediaBars(
+                                                            isPlaying = true,
+                                                            accent = mediaAccent,
+                                                            modifier = Modifier.height(20.dp)
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Radio,
+                                                            contentDescription = null,
+                                                            tint = mediaAccent,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = station.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (subtitle.isNotBlank()) {
+                                                    Text(
+                                                        text = if (isRadioPlaying) "CANLI • $subtitle" else subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (isRadioPlaying) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (isRadioPlaying) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            IconButton(onClick = { actions?.onStepRadio(-1) }) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Radio,
-                                                    contentDescription = null,
-                                                    tint = mediaAccent,
-                                                    modifier = Modifier.size(20.dp)
+                                                    imageVector = Icons.Rounded.SkipPrevious,
+                                                    contentDescription = "Önceki",
+                                                    tint = Color.White.copy(alpha = 0.9f),
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            FilledIconButton(
+                                                onClick = { actions?.onToggleRadioPlayPause() },
+                                                colors = IconButtonDefaults.filledIconButtonColors(
+                                                    containerColor = mediaAccent,
+                                                    contentColor = Color(0xFF041C1A)
+                                                ),
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = if (isRadioPlaying) "Duraklat" else "Oynat",
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            IconButton(onClick = { actions?.onStepRadio(1) }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SkipNext,
+                                                    contentDescription = "Sonraki",
+                                                    tint = Color.White.copy(alpha = 0.9f),
+                                                    modifier = Modifier.size(22.dp)
                                                 )
                                             }
                                         }
                                     }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = station.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (subtitle.isNotBlank()) {
-                                            Text(
-                                                text = if (isRadioPlaying) "CANLI • $subtitle" else subtitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (isRadioPlaying) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (isRadioPlaying) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { actions?.onStepRadio(-1) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SkipPrevious,
-                                            contentDescription = "Önceki",
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    FilledIconButton(
-                                        onClick = { actions?.onToggleRadioPlayPause() },
-                                        colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = mediaAccent,
-                                            contentColor = Color(0xFF041C1A)
-                                        ),
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = if (isRadioPlaying) "Duraklat" else "Oynat",
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                    IconButton(onClick = { actions?.onStepRadio(1) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SkipNext,
-                                            contentDescription = "Sonraki",
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
                                 }
                             }
-                        }
                         }
                     }
                 }
 
-                // Clean zero-scroll 4-button bottom dock (Menü • Rota • Sesli • Acil)
-                AutoCleanBottomDock(actions = actions)
+                // Clean zero-scroll 4-button bottom dock (auto-hides in calm mode)
+                AnimatedVisibility(
+                    visible = !isChromeAutoHidden,
+                    enter = fadeIn(tween(220)) + expandVertically(),
+                    exit = fadeOut(tween(380)) + shrinkVertically()
+                ) {
+                    AutoCleanBottomDock(actions = actions)
+                }
             }
         } else {
             Column(
@@ -1663,40 +1718,50 @@ private fun AutoSurfaceSpeedCockpit(
                     isTracking = telemetry.isTracking,
                     isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
                     speedLimitKmh = telemetry.speedLimitKmh,
+                    style = speedometerStyle,
+                    minimalMode = isChromeAutoHidden,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                AnimatedVisibility(
+                    visible = !isChromeAutoHidden,
+                    enter = fadeIn(tween(220)) + expandVertically(),
+                    exit = fadeOut(tween(380)) + shrinkVertically()
                 ) {
-                    AutoMiniMetricCard(
-                        label = "Ort / Maks",
-                        value = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
-                        accent = accents.cyan,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AutoMiniMetricCard(
-                        label = "Mesafe",
-                        value = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
-                        accent = accents.emerald,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Uygulamalar", maxLines = 1)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AutoMiniMetricCard(
+                                label = "Ort / Maks",
+                                value = "${telemetry.avgSpeedKmh.roundToInt()} / ${telemetry.maxSpeedKmh.roundToInt()}",
+                                accent = accents.cyan,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AutoMiniMetricCard(
+                                label = "Mesafe",
+                                value = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                                accent = accents.emerald,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Uygulamalar", maxLines = 1)
+                            }
+                        }
                     }
                 }
             }

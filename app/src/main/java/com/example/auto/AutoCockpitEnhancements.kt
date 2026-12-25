@@ -113,6 +113,7 @@ import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.EqualizerPreset
+import com.example.data.local.SpeedometerStyle
 import com.example.data.radio.RadioStation
 import com.example.data.tv.TvChannel
 import com.example.location.LaunchTimerPhase
@@ -1358,13 +1359,17 @@ fun AutoStyleCustomizerDialog(
     licensePlate: String = "",
     cinemaNightMode: Boolean,
     ambientEdgeGlowEnabled: Boolean = true,
+    autoHideCockpitChrome: Boolean = true,
     activeRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
     activeHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
+    activeSpeedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
     onSelectTheme: (CockpitThemePreset) -> Unit,
     onSelectWallpaper: (AutoWallpaperStyle) -> Unit,
     onSelectBrand: (CarBrandBadge) -> Unit,
     onSelectRightPanelMode: (AutoRightPanelMode) -> Unit = {},
     onSelectHomeLayout: (AutoHomeLayout) -> Unit = {},
+    onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit = {},
+    onToggleAutoHideCockpitChrome: () -> Unit = {},
     onToggleCinemaNightMode: () -> Unit,
     onToggleAmbientEdgeGlow: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -1481,6 +1486,89 @@ fun AutoStyleCustomizerDialog(
                             checked = ambientEdgeGlowEnabled,
                             onCheckedChange = { onToggleAmbientEdgeGlow() }
                         )
+                    }
+                }
+
+                // Auto-hide cockpit chrome (calm immersive mode)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Speed, contentDescription = null, tint = accents.emerald)
+                            Column {
+                                Text("Sakin Mod (Yazıları Otomatik Gizle)", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "6 saniye sonra sadece kadran ve harita/medya kalır; dokununca açılır",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = autoHideCockpitChrome,
+                            onCheckedChange = { onToggleAutoHideCockpitChrome() }
+                        )
+                    }
+                }
+
+                // Speedometer style selector cards
+                Text("Kadran Tipi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accents.cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SpeedometerStyle.entries, key = { it.name }) { gaugeStyle ->
+                        val selected = activeSpeedometerStyle == gaugeStyle
+                        Surface(
+                            onClick = { onSelectSpeedometerStyle(gaugeStyle) },
+                            color = if (selected) accents.cyan.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            border = BorderStroke(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) accents.cyan else accents.cardBorder
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.width(176.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Speed,
+                                        contentDescription = null,
+                                        tint = if (selected) accents.cyan else Color.White.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = gaugeStyle.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) accents.cyan else Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    text = gaugeStyle.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            }
+                        }
                     }
                 }
 

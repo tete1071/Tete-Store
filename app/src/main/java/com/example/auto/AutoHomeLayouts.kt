@@ -85,6 +85,7 @@ import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
 import com.example.data.local.MapTileStyle
 import com.example.data.local.RoutePinEntity
+import com.example.data.local.SpeedometerStyle
 import com.example.data.poi.NearbyPoi
 import com.example.data.radio.RadioStation
 import com.example.data.radio.countryFlag
@@ -1165,6 +1166,8 @@ fun AutoMinimalClusterHomeLayout(
     isRadioPlaying: Boolean,
     activeTheme: CockpitThemePreset,
     activeLayout: AutoHomeLayout,
+    speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
+    isChromeAutoHidden: Boolean = false,
     carBrandBadge: CarBrandBadge,
     carModelLabel: String,
     licensePlate: String,
@@ -1259,6 +1262,8 @@ fun AutoMinimalClusterHomeLayout(
                     isTracking = telemetry.isTracking,
                     isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
                     speedLimitKmh = telemetry.speedLimitKmh,
+                    style = speedometerStyle,
+                    minimalMode = isChromeAutoHidden,
                     modifier = Modifier.fillMaxHeight()
                 )
             }

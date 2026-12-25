@@ -36,6 +36,7 @@ import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
+import com.example.data.local.SpeedometerStyle
 import com.example.data.local.UserPreferences
 import com.example.location.VoiceTtsStatus
 import com.example.ui.components.AppUpdateSettingsCard
@@ -77,6 +78,8 @@ fun SettingsScreen(
     onStopMirrorFromPhone: () -> Unit,
     onSelectAutoHomeLayout: (AutoHomeLayout) -> Unit = {},
     onSelectAutoRightPanelMode: (AutoRightPanelMode) -> Unit = {},
+    onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit = {},
+    onToggleAutoHideCockpitChrome: (Boolean) -> Unit = {},
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit,
     onSelectCarBrandBadge: (CarBrandBadge) -> Unit,
@@ -171,6 +174,8 @@ fun SettingsScreen(
                         userPreferences = userPreferences,
                         onSelectAutoHomeLayout = onSelectAutoHomeLayout,
                         onSelectAutoRightPanelMode = onSelectAutoRightPanelMode,
+                        onSelectSpeedometerStyle = onSelectSpeedometerStyle,
+                        onToggleAutoHideCockpitChrome = onToggleAutoHideCockpitChrome,
                         onSelectThemePreset = onSelectThemePreset,
                         onSelectWallpaperStyle = onSelectWallpaperStyle,
                         onSelectCarBrandBadge = onSelectCarBrandBadge,

@@ -49,6 +49,7 @@ import com.example.data.local.FuelType
 import com.example.data.local.MaintenanceReminderEntity
 import com.example.data.local.MapTileStyle
 import com.example.data.local.RoutePinEntity
+import com.example.data.local.SpeedometerStyle
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
 import com.example.data.local.UserPreferences
@@ -582,6 +583,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoHomeLayout(layout: AutoHomeLayout) {
         viewModelScope.launch {
             app.userPreferencesRepository.setAutoHomeLayout(layout)
+        }
+    }
+
+    fun setSpeedometerStyle(style: SpeedometerStyle) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setSpeedometerStyle(style)
+        }
+    }
+
+    fun setAutoHideCockpitChrome(enabled: Boolean) {
+        viewModelScope.launch {
+            app.userPreferencesRepository.setAutoHideCockpitChrome(enabled)
         }
     }
 

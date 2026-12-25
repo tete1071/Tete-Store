@@ -70,6 +70,13 @@ enum class AutoHomeLayout(val label: String, val description: String) {
     MINIMAL_CLUSTER("Sade Gösterge", "Ortada büyük kadran, yanlarda özet bilgiler ve alt medya çubuğu")
 }
 
+enum class SpeedometerStyle(val label: String, val description: String) {
+    CLASSIC("Klasik", "Analog yay, kademeli çizgiler ve hassas ibre"),
+    DIGITAL("Dijital", "Büyük dijital hız rakamı ve segmentli renk çubuğu"),
+    SPORT("Spor", "Yarış tipi çift yaylı ve kırmızı bölgeli kadran"),
+    MINIMAL("Sade HUD", "Göz yormayan ince halka ve net hız göstergesi")
+}
+
 enum class CarBrandBadge(val label: String, val monogram: String) {
     YOLDOSTU("YolDostu", "YD"),
     MAZDA("Mazda", "MZ"),
@@ -150,6 +157,8 @@ data class UserPreferences(
     val wittyVoiceEnabled: Boolean = true,
     val autoRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
     val autoHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
+    val speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
+    val autoHideCockpitChrome: Boolean = true,
     val tomtomApiKey: String = "",
     val trafficLayerEnabled: Boolean = true
 )
@@ -195,6 +204,8 @@ class UserPreferencesRepository(private val context: Context) {
         val wittyVoiceEnabled = booleanPreferencesKey("witty_voice_enabled")
         val autoRightPanelMode = stringPreferencesKey("auto_right_panel_mode")
         val autoHomeLayout = stringPreferencesKey("auto_home_layout")
+        val speedometerStyle = stringPreferencesKey("speedometer_style")
+        val autoHideCockpitChrome = booleanPreferencesKey("auto_hide_cockpit_chrome")
         val tomtomApiKey = stringPreferencesKey("tomtom_api_key")
         val trafficLayerEnabled = booleanPreferencesKey("traffic_layer_enabled")
     }
@@ -226,6 +237,9 @@ class UserPreferencesRepository(private val context: Context) {
         val homeLayout = runCatching {
             AutoHomeLayout.valueOf(prefs[Keys.autoHomeLayout] ?: AutoHomeLayout.CLASSIC_SPLIT.name)
         }.getOrDefault(AutoHomeLayout.CLASSIC_SPLIT)
+        val gaugeStyle = runCatching {
+            SpeedometerStyle.valueOf(prefs[Keys.speedometerStyle] ?: SpeedometerStyle.CLASSIC.name)
+        }.getOrDefault(SpeedometerStyle.CLASSIC)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -282,6 +296,8 @@ class UserPreferencesRepository(private val context: Context) {
             wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true,
             autoRightPanelMode = rightPanelMode,
             autoHomeLayout = homeLayout,
+            speedometerStyle = gaugeStyle,
+            autoHideCockpitChrome = prefs[Keys.autoHideCockpitChrome] ?: true,
             tomtomApiKey = prefs[Keys.tomtomApiKey].orEmpty(),
             trafficLayerEnabled = prefs[Keys.trafficLayerEnabled] ?: true
         )
@@ -401,6 +417,18 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoHomeLayout(layout: AutoHomeLayout) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.autoHomeLayout] = layout.name
+        }
+    }
+
+    suspend fun setSpeedometerStyle(style: SpeedometerStyle) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.speedometerStyle] = style.name
+        }
+    }
+
+    suspend fun setAutoHideCockpitChrome(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.autoHideCockpitChrome] = enabled
         }
     }
 
@@ -550,6 +578,8 @@ class UserPreferencesRepository(private val context: Context) {
             put("wittyVoiceEnabled", p.wittyVoiceEnabled)
             put("autoRightPanelMode", p.autoRightPanelMode.name)
             put("autoHomeLayout", p.autoHomeLayout.name)
+            put("speedometerStyle", p.speedometerStyle.name)
+            put("autoHideCockpitChrome", p.autoHideCockpitChrome)
             put("trafficLayerEnabled", p.trafficLayerEnabled)
             p.homePlace?.let { h ->
                 put("homePlace", JSONObject().apply {
@@ -630,6 +660,12 @@ class UserPreferencesRepository(private val context: Context) {
             }
             obj.optString("autoHomeLayout").takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { AutoHomeLayout.valueOf(raw) }.getOrNull()?.let { prefs[Keys.autoHomeLayout] = it.name }
+            }
+            obj.optString("speedometerStyle").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { SpeedometerStyle.valueOf(raw) }.getOrNull()?.let { prefs[Keys.speedometerStyle] = it.name }
+            }
+            if (obj.has("autoHideCockpitChrome")) {
+                prefs[Keys.autoHideCockpitChrome] = obj.optBoolean("autoHideCockpitChrome", true)
             }
             if (obj.has("trafficLayerEnabled")) prefs[Keys.trafficLayerEnabled] = obj.optBoolean("trafficLayerEnabled", true)
 

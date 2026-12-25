@@ -57,6 +57,7 @@ import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.BackupUiState
 import com.example.data.local.CarBrandBadge
 import com.example.data.local.CockpitThemePreset
+import com.example.data.local.SpeedometerStyle
 import com.example.data.local.UserPreferences
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.swatchColor
@@ -610,6 +611,8 @@ fun ThemeAndDriveSettingsCard(
     userPreferences: UserPreferences,
     onSelectAutoHomeLayout: (AutoHomeLayout) -> Unit = {},
     onSelectAutoRightPanelMode: (AutoRightPanelMode) -> Unit = {},
+    onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit = {},
+    onToggleAutoHideCockpitChrome: (Boolean) -> Unit = {},
     onSelectThemePreset: (CockpitThemePreset) -> Unit,
     onSelectWallpaperStyle: (AutoWallpaperStyle) -> Unit,
     onSelectCarBrandBadge: (CarBrandBadge) -> Unit,
@@ -646,6 +649,56 @@ fun ThemeAndDriveSettingsCard(
                             modifier = Modifier.testTag("auto_home_layout_${layout.name.lowercase()}")
                         )
                     }
+                }
+            }
+        }
+
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Kadran Tipi",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    userPreferences.speedometerStyle.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedometerStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = userPreferences.speedometerStyle == style,
+                            onClick = { onSelectSpeedometerStyle(style) },
+                            label = { Text(style.label) },
+                            modifier = Modifier.testTag("speedometer_style_${style.name.lowercase()}")
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Sakin Mod (Yazıları Otomatik Gizle)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Android Auto'da 6 saniye sonra yazılar gizlenir; dokununca açılır.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = userPreferences.autoHideCockpitChrome,
+                        onCheckedChange = onToggleAutoHideCockpitChrome
+                    )
                 }
             }
         }

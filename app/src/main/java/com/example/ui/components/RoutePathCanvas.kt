@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +110,8 @@ fun RoutePathCanvas(
     routePins: List<RoutePinEntity> = emptyList(),
     navigationRoute: List<Pair<Double, Double>> = emptyList(),
     showTrafficLayer: Boolean = false,
-    tomtomApiKey: String = ""
+    tomtomApiKey: String = "",
+    showOverlays: Boolean = true
 ) {
     val context = LocalContext.current
     val accents = LocalCockpitAccents.current
@@ -570,30 +574,36 @@ fun RoutePathCanvas(
         }
 
         if (onToggleHeadingUp != null || onToggleFullscreen != null) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            AnimatedVisibility(
+                visible = showOverlays,
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(380)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (onToggleHeadingUp != null) {
-                        IconButton(onClick = onToggleHeadingUp) {
-                            Icon(
-                                imageVector = if (headingUp) Icons.Rounded.Navigation else Icons.Rounded.Explore,
-                                contentDescription = if (headingUp) "Kuzey Yukarı Moda Geç" else "Gidiş Yönüne Döndür",
-                                tint = if (headingUp) accents.emerald else accents.cyan
-                            )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (onToggleHeadingUp != null) {
+                            IconButton(onClick = onToggleHeadingUp) {
+                                Icon(
+                                    imageVector = if (headingUp) Icons.Rounded.Navigation else Icons.Rounded.Explore,
+                                    contentDescription = if (headingUp) "Kuzey Yukarı Moda Geç" else "Gidiş Yönüne Döndür",
+                                    tint = if (headingUp) accents.emerald else accents.cyan
+                                )
+                            }
                         }
-                    }
-                    if (onToggleFullscreen != null) {
-                        IconButton(onClick = onToggleFullscreen) {
-                            Icon(
-                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = if (isFullscreen) "Tam Ekrandan Çık" else "Tam Ekran Harita",
-                                tint = accents.cyan
-                            )
+                        if (onToggleFullscreen != null) {
+                            IconButton(onClick = onToggleFullscreen) {
+                                Icon(
+                                    imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                    contentDescription = if (isFullscreen) "Tam Ekrandan Çık" else "Tam Ekran Harita",
+                                    tint = accents.cyan
+                                )
+                            }
                         }
                     }
                 }
@@ -634,19 +644,25 @@ fun RoutePathCanvas(
         }
 
         if (tileStyle != MapTileStyle.RADAR && loadedTiles.isNotEmpty()) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(4.dp),
+            AnimatedVisibility(
+                visible = showOverlays,
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(380)),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
             ) {
-                Text(
-                    text = if (trafficActive && loadedTrafficTiles.isNotEmpty()) "© OSM • TomTom Trafik" else "© OpenStreetMap",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                )
+                Surface(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text(
+                        text = if (trafficActive && loadedTrafficTiles.isNotEmpty()) "© OSM • Trafik" else "© OSM",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }

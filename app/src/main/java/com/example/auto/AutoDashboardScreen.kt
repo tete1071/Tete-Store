@@ -34,6 +34,7 @@ import com.example.R
 import com.example.YolDostuApplication
 import com.example.auto.mirror.MirrorPermissionActivity
 import com.example.data.local.AutoHomeLayout
+import com.example.data.local.SpeedometerStyle
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
 import com.example.data.local.CarBrandBadge
@@ -1178,6 +1179,20 @@ class AutoDashboardScreen(
         }
         CarToast.makeText(carContext, "Ana ekran: ${layout.label}", CarToast.LENGTH_SHORT).show()
         invalidateSafe()
+    }
+
+    override fun onSetSpeedometerStyle(style: SpeedometerStyle) {
+        lifecycleScope.launch {
+            app.userPreferencesRepository.setSpeedometerStyle(style)
+        }
+        CarToast.makeText(carContext, "Kadran: ${style.label}", CarToast.LENGTH_SHORT).show()
+    }
+
+    override fun onToggleAutoHideCockpitChrome() {
+        lifecycleScope.launch {
+            val current = app.userPreferencesRepository.preferences.first().autoHideCockpitChrome
+            app.userPreferencesRepository.setAutoHideCockpitChrome(!current)
+        }
     }
 
     override fun onOpenBrowserFullscreen(isMusic: Boolean) {

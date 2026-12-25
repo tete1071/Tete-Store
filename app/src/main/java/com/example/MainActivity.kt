@@ -669,6 +669,8 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onStopMirrorFromPhone = { ScreenMirrorService.stop(context) },
                             onSelectAutoHomeLayout = { viewModel.setAutoHomeLayout(it) },
                             onSelectAutoRightPanelMode = { viewModel.setAutoRightPanelMode(it) },
+                            onSelectSpeedometerStyle = { viewModel.setSpeedometerStyle(it) },
+                            onToggleAutoHideCockpitChrome = { viewModel.setAutoHideCockpitChrome(it) },
                             onSelectThemePreset = { viewModel.setThemePreset(it) },
                             onSelectWallpaperStyle = { viewModel.setAutoWallpaperStyle(it) },
                             onSelectCarBrandBadge = { viewModel.setCarBrandBadge(it) },

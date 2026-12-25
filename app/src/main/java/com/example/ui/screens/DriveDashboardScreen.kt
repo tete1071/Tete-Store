@@ -104,6 +104,7 @@ import com.example.data.local.MapTileStyle
 import com.example.data.local.ParkedCarLocation
 import com.example.data.local.RoutePinEntity
 import com.example.data.local.SavedPlace
+import com.example.data.local.SpeedometerStyle
 import com.example.data.local.UserPreferences
 import com.example.data.local.VehicleProfile
 import com.example.data.poi.NearbyPoi
@@ -534,6 +535,7 @@ fun DriveDashboardScreen(
                         SpeedGaugeSection(
                             telemetry = telemetry,
                             isOverLimit = isOverLimit,
+                            speedometerStyle = userPreferences.speedometerStyle,
                             hasLocationPermission = hasLocationPermission,
                             onRequestLocationPermission = onRequestLocationPermission,
                             onToggleTrip = onToggleTrip,
@@ -582,6 +584,7 @@ fun DriveDashboardScreen(
                 SpeedGaugeSection(
                     telemetry = telemetry,
                     isOverLimit = isOverLimit,
+                    speedometerStyle = userPreferences.speedometerStyle,
                     hasLocationPermission = hasLocationPermission,
                     onRequestLocationPermission = onRequestLocationPermission,
                     onToggleTrip = onToggleTrip,
@@ -783,6 +786,7 @@ private fun ParkedCarCard(
 private fun SpeedGaugeSection(
     telemetry: TelemetryState,
     isOverLimit: Boolean,
+    speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
     hasLocationPermission: Boolean,
     onRequestLocationPermission: () -> Unit,
     onToggleTrip: () -> Unit,
@@ -808,6 +812,7 @@ private fun SpeedGaugeSection(
                 isTracking = telemetry.isTracking,
                 isAutoSpeed = telemetry.carHardwareSpeedKmh != null,
                 speedLimitKmh = telemetry.speedLimitKmh,
+                style = speedometerStyle,
                 modifier = Modifier.widthIn(max = 310.dp)
             )
 
