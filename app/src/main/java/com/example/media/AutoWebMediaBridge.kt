@@ -539,6 +539,9 @@ object AutoWebMediaJs {
                 --ytmusic-mini-guide-width: 0px !important;
                 --ytmusic-scrollbar-width: 0px !important;
             }
+            ytmusic-nav-bar {
+                background: #030303 !important;
+            }
             ytmusic-app-layout > #content,
             ytmusic-app-layout[is-bauhaus-sidenav-enabled] > #content,
             ytmusic-app-layout[guide-persistent-and-visible] > #content,
@@ -547,6 +550,8 @@ object AutoWebMediaJs {
                 margin-left: 0 !important;
                 margin-right: 0 !important;
                 left: 0 !important;
+                max-height: none !important;
+                height: auto !important;
             }
             ytmusic-player-bar {
                 position: fixed !important;

@@ -692,13 +692,14 @@ fun StrictInAppYouTubeWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                setBackgroundColor(android.graphics.Color.BLACK)
+                setBackgroundColor(android.graphics.Color.parseColor("#030303"))
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     mediaPlaybackRequiresUserGesture = false
                     loadWithOverviewMode = false
-                    useWideViewPort = true
+                    useWideViewPort = false
+                    layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
                     textZoom = 100
                     builtInZoomControls = false
                     displayZoomControls = false
@@ -727,6 +728,13 @@ fun StrictInAppYouTubeWebView(
                         onProgressChanged(100)
                         if (url?.contains("music.youtube.com") == true) {
                             view?.evaluateJavascript(PHONE_YTM_CLEAN_FIT_JS, null)
+                            view?.postDelayed({
+                                runCatching {
+                                    if (view.url?.contains("music.youtube.com") == true) {
+                                        view.evaluateJavascript(PHONE_YTM_CLEAN_FIT_JS, null)
+                                    }
+                                }
+                            }, 550L)
                         }
                     }
 
@@ -779,6 +787,10 @@ fun StrictInAppYouTubeWebView(
     LaunchedEffect(webView, targetUrl, useDesktopUserAgent) {
         val wv = webView ?: return@LaunchedEffect
         runCatching {
+            val isMusicUrl = targetUrl.contains("music.youtube.com")
+            val wantWideViewport = useDesktopUserAgent && !isMusicUrl
+            wv.settings.useWideViewPort = wantWideViewport
+            wv.settings.loadWithOverviewMode = wantWideViewport
             val desiredUa = if (useDesktopUserAgent) DESKTOP_USER_AGENT else defaultUa
             val uaChanged = wv.settings.userAgentString != desiredUa
             if (uaChanged) {
@@ -812,16 +824,6 @@ fun StrictInAppYouTubeWebView(
 private const val PHONE_YTM_CLEAN_FIT_JS = """
 (function() {
     try {
-        var meta = document.querySelector('meta[name="viewport"]');
-        var desired = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
-        if (!meta && document.head) {
-            meta = document.createElement('meta');
-            meta.name = 'viewport';
-            document.head.appendChild(meta);
-        }
-        if (meta && meta.getAttribute('content') !== desired) {
-            meta.setAttribute('content', desired);
-        }
         var oldFit = document.getElementById('yd-auto-fit-style');
         if (oldFit && oldFit.parentNode) oldFit.parentNode.removeChild(oldFit);
         var id = 'yd-phone-ytm-fit';
@@ -831,10 +833,15 @@ private const val PHONE_YTM_CLEAN_FIT_JS = """
             st.id = id;
             (document.head || document.documentElement).appendChild(st);
         }
-        st.textContent = '#guide-wrapper,#guide,#mini-guide,#mini-guide-background,ytmusic-guide-renderer,tp-yt-app-drawer,ytmusic-mealbar-promo-renderer,ytmusic-promo-banner-renderer,ytmusic-upsell-dialog-renderer{display:none!important;width:0!important;visibility:hidden!important;}ytmusic-app,ytmusic-app-layout{--ytmusic-guide-width:0px!important;--ytmusic-mini-guide-width:0px!important;}ytmusic-app-layout>#content,#browse-page,ytmusic-browse-response{margin-left:0!important;margin-right:0!important;left:0!important;}html,body{background:#030303!important;overflow-x:hidden!important;margin:0!important;padding:0!important;}';
+        st.textContent = 'ytmusic-mealbar-promo-renderer,ytmusic-promo-banner-renderer,ytmusic-upsell-dialog-renderer{display:none!important;}ytmusic-nav-bar{background:#030303!important;}ytmusic-app,ytmusic-app-layout{--ytmusic-guide-width:0px!important;--ytmusic-mini-guide-width:0px!important;}html,body{background:#030303!important;margin:0!important;padding:0!important;}ytmusic-app-layout,ytmusic-app-layout>#content,#browse-page,ytmusic-browse-response{max-height:none!important;height:auto!important;overflow-y:visible!important;}';
         if (document.documentElement) {
             document.documentElement.style.zoom = '';
+            document.documentElement.style.overflowX = '';
         }
+        if (document.body) {
+            document.body.style.overflowX = '';
+        }
+        window.dispatchEvent(new Event('resize'));
     } catch (e) {}
 })();
 """

@@ -1338,8 +1338,8 @@ fun AutoPersistentBrowserOverlay(
                                         javaScriptCanOpenWindowsAutomatically = false
                                         setSupportMultipleWindows(false)
                                         loadWithOverviewMode = false
-                                        useWideViewPort = true
-                                        layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+                                        useWideViewPort = false
+                                        layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
                                         textZoom = 100
                                         setSupportZoom(false)
                                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
