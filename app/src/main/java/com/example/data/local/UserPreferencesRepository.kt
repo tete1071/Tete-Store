@@ -211,20 +211,23 @@ class UserPreferencesRepository(private val context: Context) {
         val tomtomApiKey = stringPreferencesKey("tomtom_api_key")
         val trafficLayerEnabled = booleanPreferencesKey("traffic_layer_enabled")
         val migratedBronzeLuxeV1 = booleanPreferencesKey("migrated_bronze_luxe_v1")
+        val migratedBronzeLuxeV2 = booleanPreferencesKey("migrated_bronze_luxe_v2")
     }
 
     suspend fun ensureBronzeLuxeMigration() {
         context.userPrefsDataStore.edit { prefs ->
-            if (prefs[Keys.migratedBronzeLuxeV1] != true) {
+            if (prefs[Keys.migratedBronzeLuxeV2] != true) {
                 prefs[Keys.themePreset] = CockpitThemePreset.BRONZE_LUXE.name
                 prefs[Keys.wallpaperStyle] = AutoWallpaperStyle.BRONZE_AURA.name
                 prefs[Keys.autoHomeLayout] = AutoHomeLayout.TILE_LAUNCHER.name
                 prefs[Keys.migratedBronzeLuxeV1] = true
+                prefs[Keys.migratedBronzeLuxeV2] = true
             }
         }
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
+        val isBronzeMigrated = prefs[Keys.migratedBronzeLuxeV2] == true
         val fuel = runCatching {
             FuelType.valueOf(prefs[Keys.fuelType] ?: FuelType.GASOLINE.name)
         }.getOrDefault(FuelType.GASOLINE)
@@ -233,24 +236,36 @@ class UserPreferencesRepository(private val context: Context) {
         val style = runCatching {
             MapTileStyle.valueOf(prefs[Keys.mapStyle] ?: MapTileStyle.DARK.name)
         }.getOrDefault(MapTileStyle.DARK)
-        val theme = runCatching {
-            CockpitThemePreset.valueOf(prefs[Keys.themePreset] ?: CockpitThemePreset.BRONZE_LUXE.name)
-        }.getOrDefault(CockpitThemePreset.BRONZE_LUXE)
+        val theme = if (!isBronzeMigrated) {
+            CockpitThemePreset.BRONZE_LUXE
+        } else {
+            runCatching {
+                CockpitThemePreset.valueOf(prefs[Keys.themePreset] ?: CockpitThemePreset.BRONZE_LUXE.name)
+            }.getOrDefault(CockpitThemePreset.BRONZE_LUXE)
+        }
         val eq = runCatching {
             EqualizerPreset.valueOf(prefs[Keys.eqPreset] ?: EqualizerPreset.NORMAL.name)
         }.getOrDefault(EqualizerPreset.NORMAL)
-        val wallpaper = runCatching {
-            AutoWallpaperStyle.valueOf(prefs[Keys.wallpaperStyle] ?: AutoWallpaperStyle.BRONZE_AURA.name)
-        }.getOrDefault(AutoWallpaperStyle.BRONZE_AURA)
+        val wallpaper = if (!isBronzeMigrated) {
+            AutoWallpaperStyle.BRONZE_AURA
+        } else {
+            runCatching {
+                AutoWallpaperStyle.valueOf(prefs[Keys.wallpaperStyle] ?: AutoWallpaperStyle.BRONZE_AURA.name)
+            }.getOrDefault(AutoWallpaperStyle.BRONZE_AURA)
+        }
         val brand = runCatching {
             CarBrandBadge.valueOf(prefs[Keys.carBrand] ?: CarBrandBadge.MAZDA.name)
         }.getOrDefault(CarBrandBadge.MAZDA)
         val rightPanelMode = runCatching {
             AutoRightPanelMode.valueOf(prefs[Keys.autoRightPanelMode] ?: AutoRightPanelMode.AUTO_MEDIA.name)
         }.getOrDefault(AutoRightPanelMode.AUTO_MEDIA)
-        val homeLayout = runCatching {
-            AutoHomeLayout.valueOf(prefs[Keys.autoHomeLayout] ?: AutoHomeLayout.TILE_LAUNCHER.name)
-        }.getOrDefault(AutoHomeLayout.TILE_LAUNCHER)
+        val homeLayout = if (!isBronzeMigrated) {
+            AutoHomeLayout.TILE_LAUNCHER
+        } else {
+            runCatching {
+                AutoHomeLayout.valueOf(prefs[Keys.autoHomeLayout] ?: AutoHomeLayout.TILE_LAUNCHER.name)
+            }.getOrDefault(AutoHomeLayout.TILE_LAUNCHER)
+        }
         val gaugeStyle = runCatching {
             SpeedometerStyle.valueOf(prefs[Keys.speedometerStyle] ?: SpeedometerStyle.CLASSIC.name)
         }.getOrDefault(SpeedometerStyle.CLASSIC)
@@ -359,6 +374,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setThemePreset(preset: CockpitThemePreset) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.themePreset] = preset.name
+            prefs[Keys.migratedBronzeLuxeV2] = true
         }
     }
 
@@ -389,6 +405,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoWallpaperStyle(style: AutoWallpaperStyle) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.wallpaperStyle] = style.name
+            prefs[Keys.migratedBronzeLuxeV2] = true
         }
     }
 
@@ -431,6 +448,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoHomeLayout(layout: AutoHomeLayout) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.autoHomeLayout] = layout.name
+            prefs[Keys.migratedBronzeLuxeV2] = true
         }
     }
 

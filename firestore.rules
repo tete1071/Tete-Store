@@ -87,12 +87,14 @@ service cloud.firestore {
         (!('mapTileStyle' in data) || data.mapTileStyle in ['DARK', 'STANDARD', 'RADAR']) &&
         isValidOptionalBool(data, 'mapFollowHeading') &&
         isValidOptionalNumber(data, 'odometerKm', 0.0, 10000000.0) &&
-        (!('themePreset' in data) || data.themePreset in ['NEON_CYBER', 'SPORT_RED', 'ECO_GREEN', 'CLASSIC_WHITE']) &&
+        (!('themePreset' in data) || data.themePreset in ['BRONZE_LUXE', 'NEON_CYBER', 'SPORT_RED', 'ECO_GREEN', 'OCEAN_BLUE', 'AMBER_GOLD', 'CLASSIC_WHITE']) &&
         (!('equalizerPreset' in data) || data.equalizerPreset in ['NORMAL', 'VOICE', 'BASS_BOOST', 'NIGHT']) &&
         isValidOptionalString(data, 'lastRadioStationId', 128) &&
         isValidOptionalBool(data, 'autoResumeRadio') &&
         isValidOptionalInt(data, 'breakReminderMinutes', 15, 240) &&
-        (!('autoWallpaperStyle' in data) || data.autoWallpaperStyle in ['NONE', 'CARBON_CYAN', 'SPORT_CRIMSON', 'NIGHT_AURORA']) &&
+        (!('autoWallpaperStyle' in data) || data.autoWallpaperStyle in ['BRONZE_AURA', 'NONE', 'CARBON_CYAN', 'SPORT_CRIMSON', 'NIGHT_AURORA']) &&
+        (!('autoHomeLayout' in data) || data.autoHomeLayout in ['CLASSIC_SPLIT', 'MEDIA_FIRST', 'TILE_LAUNCHER', 'MINIMAL_CLUSTER']) &&
+        isValidOptionalBool(data, 'bronzeLuxeMigratedV2') &&
         isValidOptionalString(data, 'carBrandBadge', 32) &&
         isValidOptionalString(data, 'carModelLabel', 60) &&
         isValidOptionalString(data, 'licensePlate', 24) &&
@@ -118,6 +120,7 @@ service cloud.firestore {
         'mapTileStyle', 'mapFollowHeading', 'odometerKm',
         'themePreset', 'equalizerPreset', 'lastRadioStationId',
         'autoResumeRadio', 'breakReminderMinutes', 'autoWallpaperStyle',
+        'autoHomeLayout', 'bronzeLuxeMigratedV2',
         'carBrandBadge', 'carModelLabel', 'licensePlate',
         'cinemaNightMode', 'bestZeroToHundredSec', 'ambientEdgeGlowEnabled',
         'githubUpdateRepo', 'driverName', 'speedLimitAlertEnabled', 'speedLimitKmh',
@@ -135,6 +138,7 @@ service cloud.firestore {
         'mapTileStyle', 'mapFollowHeading', 'odometerKm',
         'themePreset', 'equalizerPreset', 'lastRadioStationId',
         'autoResumeRadio', 'breakReminderMinutes', 'autoWallpaperStyle',
+        'autoHomeLayout', 'bronzeLuxeMigratedV2',
         'carBrandBadge', 'carModelLabel', 'licensePlate',
         'cinemaNightMode', 'bestZeroToHundredSec', 'ambientEdgeGlowEnabled',
         'githubUpdateRepo', 'driverName', 'speedLimitAlertEnabled', 'speedLimitKmh',

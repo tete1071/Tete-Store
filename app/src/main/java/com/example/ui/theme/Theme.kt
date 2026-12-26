@@ -83,7 +83,7 @@ private val AppShapes = Shapes(
 @Composable
 fun YolDostuTheme(
     darkTheme: Boolean = true,
-    themePreset: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
+    themePreset: CockpitThemePreset = CockpitThemePreset.BRONZE_LUXE,
     content: @Composable () -> Unit
 ) {
     val accents = if (!darkTheme) {

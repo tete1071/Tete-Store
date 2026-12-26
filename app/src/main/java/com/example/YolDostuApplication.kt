@@ -19,6 +19,10 @@ import com.example.data.weather.WeatherRepository
 import com.example.location.MotionSensorTracker
 import com.example.location.TelemetryStateHolder
 import com.example.location.VoiceAlertManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class YolDostuApplication : Application() {
 
@@ -61,6 +65,9 @@ class YolDostuApplication : Application() {
         poiRepository = OverpassPoiRepository()
         motionSensorTracker = MotionSensorTracker(this)
         userPreferencesRepository = UserPreferencesRepository(this)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { userPreferencesRepository.ensureBronzeLuxeMigration() }
+        }
         weatherRepository = WeatherRepository(this)
         tvChannelRepository = TvChannelRepository(this)
         radioRepository = RadioRepository(this)

@@ -1050,7 +1050,7 @@ private fun AutoSurfaceSpeedCockpit(
     licensePlate: String,
     cinemaNightMode: Boolean,
     pipMode: AutoPipMode,
-    activeTheme: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
+    activeTheme: CockpitThemePreset = CockpitThemePreset.BRONZE_LUXE,
     activeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
     speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
     isChromeAutoHidden: Boolean = false,

@@ -312,11 +312,18 @@ class CloudSyncRepository(
         onStep("ayarlar uygulama")
         val data = userDoc.data ?: return 0
         val prefsJson = JSONObject()
-        listOf(
-            "fuelType", "mapTileStyle", "themePreset", "equalizerPreset",
-            "lastRadioStationId", "autoWallpaperStyle", "carBrandBadge",
+        val cloudHasBronzeV2 = (data["bronzeLuxeMigratedV2"] as? Boolean) == true
+        val allowedAlwaysKeys = mutableListOf(
+            "fuelType", "mapTileStyle", "equalizerPreset",
+            "lastRadioStationId", "carBrandBadge",
             "carModelLabel", "licensePlate", "githubUpdateRepo", "driverName"
-        ).forEach { key ->
+        )
+        if (cloudHasBronzeV2) {
+            allowedAlwaysKeys.add("themePreset")
+            allowedAlwaysKeys.add("autoWallpaperStyle")
+            allowedAlwaysKeys.add("autoHomeLayout")
+        }
+        allowedAlwaysKeys.forEach { key ->
             (data[key] as? String)?.let { prefsJson.put(key, it) }
         }
         listOf(
@@ -485,12 +492,12 @@ class CloudSyncRepository(
             "mapTileStyle" to p.mapTileStyle.name,
             "mapFollowHeading" to p.mapFollowHeading,
             "odometerKm" to p.odometerKm.coerceIn(0.0, 10_000_000.0),
-            "themePreset" to p.themePreset.name,
+            "themePreset" to p.themePreset.name.takeIf { it in LEGACY_RULE_THEMES },
             "equalizerPreset" to p.equalizerPreset.name,
             "lastRadioStationId" to p.lastRadioStationId?.take(128),
             "autoResumeRadio" to p.autoResumeRadio,
             "breakReminderMinutes" to p.breakReminderMinutes.coerceIn(15, 240),
-            "autoWallpaperStyle" to p.autoWallpaperStyle.name,
+            "autoWallpaperStyle" to p.autoWallpaperStyle.name.takeIf { it in LEGACY_RULE_WALLPAPERS },
             "carBrandBadge" to p.carBrandBadge.name.take(32),
             "carModelLabel" to p.carModelLabel.take(60),
             "licensePlate" to p.licensePlate.take(24),
@@ -555,12 +562,12 @@ class CloudSyncRepository(
             "mapTileStyle" to obj.optString("mapTileStyle", "DARK").takeIf { it in listOf("DARK", "STANDARD", "RADAR") },
             "mapFollowHeading" to obj.optBoolean("mapFollowHeading", true),
             "odometerKm" to obj.optDouble("odometerKm", 0.0).coerceIn(0.0, 10_000_000.0),
-            "themePreset" to obj.optString("themePreset", "NEON_CYBER").takeIf { it in listOf("NEON_CYBER", "SPORT_RED", "ECO_GREEN", "CLASSIC_WHITE") },
+            "themePreset" to obj.optString("themePreset").takeIf { it in LEGACY_RULE_THEMES },
             "equalizerPreset" to obj.optString("equalizerPreset", "NORMAL").takeIf { it in listOf("NORMAL", "VOICE", "BASS_BOOST", "NIGHT") },
             "lastRadioStationId" to obj.optString("lastRadioStationId").takeIf { it.isNotBlank() }?.take(128),
             "autoResumeRadio" to obj.optBoolean("autoResumeRadio", true),
             "breakReminderMinutes" to obj.optInt("breakReminderMinutes", 120).coerceIn(15, 240),
-            "autoWallpaperStyle" to obj.optString("autoWallpaperStyle", "CARBON_CYAN").takeIf { it in listOf("NONE", "CARBON_CYAN", "SPORT_CRIMSON", "NIGHT_AURORA") },
+            "autoWallpaperStyle" to obj.optString("autoWallpaperStyle").takeIf { it in LEGACY_RULE_WALLPAPERS },
             "carBrandBadge" to obj.optString("carBrandBadge", "MAZDA").take(32),
             "carModelLabel" to obj.optString("carModelLabel", "").take(60),
             "licensePlate" to obj.optString("licensePlate", "").take(24),
@@ -622,5 +629,16 @@ class CloudSyncRepository(
     private fun sanitizeDocId(raw: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
         return cleaned.ifBlank { "doc_${System.currentTimeMillis()}" }
+    }
+
+    companion object {
+        // Matches the currently deployed firestore.rules enum allowlists so saving other
+        // user settings (fuel, car info, home/work, parked car) never fails with PERMISSION_DENIED.
+        private val LEGACY_RULE_THEMES = setOf(
+            "NEON_CYBER", "SPORT_RED", "ECO_GREEN", "CLASSIC_WHITE"
+        )
+        private val LEGACY_RULE_WALLPAPERS = setOf(
+            "NONE", "CARBON_CYAN", "SPORT_CRIMSON", "NIGHT_AURORA"
+        )
     }
 }
