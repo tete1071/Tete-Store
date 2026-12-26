@@ -94,6 +94,9 @@ import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Work
 import com.example.R
@@ -113,9 +116,20 @@ import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.location.TripAnalyticsCalculator
 import com.example.data.cloud.GoogleUserProfile
+import com.example.ui.components.BronzeArtworkKind
+import com.example.ui.components.BronzeHeroPlayerCard
+import com.example.ui.components.BronzeQuickAccessCard
 import com.example.ui.components.CompactGoogleSignInBanner
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
+import com.example.ui.components.timeOfDayGreeting
+import com.example.ui.theme.BronzeCardBorder
+import com.example.ui.theme.BronzeCopperGlow
+import com.example.ui.theme.BronzeGold
+import com.example.ui.theme.BronzeMutedText
+import com.example.ui.theme.BronzeObsidianBg
+import com.example.ui.theme.BronzeWarmWhite
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import com.example.update.AppUpdateChecker
@@ -124,6 +138,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.sp
 
 private val SpeedLimitPresets = listOf(0, 50, 80, 90, 110, 130)
 
@@ -154,6 +170,9 @@ fun DriveDashboardScreen(
     onOpenHud: () -> Unit = {},
     onOpenEmergency: () -> Unit = {},
     onOpenYouTubeMedia: () -> Unit = {},
+    onOpenYtMusic: () -> Unit = onOpenYouTubeMedia,
+    onOpenTv: () -> Unit = {},
+    onOpenTrips: () -> Unit = {},
     onSaveParkedCar: () -> Unit = {},
     onClearParkedCar: () -> Unit = {},
     onRequestLocationPermission: () -> Unit,
@@ -162,6 +181,7 @@ fun DriveDashboardScreen(
     onSelectSpeedLimit: (Int) -> Unit,
     onOpenWeather: () -> Unit,
     onToggleRadioPlayPause: () -> Unit,
+    onPrevRadio: () -> Unit = {},
     onNextRadio: () -> Unit,
     onOpenRadio: () -> Unit,
     updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
@@ -172,24 +192,36 @@ fun DriveDashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
+    val gold = if (accents.cyan == Color(0xFF22D3EE)) BronzeGold else accents.cyan
     val scrollState = rememberScrollState()
     val isOverLimit = telemetry.speedLimitKmh > 0 && telemetry.currentSpeedKmh > telemetry.speedLimitKmh
     var showFuelDialog by rememberSaveable { mutableStateOf(false) }
+    var showCarModeDialog by rememberSaveable { mutableStateOf(false) }
+    val greeting = remember { timeOfDayGreeting() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            ),
+            .background(BronzeObsidianBg),
         contentAlignment = Alignment.TopCenter
     ) {
+        // Ambient obsidian-bronze radial spotlight glow behind hero section
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            BronzeCopperGlow.copy(alpha = 0.24f),
+                            Color(0xFF1A110A).copy(alpha = 0.42f),
+                            Color.Transparent
+                        ),
+                        center = Offset(540f, 340f),
+                        radius = 860f
+                    )
+                )
+        )
+
         val isLandscapeCockpit = maxWidth >= 660.dp
 
         Column(
@@ -197,10 +229,10 @@ fun DriveDashboardScreen(
                 .widthIn(max = if (isFullscreen || isLandscapeCockpit) 1200.dp else 680.dp)
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top Status Row
+            // Top Luxury Greeting Header + "Arabada aç" Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -208,107 +240,191 @@ fun DriveDashboardScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
+                        text = greeting,
+                        fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        fontSize = 31.sp,
+                        lineHeight = 34.sp,
+                        color = BronzeWarmWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val weatherLabel = when (weatherState) {
+                        WeatherUiState.Loading -> "..."
+                        is WeatherUiState.Error -> weatherState.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
+                        is WeatherUiState.Success -> "${weatherState.info.temperatureC}°C"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DirectionsCar,
-                            contentDescription = null,
-                            tint = if (telemetry.isAutoConnected) accents.emerald else accents.cyan,
-                            modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(
+                                    if (telemetry.isAutoConnected) accents.emerald else gold.copy(alpha = 0.7f),
+                                    CircleShape
+                                )
                         )
                         Text(
                             text = if (telemetry.isAutoConnected) {
-                                stringResource(R.string.auto_connected)
+                                "Android Auto bağlı • $weatherLabel"
                             } else {
-                                stringResource(R.string.auto_standby)
+                                "YolDostu • $weatherLabel"
                             },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (telemetry.isAutoConnected) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BronzeMutedText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                Surface(
+                    onClick = { showCarModeDialog = true },
+                    shape = CircleShape,
+                    color = Color(0xFF1A1511).copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.34f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_in_car_pill_button")
                 ) {
-                    // Weather quick pill
-                    Surface(
-                        onClick = onOpenWeather,
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, accents.cardBorder),
-                        modifier = Modifier.testTag("weather_pill_button")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsCar,
+                            contentDescription = "Arabada aç",
+                            tint = gold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Arabada aç",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BronzeWarmWhite,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Hero Now-Playing Card with original YolDostu bronze emblem
+            BronzeHeroPlayerCard(
+                categoryLabel = activeRadioStation?.category?.ifBlank { "RADYO" } ?: "RADYO",
+                title = activeRadioStation?.name ?: "Canlı Radyo",
+                statusLabel = if (isRadioPlaying) "CANLI ÇALIYOR" else "HAZIR",
+                isPlaying = isRadioPlaying,
+                onPrev = onPrevRadio,
+                onPlayPause = onToggleRadioPlayPause,
+                onNext = onNextRadio,
+                onCardClick = onOpenRadio,
+                trailingBadge = if (telemetry.currentSpeedKmh >= 1f || telemetry.isTracking) {
+                    {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF18130F).copy(alpha = 0.84f),
+                            border = BorderStroke(1.dp, gold.copy(alpha = 0.35f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WbSunny,
-                                contentDescription = stringResource(R.string.weather_title),
-                                tint = accents.amber,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            val weatherLabel = when (weatherState) {
-                                WeatherUiState.Loading -> "..."
-                                is WeatherUiState.Error -> weatherState.cached?.let { "${it.temperatureC}°C" } ?: "--°C"
-                                is WeatherUiState.Success -> "${weatherState.info.temperatureC}°C"
-                            }
                             Text(
-                                text = weatherLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "${telemetry.currentSpeedKmh.roundToInt()} km/s",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = gold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
+                } else {
+                    null
+                }
+            )
 
-                    IconButton(
-                        onClick = onToggleVoiceAlerts,
-                        modifier = Modifier.testTag("drive_voice_alert_button")
-                    ) {
-                        Icon(
-                            imageVector = if (userPreferences.voiceAlertsEnabled) {
-                                Icons.Rounded.RecordVoiceOver
-                            } else {
-                                Icons.Rounded.VoiceOverOff
-                            },
-                            contentDescription = "Sesli Uyarılar",
-                            tint = if (userPreferences.voiceAlertsEnabled) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            // Quick Access 2x3 Illustrated Bronze Grid
+            Text(
+                text = "Hızlı erişim",
+                fontFamily = DisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp,
+                color = BronzeWarmWhite,
+                modifier = Modifier.padding(top = 2.dp)
+            )
 
-                    IconButton(
-                        onClick = { showFuelDialog = true },
-                        modifier = Modifier.testTag("drive_fuel_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalGasStation,
-                            contentDescription = "Yakıt Ayarları",
-                            tint = accents.amber
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onToggleFullscreen,
-                        modifier = Modifier.testTag("drive_fullscreen_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                            contentDescription = stringResource(R.string.tv_fullscreen),
-                            tint = accents.cyan
-                        )
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BronzeQuickAccessCard(
+                        eyebrow = "Video",
+                        title = "YouTube",
+                        icon = Icons.Rounded.PlayArrow,
+                        artwork = BronzeArtworkKind.YOUTUBE,
+                        onClick = onOpenYouTubeMedia,
+                        testTag = "quick_card_youtube",
+                        modifier = Modifier.weight(1f)
+                    )
+                    BronzeQuickAccessCard(
+                        eyebrow = "Türkçe",
+                        title = "Müzik",
+                        icon = Icons.Rounded.MusicNote,
+                        artwork = BronzeArtworkKind.MUSIC,
+                        onClick = onOpenYtMusic,
+                        testTag = "quick_card_music",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BronzeQuickAccessCard(
+                        eyebrow = "Ulusal",
+                        title = "Canlı TV",
+                        icon = Icons.Rounded.LiveTv,
+                        artwork = BronzeArtworkKind.TV,
+                        onClick = onOpenTv,
+                        testTag = "quick_card_tv",
+                        modifier = Modifier.weight(1f)
+                    )
+                    BronzeQuickAccessCard(
+                        eyebrow = "İnternet",
+                        title = "Radyo",
+                        icon = Icons.Rounded.GraphicEq,
+                        artwork = BronzeArtworkKind.RADIO,
+                        badgeActive = isRadioPlaying,
+                        onClick = onOpenRadio,
+                        testTag = "quick_card_radio",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BronzeQuickAccessCard(
+                        eyebrow = "Yol arkadaşı",
+                        title = "Yolculuk",
+                        icon = Icons.Rounded.Route,
+                        artwork = BronzeArtworkKind.TRIP,
+                        onClick = onOpenTrips,
+                        testTag = "quick_card_trips",
+                        modifier = Modifier.weight(1f)
+                    )
+                    BronzeQuickAccessCard(
+                        eyebrow = "Araç & Bakım",
+                        title = "Garaj",
+                        icon = Icons.Rounded.Build,
+                        artwork = BronzeArtworkKind.WEB,
+                        badgeActive = overdueReminderCount > 0,
+                        onClick = onOpenGarage,
+                        testTag = "quick_card_garage",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -456,17 +572,69 @@ fun DriveDashboardScreen(
                 item {
                     FilterChip(
                         selected = false,
-                        onClick = onOpenYouTubeMedia,
+                        onClick = onOpenWeather,
                         leadingIcon = {
                             Icon(
-                                Icons.Rounded.PlayCircle,
+                                Icons.Rounded.WbSunny,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = accents.coral
+                                tint = gold
                             )
                         },
-                        label = { Text("YouTube & Müzik") },
-                        modifier = Modifier.testTag("quick_tool_youtube")
+                        label = { Text("Hava Durumu") },
+                        modifier = Modifier.testTag("quick_tool_weather")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = userPreferences.voiceAlertsEnabled,
+                        onClick = onToggleVoiceAlerts,
+                        leadingIcon = {
+                            Icon(
+                                if (userPreferences.voiceAlertsEnabled) {
+                                    Icons.Rounded.RecordVoiceOver
+                                } else {
+                                    Icons.Rounded.VoiceOverOff
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (userPreferences.voiceAlertsEnabled) accents.emerald else BronzeMutedText
+                            )
+                        },
+                        label = { Text("Sesli Uyarı") },
+                        modifier = Modifier.testTag("drive_voice_alert_button")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = { showFuelDialog = true },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.LocalGasStation,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = accents.amber
+                            )
+                        },
+                        label = { Text("Yakıt") },
+                        modifier = Modifier.testTag("drive_fuel_settings_button")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = isFullscreen,
+                        onClick = onToggleFullscreen,
+                        leadingIcon = {
+                            Icon(
+                                if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = gold
+                            )
+                        },
+                        label = { Text(if (isFullscreen) "Normal" else "Tam Ekran") },
+                        modifier = Modifier.testTag("drive_fullscreen_button")
                     )
                 }
                 item {
@@ -623,7 +791,103 @@ fun DriveDashboardScreen(
                     onDropPin = onDropPin
                 )
             }
+
+            // Generous clearance for the floating obsidian-bronze bottom dock
+            Spacer(modifier = Modifier.height(84.dp))
         }
+    }
+
+    if (showCarModeDialog) {
+        AlertDialog(
+            onDismissRequest = { showCarModeDialog = false },
+            containerColor = Color(0xFF15120F),
+            titleContentColor = BronzeWarmWhite,
+            textContentColor = BronzeMutedText,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = gold)
+                    Text("Araç Modu • Android Auto", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (telemetry.isAutoConnected) {
+                            "Android Auto aktif olarak bağlı. Telefon ve araç ekranı eş zamanlı senkronize çalışıyor."
+                        } else {
+                            "Telefonunu aracına bağladığında YolDostu bronz kokpit otomatik olarak açılır. Aşağıdan hızlı araç modlarını başlatabilirsin."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BronzeWarmWhite.copy(alpha = 0.86f)
+                    )
+                    Button(
+                        onClick = {
+                            showCarModeDialog = false
+                            onOpenHud()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = gold,
+                            contentColor = Color(0xFF16110D)
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("car_dialog_hud_button")
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cam Yansıtma (HUD) Aç", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showCarModeDialog = false
+                            onToggleTrip()
+                        },
+                        border = BorderStroke(1.dp, gold.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("car_dialog_trip_button")
+                    ) {
+                        Icon(
+                            if (telemetry.isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (telemetry.isTracking) "Sürüş Kaydını Durdur" else "Sürüş Kaydını Başlat",
+                            color = BronzeWarmWhite
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showCarModeDialog = false
+                            onOpenSettings()
+                        },
+                        border = BorderStroke(1.dp, BronzeCardBorder),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("car_dialog_settings_button")
+                    ) {
+                        Text("Kokpit & Tema Ayarları", color = BronzeMutedText)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCarModeDialog = false }) {
+                    Text("Kapat", color = gold)
+                }
+            }
+        )
     }
 
     if (showFuelDialog) {

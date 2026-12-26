@@ -114,6 +114,7 @@ import com.example.auto.mirror.InstalledAppEntry
 import com.example.auto.mirror.MirrorState
 import com.example.auto.mirror.ScreenMirrorService
 import com.example.location.TelemetryState
+import com.example.media.AutoWebMediaJs
 import com.example.ui.theme.LocalCockpitAccents
 
 enum class MediaHubMode {
@@ -222,6 +223,7 @@ fun YouTubeMediaScreen(
     onFullscreenChange: (Boolean) -> Unit,
     onConfirmPassenger: () -> Unit,
     onBack: () -> Unit,
+    initialMode: MediaHubMode = MediaHubMode.YOUTUBE,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -234,6 +236,8 @@ fun YouTubeMediaScreen(
         ?: remember { mutableStateOf(MirrorState()) })
     val installedApps by (app?.phoneAppsRepository?.apps?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(emptyList()) })
+    val isAssistantDucked by (app?.voiceAlertManager?.duckingActive?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
 
     LaunchedEffect(app) {
         app?.phoneAppsRepository?.refreshInstalledApps()
@@ -248,7 +252,7 @@ fun YouTubeMediaScreen(
         }
     }
 
-    var activeMode by rememberSaveable { mutableStateOf(MediaHubMode.YOUTUBE) }
+    var activeMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var appFilterQuery by rememberSaveable { mutableStateOf("") }
     var youtubeUrl by rememberSaveable { mutableStateOf("https://m.youtube.com") }
@@ -258,6 +262,16 @@ fun YouTubeMediaScreen(
     var loadProgress by remember { mutableIntStateOf(100) }
     var webViewFailed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(isAssistantDucked, webViewRef) {
+        webViewRef?.let { wv ->
+            wv.post {
+                runCatching {
+                    wv.evaluateJavascript(AutoWebMediaJs.jsForDuck(isAssistantDucked), null)
+                }
+            }
+        }
+    }
 
     val currentUrl = when (activeMode) {
         MediaHubMode.YOUTUBE -> youtubeUrl

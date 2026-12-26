@@ -381,6 +381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshWeatherOnStartupAndGreet() {
         viewModelScope.launch {
+            app.userPreferencesRepository.ensureBronzeLuxeMigration()
             val prefs = app.userPreferencesRepository.preferences.first()
             app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
             app.voiceAlertManager.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled

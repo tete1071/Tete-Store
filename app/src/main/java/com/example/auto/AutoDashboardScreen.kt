@@ -106,12 +106,7 @@ class AutoDashboardScreen(
             if (wasWebPlayingBeforeVoice) AutoWebMediaBridge.pauseWebOnly()
         },
         onRestoreAudioIfNeeded = {
-            when {
-                wasRadioPlayingBeforeVoice -> mediaController?.play()
-                wasWebPlayingBeforeVoice -> AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
-            }
-            wasRadioPlayingBeforeVoice = false
-            wasWebPlayingBeforeVoice = false
+            restoreAudioAfterVoice()
         }
     )
 
@@ -147,6 +142,9 @@ class AutoDashboardScreen(
 
     override fun onStart(owner: LifecycleOwner) {
         actionsState?.value = this
+        lifecycleScope.launch {
+            runCatching { app.userPreferencesRepository.ensureBronzeLuxeMigration() }
+        }
         runCatching {
             val sessionToken = SessionToken(
                 carContext,
@@ -908,12 +906,19 @@ class AutoDashboardScreen(
     }
 
     private fun restoreAudioAfterVoice() {
-        when {
-            wasRadioPlayingBeforeVoice -> mediaController?.play()
-            wasWebPlayingBeforeVoice -> AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
-        }
+        val resumeRadio = wasRadioPlayingBeforeVoice
+        val resumeWeb = wasWebPlayingBeforeVoice
         wasRadioPlayingBeforeVoice = false
         wasWebPlayingBeforeVoice = false
+        if (!resumeRadio && !resumeWeb) return
+        lifecycleScope.launch {
+            // Wait briefly if assistant is about to speak or still speaking its confirmation
+            app.voiceAlertManager.duckingActive.first { !it }
+            when {
+                resumeRadio -> mediaController?.play()
+                resumeWeb -> AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+            }
+        }
     }
 
     private fun executeVoiceCommand(transcript: String): String {

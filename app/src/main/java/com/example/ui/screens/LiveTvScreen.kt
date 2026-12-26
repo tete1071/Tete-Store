@@ -91,7 +91,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.YolDostuApplication
 import com.example.data.local.EqualizerPreset
 import com.example.data.tv.TvChannel
 import com.example.location.TelemetryState
@@ -174,6 +176,13 @@ fun LiveTvScreen(
     }
 
     val audioEnhancer = remember { MediaAudioEnhancer() }
+    val app = context.applicationContext as? YolDostuApplication
+    val isAssistantDucked by (app?.voiceAlertManager?.duckingActive?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
+
+    LaunchedEffect(isAssistantDucked, exoPlayer) {
+        exoPlayer?.volume = if (isAssistantDucked) 0f else 1f
+    }
 
     DisposableEffect(exoPlayer) {
         val player = exoPlayer

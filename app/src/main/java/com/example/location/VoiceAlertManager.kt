@@ -46,6 +46,11 @@ class VoiceAlertManager(context: Context) {
     private var audioFocusRequest: AudioFocusRequest? = null
     private val activeUtterances = AtomicInteger(0)
     private var hasAudioFocus: Boolean = false
+    private var pendingSpeakRunnable: Runnable? = null
+    private var pendingUnduckRunnable: Runnable? = null
+    private var duckWatchdogRunnable: Runnable? = null
+    @Volatile
+    private var pendingUtteranceId: String? = null
 
     private val initLock = Any()
     @Volatile
@@ -76,6 +81,14 @@ class VoiceAlertManager(context: Context) {
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    /**
+     * Turns true immediately before TTS begins (allowing Radio/TV/WebView to silence
+     * with a short lead window) and stays true briefly after speech finishes so music
+     * never overlaps the first or last syllable.
+     */
+    private val _duckingActive = MutableStateFlow(false)
+    val duckingActive: StateFlow<Boolean> = _duckingActive.asStateFlow()
 
     private val _ttsStatus = MutableStateFlow(VoiceTtsStatus.INITIALIZING)
     val ttsStatus: StateFlow<VoiceTtsStatus> = _ttsStatus.asStateFlow()
@@ -224,7 +237,7 @@ class VoiceAlertManager(context: Context) {
         if (remaining == 0) {
             activeUtterances.set(0)
             _isSpeaking.value = false
-            abandonAudioFocus()
+            scheduleUnduckAndAbandonFocus(POST_SPEECH_HOLD_MS)
         }
         if (hadError && !isShutdown) {
             synchronized(initLock) {
@@ -234,16 +247,54 @@ class VoiceAlertManager(context: Context) {
         }
     }
 
+    private fun cancelPendingUnduck() {
+        pendingUnduckRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingUnduckRunnable = null
+    }
+
+    private fun cancelWatchdog() {
+        duckWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        duckWatchdogRunnable = null
+    }
+
+    private fun scheduleWatchdog(textLength: Int) {
+        cancelWatchdog()
+        val timeoutMs = (textLength * 160L).coerceIn(8_000L, 28_000L)
+        val r = Runnable {
+            if (activeUtterances.get() > 0 || _isSpeaking.value || _duckingActive.value) {
+                activeUtterances.set(0)
+                _isSpeaking.value = false
+                _duckingActive.value = false
+                abandonAudioFocus()
+            }
+        }
+        duckWatchdogRunnable = r
+        mainHandler.postDelayed(r, timeoutMs)
+    }
+
+    private fun scheduleUnduckAndAbandonFocus(delayMs: Long) {
+        cancelPendingUnduck()
+        cancelWatchdog()
+        val r = Runnable {
+            if (activeUtterances.get() == 0 && pendingSpeakRunnable == null) {
+                _duckingActive.value = false
+                abandonAudioFocus()
+            }
+        }
+        pendingUnduckRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
     private fun requestAudioFocus() {
         val manager = audioManager ?: return
         if (hasAudioFocus) return
         val granted = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val request = audioFocusRequest ?: AudioFocusRequest.Builder(
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                 )
                     .setAudioAttributes(guidanceAudioAttributes)
-                    .setWillPauseWhenDucked(false)
+                    .setWillPauseWhenDucked(true)
                     .setAcceptsDelayedFocusGain(false)
                     .build()
                     .also { audioFocusRequest = it }
@@ -252,8 +303,8 @@ class VoiceAlertManager(context: Context) {
                 @Suppress("DEPRECATION")
                 manager.requestAudioFocus(
                     null,
-                    AudioManager.STREAM_NOTIFICATION,
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                 ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             }
         }.getOrDefault(false)
@@ -521,9 +572,14 @@ class VoiceAlertManager(context: Context) {
     }
 
     fun stopSpeaking() {
+        pendingSpeakRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingSpeakRunnable = null
+        cancelPendingUnduck()
+        cancelWatchdog()
         runCatching { tts?.stop() }
         activeUtterances.set(0)
         _isSpeaking.value = false
+        _duckingActive.value = false
         abandonAudioFocus()
     }
 
@@ -535,19 +591,48 @@ class VoiceAlertManager(context: Context) {
             return
         }
         _lastRemark.value = text
+        cancelPendingUnduck()
+        val wasAlreadyDucked = _duckingActive.value
+        _duckingActive.value = true
         requestAudioFocus()
-        if (flush) {
-            activeUtterances.set(1)
-        } else {
-            activeUtterances.incrementAndGet()
+        scheduleWatchdog(text.length)
+
+        val speakNow = Runnable {
+            pendingSpeakRunnable = null
+            if (isShutdown) return@Runnable
+            val liveEngine = tts ?: run {
+                onUtteranceFinished(hadError = true)
+                return@Runnable
+            }
+            if (flush) {
+                activeUtterances.set(1)
+            } else {
+                activeUtterances.incrementAndGet()
+            }
+            val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val utteranceId = "yoldostu_${utteranceCounter.incrementAndGet()}"
+            pendingUtteranceId = utteranceId
+            val result = runCatching {
+                liveEngine.speak(text, mode, null, utteranceId)
+            }.getOrDefault(TextToSpeech.ERROR)
+            if (result == TextToSpeech.ERROR) {
+                onUtteranceFinished(hadError = true)
+            }
         }
-        val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        val utteranceId = "yoldostu_${utteranceCounter.incrementAndGet()}"
-        val result = runCatching {
-            engine.speak(text, mode, null, utteranceId)
-        }.getOrDefault(TextToSpeech.ERROR)
-        if (result == TextToSpeech.ERROR) {
-            onUtteranceFinished(hadError = true)
+
+        if (flush) {
+            pendingSpeakRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingSpeakRunnable = null
+            if (wasAlreadyDucked) {
+                runCatching { engine.stop() }
+            }
+        }
+
+        if (wasAlreadyDucked) {
+            mainHandler.post(speakNow)
+        } else {
+            pendingSpeakRunnable = speakNow
+            mainHandler.postDelayed(speakNow, PRE_SPEECH_DUCK_LEAD_MS)
         }
     }
 
@@ -555,8 +640,13 @@ class VoiceAlertManager(context: Context) {
         isShutdown = true
         pendingWelcomeText = null
         pendingPriorityText = null
+        pendingSpeakRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingSpeakRunnable = null
+        cancelPendingUnduck()
+        cancelWatchdog()
         activeUtterances.set(0)
         _isSpeaking.value = false
+        _duckingActive.value = false
         abandonAudioFocus()
         runCatching {
             tts?.stop()
@@ -571,6 +661,8 @@ class VoiceAlertManager(context: Context) {
 
     companion object {
         private const val INIT_RETRY_COOLDOWN_MS = 5_000L
+        private const val PRE_SPEECH_DUCK_LEAD_MS = 180L
+        private const val POST_SPEECH_HOLD_MS = 280L
 
         fun formatWelcomeGreeting(
             rawName: String,

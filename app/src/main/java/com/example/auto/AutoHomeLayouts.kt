@@ -93,11 +93,20 @@ import com.example.data.radio.countryWithFlag
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.data.navigation.InAppNavigationState
+import com.example.ui.components.BronzeArtworkKind
+import com.example.ui.components.BronzeHeroPlayerCard
+import com.example.ui.components.BronzeQuickAccessCard
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
+import com.example.ui.components.timeOfDayGreeting
+import com.example.ui.theme.BronzeGold
+import com.example.ui.theme.BronzeMutedText
+import com.example.ui.theme.BronzeWarmWhite
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.swatchColor
+import androidx.compose.material.icons.rounded.MusicNote
 import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.roundToInt
 
@@ -854,94 +863,35 @@ fun AutoTileLauncherHomeLayout(
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
-    val tiles = listOf(
-        LauncherTileItem(
-            id = "speed",
-            title = "Hız Kokpiti",
-            subtitle = "${telemetry.currentSpeedKmh.roundToInt()} km/s • ${if (telemetry.isTracking) "Kayıtta" else "Hazır"}",
-            icon = Icons.Rounded.Speed,
-            accent = accents.cyan,
-            onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) }
-        ),
-        LauncherTileItem(
-            id = "map",
-            title = "Canlı Harita",
-            subtitle = if (telemetry.isTracking) "${telemetry.pointCount} nokta çizildi" else "Tam ekran harita",
-            icon = Icons.Rounded.Map,
-            accent = accents.emerald,
-            onClick = { actions?.onToggleMapFullscreen() }
-        ),
-        LauncherTileItem(
-            id = "youtube",
-            title = "YouTube",
-            subtitle = "Uygulama içi tarayıcı",
-            icon = Icons.Rounded.PlayCircle,
-            accent = accents.coral,
-            onClick = {
-                actions?.onSetRightPanelContent(AutoRightPanelContent.YOUTUBE)
-                actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
-            }
-        ),
-        LauncherTileItem(
-            id = "yt_music",
-            title = "YT Music",
-            subtitle = "Müzik & çalma listeleri",
-            icon = Icons.Rounded.LibraryMusic,
-            accent = accents.amber,
-            onClick = {
-                actions?.onSetRightPanelContent(AutoRightPanelContent.YT_MUSIC)
-                actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
-            }
-        ),
-        LauncherTileItem(
-            id = "radio",
-            title = "Canlı Radyo",
-            subtitle = activeStation?.name ?: "İstasyon seç",
-            icon = Icons.Rounded.Radio,
-            accent = accents.emerald,
-            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) }
-        ),
-        LauncherTileItem(
-            id = "tv",
-            title = "Canlı TV",
-            subtitle = "$tvChannelCount kanal hazır",
-            icon = Icons.Rounded.LiveTv,
-            accent = accents.coral,
-            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_TV) }
-        ),
-        LauncherTileItem(
-            id = "sport",
-            title = "Spor & G-Force",
-            subtitle = "0–100 & viraj ölçer",
-            icon = Icons.Rounded.Dashboard,
-            accent = accents.amber,
-            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPORT) }
-        ),
-        LauncherTileItem(
-            id = "apps",
-            title = "Uygulamalar",
-            subtitle = if (phoneAppCount > 0) "$phoneAppCount uygulama" else "Telefon uygulamaları",
-            icon = Icons.Rounded.Apps,
-            accent = accents.cyan,
-            onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) }
-        )
-    )
+    val gold = if (accents.cyan == Color(0xFF22D3EE)) BronzeGold else accents.cyan
+    val greeting = remember { timeOfDayGreeting() }
 
     Column(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Top status bar
+        // Top luxury greeting + car identity + weather + quick theme strip (right-cleared for AA ActionStrip)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(end = 12.dp)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                text = greeting,
+                fontFamily = DisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                color = BronzeWarmWhite,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 4.dp)
+            )
+
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, accents.cardBorder),
+                color = Color(0xFF1A1511).copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, gold.copy(alpha = 0.28f)),
                 shape = CircleShape,
                 modifier = Modifier.height(48.dp)
             ) {
@@ -950,12 +900,12 @@ fun AutoTileLauncherHomeLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AutoBrandBadgeEmblem(badge = carBrandBadge, accent = accents.cyan, size = 24.dp)
+                    AutoBrandBadgeEmblem(badge = carBrandBadge, accent = gold, size = 22.dp)
                     Text(
                         text = carModelLabel.ifBlank { carBrandBadge.label },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = BronzeWarmWhite,
                         maxLines = 1
                     )
                     if (licensePlate.isNotBlank()) {
@@ -963,7 +913,7 @@ fun AutoTileLauncherHomeLayout(
                             text = "• $licensePlate",
                             fontFamily = MonoFontFamily,
                             style = MaterialTheme.typography.labelMedium,
-                            color = accents.cyan,
+                            color = gold,
                             maxLines = 1
                         )
                     }
@@ -971,8 +921,8 @@ fun AutoTileLauncherHomeLayout(
             }
 
             Surface(
-                color = accents.emerald.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.45f)),
+                color = Color(0xFF1A1511).copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, gold.copy(alpha = 0.24f)),
                 shape = CircleShape,
                 modifier = Modifier.height(48.dp)
             ) {
@@ -981,11 +931,11 @@ fun AutoTileLauncherHomeLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Rounded.WbCloudy, contentDescription = null, tint = accents.emerald, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.WbCloudy, contentDescription = null, tint = gold, modifier = Modifier.size(16.dp))
                     Text(
                         text = formatWeatherShort(weatherState),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
+                        color = BronzeWarmWhite,
                         maxLines = 1
                     )
                 }
@@ -1002,154 +952,155 @@ fun AutoTileLauncherHomeLayout(
             )
         }
 
-        // Bold 4-column launcher grid
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Split landscape obsidian-bronze deck: Left Hero Now-Playing Card + Right 3x2 Illustrated Bronze Grid
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(tiles, key = { it.id }) { tile ->
-                Card(
-                    onClick = tile.onClick,
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                    border = BorderStroke(1.2.dp, tile.accent.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        tile.accent.copy(alpha = 0.22f),
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                                    )
-                                )
-                            )
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+            BronzeHeroPlayerCard(
+                categoryLabel = activeStation?.category?.ifBlank { "RADYO" } ?: "RADYO",
+                title = activeStation?.name ?: "Canlı Radyo",
+                statusLabel = if (isRadioPlaying) "CANLI ÇALIYOR" else "HAZIR",
+                isPlaying = isRadioPlaying,
+                compact = true,
+                onPrev = { actions?.onStepRadio(-1) },
+                onPlayPause = { actions?.onToggleRadioPlayPause() },
+                onNext = { actions?.onStepRadio(1) },
+                onCardClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
+                trailingBadge = {
+                    Surface(
+                        onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
+                        shape = CircleShape,
+                        color = Color(0xFF1A1410).copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, gold.copy(alpha = 0.42f))
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                color = tile.accent.copy(alpha = 0.22f),
-                                shape = CircleShape,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = tile.icon,
-                                        contentDescription = tile.title,
-                                        tint = tile.accent,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(tile.accent)
-                            )
-                        }
-                        Column {
                             Text(
-                                text = tile.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "${telemetry.currentSpeedKmh.roundToInt()}",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 18.sp,
+                                color = gold
                             )
                             Text(
-                                text = tile.subtitle,
+                                text = "km/s",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = BronzeMutedText
                             )
                         }
                     }
-                }
-            }
-        }
-
-        // Compact Now Playing radio pill right above the clean 4-button dock
-        activeStation?.let { station ->
-            Surface(
-                onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isRadioPlaying) accents.emerald.copy(alpha = 0.72f) else accents.cardBorder
-                ),
-                shape = CircleShape,
+                },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 76.dp)
-                    .height(48.dp)
+                    .weight(0.92f)
+                    .fillMaxHeight()
+            )
+
+            // Right 2x3 (3 columns x 2 rows) illustrated bronze quick-access cards
+            Column(
+                modifier = Modifier
+                    .weight(1.28f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    AnimatedMediaBars(
-                        isPlaying = isRadioPlaying,
-                        accent = if (isRadioPlaying) accents.emerald else accents.cyan
+                    BronzeQuickAccessCard(
+                        eyebrow = "Video",
+                        title = "YouTube",
+                        icon = Icons.Rounded.PlayArrow,
+                        artwork = BronzeArtworkKind.YOUTUBE,
+                        onClick = {
+                            actions?.onSetRightPanelContent(AutoRightPanelContent.YOUTUBE)
+                            actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
+                        },
+                        testTag = "auto_card_youtube",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = station.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val sub = formatStationSubtitle(station)
-                        if (sub.isNotBlank()) {
-                            Text(
-                                text = if (isRadioPlaying) "Canlı • $sub" else sub,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isRadioPlaying) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    IconButton(onClick = { actions?.onStepRadio(-1) }) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki", tint = Color.White)
-                    }
-                    FilledIconButton(
-                        onClick = { actions?.onToggleRadioPlayPause() },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (isRadioPlaying) accents.emerald else accents.cyan,
-                            contentColor = Color(0xFF042229)
-                        ),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            if (isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isRadioPlaying) "Duraklat" else "Oynat"
-                        )
-                    }
-                    IconButton(onClick = { actions?.onStepRadio(1) }) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki", tint = Color.White)
-                    }
+                    BronzeQuickAccessCard(
+                        eyebrow = "Türkçe",
+                        title = "Müzik",
+                        icon = Icons.Rounded.MusicNote,
+                        artwork = BronzeArtworkKind.MUSIC,
+                        onClick = {
+                            actions?.onSetRightPanelContent(AutoRightPanelContent.YT_MUSIC)
+                            actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
+                        },
+                        testTag = "auto_card_music",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    BronzeQuickAccessCard(
+                        eyebrow = "$tvChannelCount kanal",
+                        title = "Canlı TV",
+                        icon = Icons.Rounded.LiveTv,
+                        artwork = BronzeArtworkKind.TV,
+                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_TV) },
+                        testTag = "auto_card_tv",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BronzeQuickAccessCard(
+                        eyebrow = "İnternet",
+                        title = "Radyo",
+                        icon = Icons.Rounded.GraphicEq,
+                        artwork = BronzeArtworkKind.RADIO,
+                        badgeActive = isRadioPlaying,
+                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
+                        testTag = "auto_card_radio",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    BronzeQuickAccessCard(
+                        eyebrow = if (telemetry.isTracking) "${telemetry.pointCount} nokta" else "Canlı",
+                        title = "Harita",
+                        icon = Icons.Rounded.Map,
+                        artwork = BronzeArtworkKind.TRIP,
+                        onClick = { actions?.onToggleMapFullscreen() },
+                        testTag = "auto_card_map",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    BronzeQuickAccessCard(
+                        eyebrow = if (phoneAppCount > 0) "$phoneAppCount uyg." else "Kokpit",
+                        title = "Uygulama",
+                        icon = Icons.Rounded.Apps,
+                        artwork = BronzeArtworkKind.WEB,
+                        onClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_APPS) },
+                        testTag = "auto_card_apps",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
                 }
             }
         }
 
-        // Clean zero-scroll 4-button bottom dock (Menü • Rota • Sesli • Acil)
+        // Sleek obsidian-bronze capsule dock + prominent gold microphone button
         AutoCleanBottomDock(actions = actions)
     }
 }

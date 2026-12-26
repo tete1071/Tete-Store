@@ -116,7 +116,7 @@ fun AutoVoiceAssistantOverlay(
             )
 
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF0A121C).copy(alpha = 0.97f)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF14100D).copy(alpha = 0.97f)),
                 border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.72f)),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
@@ -165,7 +165,7 @@ fun AutoVoiceAssistantOverlay(
                                         else -> Icons.Rounded.Mic
                                     },
                                     contentDescription = null,
-                                    tint = if (statusColor == accents.amber) Color.Black else Color.White,
+                                    tint = if (statusColor == accents.amber || statusColor == accents.cyan) Color(0xFF16110D) else Color.White,
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
@@ -222,7 +222,7 @@ fun AutoVoiceAssistantOverlay(
                         if (voiceState.status == AutoVoiceStatus.ERROR || voiceState.status == AutoVoiceStatus.PERMISSION_REQUIRED) {
                             Button(
                                 onClick = onRetry,
-                                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF042229)),
+                                colors = ButtonDefaults.buttonColors(containerColor = accents.cyan, contentColor = Color(0xFF16110D)),
                                 modifier = Modifier.height(48.dp)
                             ) {
                                 Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))

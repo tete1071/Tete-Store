@@ -812,6 +812,12 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 }
             }
         }
+        serviceScope.launch {
+            app.voiceAlertManager.duckingActive.collect { ducked ->
+                exoPlayer.volume = if (ducked) 0f else 1f
+                AutoWebMediaBridge.setAssistantDucked(ducked)
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {

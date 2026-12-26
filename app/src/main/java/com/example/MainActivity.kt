@@ -13,12 +13,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.car.app.connection.CarConnection
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.LiveTv
@@ -27,14 +30,16 @@ import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -47,13 +52,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -68,18 +73,25 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ai.configureAppCheck
+import com.example.auto.AutoDashboardScreen
+import com.example.auto.AutoVoiceAssistantOverlay
 import com.example.auto.mirror.MirrorPermissionActivity
 import com.example.auto.mirror.ScreenMirrorService
-import com.example.data.cloud.GoogleAuthManager
+import com.example.auto.voice.AutoVoiceAssistant
+import com.example.auto.voice.AutoVoiceCommand
+import com.example.auto.voice.AutoVoiceCommandParser
+import com.example.auto.voice.AutoVoiceStatus
 import com.example.data.poi.PoiUiState
 import com.example.ui.MainViewModel
-import com.google.firebase.FirebaseApp
+import com.example.ui.components.BronzeDockItem
+import com.example.ui.components.BronzeFloatingBottomDock
 import com.example.ui.screens.DriveDashboardScreen
 import com.example.ui.screens.EmergencyCardScreen
 import com.example.ui.screens.FullscreenMapScreen
 import com.example.ui.screens.GarageAndFuelScreen
 import com.example.ui.screens.HudMirrorScreen
 import com.example.ui.screens.LiveTvScreen
+import com.example.ui.screens.MediaHubMode
 import com.example.ui.screens.NearbyPoiScreen
 import com.example.ui.screens.PerformanceAndSensorsScreen
 import com.example.ui.screens.SettingsScreen
@@ -89,6 +101,9 @@ import com.example.ui.screens.WeatherScreen
 import com.example.ui.screens.WorldRadioScreen
 import com.example.ui.screens.YouTubeMediaScreen
 import com.example.ui.theme.YolDostuTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
 
@@ -161,6 +176,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     var isAppFullscreen by rememberSaveable { mutableStateOf(false) }
+    var youtubeInitialMode by rememberSaveable { mutableStateOf(MediaHubMode.YOUTUBE) }
 
     val hideChrome = isAppFullscreen || currentRoute in SECONDARY_ROUTES
 
@@ -297,6 +313,15 @@ private fun YolDostuApp(viewModel: MainViewModel) {
         )
     }
 
+    var wasRadioPlayingBeforePhoneVoice by remember { mutableStateOf(false) }
+    var pendingStartVoiceAfterPerm by remember { mutableStateOf(false) }
+
+    fun openMediaHub(mode: MediaHubMode) {
+        youtubeInitialMode = mode
+        isAppFullscreen = false
+        navController.navigate(ROUTE_YOUTUBE_MEDIA)
+    }
+
     fun navigateTab(route: String) {
         isAppFullscreen = false
         navController.navigate(route) {
@@ -308,50 +333,247 @@ private fun YolDostuApp(viewModel: MainViewModel) {
         }
     }
 
+    val phoneVoiceAssistant = remember {
+        AutoVoiceAssistant(
+            context = context,
+            onPrepareAudioForListening = {
+                wasRadioPlayingBeforePhoneVoice = isRadioPlaying
+                if (isRadioPlaying) {
+                    viewModel.toggleRadioPlayPause()
+                }
+            },
+            onRestoreAudioIfNeeded = {
+                if (wasRadioPlayingBeforePhoneVoice) {
+                    wasRadioPlayingBeforePhoneVoice = false
+                    coroutineScope.launch {
+                        withTimeoutOrNull(4_000L) {
+                            app.voiceAlertManager.duckingActive.first { !it }
+                        }
+                        if (!viewModel.isRadioPlaying.value) {
+                            viewModel.toggleRadioPlayPause()
+                        }
+                    }
+                }
+            },
+            onTranscriptReady = { transcript ->
+                val cmd = AutoVoiceCommandParser.parse(
+                    rawTranscript = transcript,
+                    radioStations = viewModel.radioStations.value,
+                    tvChannels = viewModel.tvChannels.value
+                )
+                val feedback = when (cmd) {
+                    is AutoVoiceCommand.PlayRadioStation -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        viewModel.playRadioStation(cmd.station)
+                        navigateTab(ROUTE_RADIO)
+                        "${cmd.station.name} açılıyor."
+                    }
+                    is AutoVoiceCommand.StepRadio -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        viewModel.playAdjacentRadio(viewModel.radioStations.value, cmd.step)
+                        if (cmd.step > 0) "Sonraki radyo." else "Önceki radyo."
+                    }
+                    is AutoVoiceCommand.OpenTvChannel -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        viewModel.selectChannel(cmd.channel)
+                        navigateTab(ROUTE_TV)
+                        "${cmd.channel.name} açılıyor."
+                    }
+                    AutoVoiceCommand.OpenTvGrid, is AutoVoiceCommand.StepTvChannel -> {
+                        navigateTab(ROUTE_TV)
+                        "Canlı TV açılıyor."
+                    }
+                    AutoVoiceCommand.StopTv -> {
+                        navigateTab(ROUTE_DRIVE)
+                        "TV kapatıldı."
+                    }
+                    AutoVoiceCommand.OpenYouTube, is AutoVoiceCommand.SearchYouTube -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        openMediaHub(MediaHubMode.YOUTUBE)
+                        "YouTube açılıyor."
+                    }
+                    AutoVoiceCommand.OpenYouTubeMusic, is AutoVoiceCommand.SearchYouTubeMusic -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        openMediaHub(MediaHubMode.YT_MUSIC)
+                        "Müzik açılıyor."
+                    }
+                    AutoVoiceCommand.StopMedia -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        if (viewModel.isRadioPlaying.value) {
+                            viewModel.toggleRadioPlayPause()
+                        }
+                        "Müzik durduruldu."
+                    }
+                    AutoVoiceCommand.ResumeMedia -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        if (!viewModel.isRadioPlaying.value) {
+                            viewModel.toggleRadioPlayPause()
+                        }
+                        "Müzik devam ediyor."
+                    }
+                    AutoVoiceCommand.NextMedia -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        viewModel.playAdjacentRadio(viewModel.radioStations.value, 1)
+                        "Sonraki parça."
+                    }
+                    AutoVoiceCommand.PreviousMedia -> {
+                        wasRadioPlayingBeforePhoneVoice = false
+                        viewModel.playAdjacentRadio(viewModel.radioStations.value, -1)
+                        "Önceki parça."
+                    }
+                    AutoVoiceCommand.OpenEmergency -> {
+                        navController.navigate(ROUTE_EMERGENCY)
+                        "Acil durum ekranı açılıyor."
+                    }
+                    AutoVoiceCommand.StartTrip -> {
+                        if (!viewModel.telemetryState.value.isTracking) {
+                            viewModel.toggleTripRecording()
+                        }
+                        "Sürüş kaydı başlatıldı."
+                    }
+                    AutoVoiceCommand.StopTrip -> {
+                        if (viewModel.telemetryState.value.isTracking) {
+                            viewModel.toggleTripRecording()
+                        }
+                        "Sürüş kaydı durduruldu."
+                    }
+                    AutoVoiceCommand.ResetTrip -> {
+                        viewModel.resetTripMetrics()
+                        "Sürüş sıfırlandı."
+                    }
+                    is AutoVoiceCommand.SetSpeedLimit -> {
+                        viewModel.setSpeedLimit(cmd.limitKmh)
+                        "Hız limiti ${cmd.limitKmh} olarak ayarlandı."
+                    }
+                    AutoVoiceCommand.OpenMapFullscreen -> {
+                        navController.navigate(ROUTE_FULLSCREEN_MAP)
+                        "Harita açılıyor."
+                    }
+                    is AutoVoiceCommand.OpenScreen -> {
+                        when (cmd.tabId) {
+                            AutoDashboardScreen.TAB_RADIO -> navigateTab(ROUTE_RADIO)
+                            AutoDashboardScreen.TAB_TV -> navigateTab(ROUTE_TV)
+                            AutoDashboardScreen.TAB_WEATHER -> navigateTab(ROUTE_WEATHER)
+                            AutoDashboardScreen.TAB_SPORT -> navController.navigate(ROUTE_PERFORMANCE)
+                            else -> navigateTab(ROUTE_DRIVE)
+                        }
+                        "Ekran açılıyor."
+                    }
+                    else -> "Komut anlaşılamadı: $transcript"
+                }
+                if (cmd !is AutoVoiceCommand.StopMedia && cmd !is AutoVoiceCommand.PlayRadioStation && cmd !is AutoVoiceCommand.OpenTvChannel) {
+                    app.voiceAlertManager.speakExternalRemark(feedback, flush = true)
+                }
+                feedback
+            }
+        )
+    }
+
+    val phoneVoiceState by phoneVoiceAssistant.state.collectAsStateWithLifecycle()
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && pendingStartVoiceAfterPerm) {
+            pendingStartVoiceAfterPerm = false
+            phoneVoiceAssistant.startListening()
+        } else {
+            pendingStartVoiceAfterPerm = false
+        }
+    }
+
+    fun triggerPhoneVoice() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            phoneVoiceAssistant.startListening()
+        } else {
+            pendingStartVoiceAfterPerm = true
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    DisposableEffect(phoneVoiceAssistant) {
+        onDispose { phoneVoiceAssistant.release() }
+    }
+
+    val bronzeDockItems = listOf(
+        BronzeDockItem(
+            id = "home",
+            label = "Ana Sayfa",
+            icon = Icons.Rounded.Home,
+            selected = currentRoute == ROUTE_DRIVE,
+            testTag = "nav_tab_drive",
+            onClick = { navigateTab(ROUTE_DRIVE) }
+        ),
+        BronzeDockItem(
+            id = "tv",
+            label = "Canlı TV",
+            icon = Icons.Rounded.LiveTv,
+            selected = currentRoute == ROUTE_TV,
+            testTag = "nav_tab_tv",
+            onClick = { navigateTab(ROUTE_TV) }
+        ),
+        BronzeDockItem(
+            id = "youtube",
+            label = "YouTube",
+            icon = Icons.Rounded.PlayArrow,
+            selected = false,
+            testTag = "nav_tab_youtube",
+            onClick = { openMediaHub(MediaHubMode.YOUTUBE) }
+        ),
+        BronzeDockItem(
+            id = "music",
+            label = "Müzik",
+            icon = Icons.Rounded.MusicNote,
+            selected = false,
+            testTag = "nav_tab_music",
+            onClick = { openMediaHub(MediaHubMode.YT_MUSIC) }
+        ),
+        BronzeDockItem(
+            id = "radio",
+            label = "Radyo",
+            icon = Icons.Rounded.GraphicEq,
+            selected = currentRoute == ROUTE_RADIO,
+            testTag = "nav_tab_radio",
+            onClick = { navigateTab(ROUTE_RADIO) }
+        ),
+        BronzeDockItem(
+            id = "settings",
+            label = "Ayarlar",
+            icon = Icons.Rounded.Settings,
+            selected = currentRoute == ROUTE_SETTINGS,
+            testTag = "nav_tab_settings",
+            onClick = { navigateTab(ROUTE_SETTINGS) }
+        )
+    )
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
-            contentWindowInsets = if (isAppFullscreen || currentRoute == ROUTE_HUD || currentRoute == ROUTE_FULLSCREEN_MAP) {
-                WindowInsets(0, 0, 0, 0)
-            } else {
-                WindowInsets.safeDrawing
-            },
-            bottomBar = {
-                if (!hideChrome && !useRail) {
-                    NavigationBar {
-                        tabs.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            val label = stringResource(tab.labelRes)
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTab(tab.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_tab_${tab.route}")
-                            )
-                        }
-                    }
-                }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
+            containerColor = com.example.ui.theme.BronzeObsidianBg,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { _ ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                val isEdgeToEdgeScreen = isAppFullscreen || currentRoute == ROUTE_HUD || currentRoute == ROUTE_FULLSCREEN_MAP
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isEdgeToEdgeScreen) Modifier else Modifier.statusBarsPadding()
+                        )
+                        .then(
+                            if (!hideChrome && !useRail && currentRoute != ROUTE_DRIVE) {
+                                Modifier.navigationBarsPadding().padding(bottom = 82.dp)
+                            } else if (!isEdgeToEdgeScreen && (hideChrome || useRail)) {
+                                Modifier.navigationBarsPadding()
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                 if (!hideChrome && useRail) {
                     NavigationRail {
                         tabs.forEach { tab ->
@@ -408,7 +630,10 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onOpenPois = { navController.navigate(ROUTE_POIS) },
                             onOpenHud = { navController.navigate(ROUTE_HUD) },
                             onOpenEmergency = { navController.navigate(ROUTE_EMERGENCY) },
-                            onOpenYouTubeMedia = { navController.navigate(ROUTE_YOUTUBE_MEDIA) },
+                            onOpenYouTubeMedia = { openMediaHub(MediaHubMode.YOUTUBE) },
+                            onOpenYtMusic = { openMediaHub(MediaHubMode.YT_MUSIC) },
+                            onOpenTv = { navigateTab(ROUTE_TV) },
+                            onOpenTrips = { navigateTab(ROUTE_ROUTES) },
                             onSaveParkedCar = { viewModel.saveManualParkedCar() },
                             onClearParkedCar = { viewModel.clearParkedCar() },
                             onRequestLocationPermission = { requestPermissions() },
@@ -417,6 +642,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             onSelectSpeedLimit = { limit -> viewModel.setSpeedLimit(limit) },
                             onOpenWeather = { navigateTab(ROUTE_WEATHER) },
                             onToggleRadioPlayPause = { viewModel.toggleRadioPlayPause() },
+                            onPrevRadio = { viewModel.playAdjacentRadio(radioStations, step = -1) },
                             onNextRadio = { viewModel.playAdjacentRadio(radioStations, step = 1) },
                             onOpenRadio = { navigateTab(ROUTE_RADIO) },
                             updateUiState = updateUiState,
@@ -570,6 +796,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             telemetry = telemetry,
                             passengerConfirmed = passengerConfirmed,
                             isFullscreen = isAppFullscreen,
+                            initialMode = youtubeInitialMode,
                             onFullscreenChange = { isAppFullscreen = it },
                             onConfirmPassenger = { viewModel.confirmPassengerOverride() },
                             onBack = {
@@ -707,6 +934,24 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         )
                     }
                 }
+                }
+
+                // Floating Obsidian-Bronze Dock + Gold Microphone Button
+                if (!hideChrome && !useRail) {
+                    BronzeFloatingBottomDock(
+                        items = bronzeDockItems,
+                        onVoiceClick = { triggerPhoneVoice() },
+                        isVoiceListening = phoneVoiceState.isVisible && phoneVoiceState.status == AutoVoiceStatus.LISTENING,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                // Shared Voice Assistant Overlay on Phone
+                AutoVoiceAssistantOverlay(
+                    voiceState = phoneVoiceState,
+                    onDismiss = { phoneVoiceAssistant.cancelAndDismiss() },
+                    onRetry = { triggerPhoneVoice() }
+                )
             }
         }
     }

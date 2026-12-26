@@ -34,6 +34,7 @@ enum class MapTileStyle(val label: String) {
 }
 
 enum class CockpitThemePreset(val label: String) {
+    BRONZE_LUXE("Bronz Lüks"),
     NEON_CYBER("Neon Siber"),
     SPORT_RED("Spor Kırmızı"),
     ECO_GREEN("Eco Yeşil"),
@@ -50,6 +51,7 @@ enum class EqualizerPreset(val label: String) {
 }
 
 enum class AutoWallpaperStyle(val label: String) {
+    BRONZE_AURA("Bronz Işık"),
     NONE("Klasik Koyu"),
     CARBON_CYAN("Karbon Neon"),
     SPORT_CRIMSON("Spor Kırmızı"),
@@ -138,12 +140,12 @@ data class UserPreferences(
     val homePlace: SavedPlace? = null,
     val workPlace: SavedPlace? = null,
     val odometerKm: Double = 0.0,
-    val themePreset: CockpitThemePreset = CockpitThemePreset.NEON_CYBER,
+    val themePreset: CockpitThemePreset = CockpitThemePreset.BRONZE_LUXE,
     val equalizerPreset: EqualizerPreset = EqualizerPreset.NORMAL,
     val lastRadioStationId: String? = null,
     val autoResumeRadio: Boolean = true,
     val breakReminderMinutes: Int = 120,
-    val autoWallpaperStyle: AutoWallpaperStyle = AutoWallpaperStyle.CARBON_CYAN,
+    val autoWallpaperStyle: AutoWallpaperStyle = AutoWallpaperStyle.BRONZE_AURA,
     val carBrandBadge: CarBrandBadge = CarBrandBadge.MAZDA,
     val carModelLabel: String = "2011 Mazda 3 Sedan • Beyaz",
     val licensePlate: String = "06 DZH 788",
@@ -156,7 +158,7 @@ data class UserPreferences(
     val speedLimitKmh: Int = 90,
     val wittyVoiceEnabled: Boolean = true,
     val autoRightPanelMode: AutoRightPanelMode = AutoRightPanelMode.AUTO_MEDIA,
-    val autoHomeLayout: AutoHomeLayout = AutoHomeLayout.CLASSIC_SPLIT,
+    val autoHomeLayout: AutoHomeLayout = AutoHomeLayout.TILE_LAUNCHER,
     val speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
     val autoHideCockpitChrome: Boolean = true,
     val tomtomApiKey: String = "",
@@ -208,6 +210,18 @@ class UserPreferencesRepository(private val context: Context) {
         val autoHideCockpitChrome = booleanPreferencesKey("auto_hide_cockpit_chrome")
         val tomtomApiKey = stringPreferencesKey("tomtom_api_key")
         val trafficLayerEnabled = booleanPreferencesKey("traffic_layer_enabled")
+        val migratedBronzeLuxeV1 = booleanPreferencesKey("migrated_bronze_luxe_v1")
+    }
+
+    suspend fun ensureBronzeLuxeMigration() {
+        context.userPrefsDataStore.edit { prefs ->
+            if (prefs[Keys.migratedBronzeLuxeV1] != true) {
+                prefs[Keys.themePreset] = CockpitThemePreset.BRONZE_LUXE.name
+                prefs[Keys.wallpaperStyle] = AutoWallpaperStyle.BRONZE_AURA.name
+                prefs[Keys.autoHomeLayout] = AutoHomeLayout.TILE_LAUNCHER.name
+                prefs[Keys.migratedBronzeLuxeV1] = true
+            }
+        }
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -220,14 +234,14 @@ class UserPreferencesRepository(private val context: Context) {
             MapTileStyle.valueOf(prefs[Keys.mapStyle] ?: MapTileStyle.DARK.name)
         }.getOrDefault(MapTileStyle.DARK)
         val theme = runCatching {
-            CockpitThemePreset.valueOf(prefs[Keys.themePreset] ?: CockpitThemePreset.NEON_CYBER.name)
-        }.getOrDefault(CockpitThemePreset.NEON_CYBER)
+            CockpitThemePreset.valueOf(prefs[Keys.themePreset] ?: CockpitThemePreset.BRONZE_LUXE.name)
+        }.getOrDefault(CockpitThemePreset.BRONZE_LUXE)
         val eq = runCatching {
             EqualizerPreset.valueOf(prefs[Keys.eqPreset] ?: EqualizerPreset.NORMAL.name)
         }.getOrDefault(EqualizerPreset.NORMAL)
         val wallpaper = runCatching {
-            AutoWallpaperStyle.valueOf(prefs[Keys.wallpaperStyle] ?: AutoWallpaperStyle.CARBON_CYAN.name)
-        }.getOrDefault(AutoWallpaperStyle.CARBON_CYAN)
+            AutoWallpaperStyle.valueOf(prefs[Keys.wallpaperStyle] ?: AutoWallpaperStyle.BRONZE_AURA.name)
+        }.getOrDefault(AutoWallpaperStyle.BRONZE_AURA)
         val brand = runCatching {
             CarBrandBadge.valueOf(prefs[Keys.carBrand] ?: CarBrandBadge.MAZDA.name)
         }.getOrDefault(CarBrandBadge.MAZDA)
@@ -235,8 +249,8 @@ class UserPreferencesRepository(private val context: Context) {
             AutoRightPanelMode.valueOf(prefs[Keys.autoRightPanelMode] ?: AutoRightPanelMode.AUTO_MEDIA.name)
         }.getOrDefault(AutoRightPanelMode.AUTO_MEDIA)
         val homeLayout = runCatching {
-            AutoHomeLayout.valueOf(prefs[Keys.autoHomeLayout] ?: AutoHomeLayout.CLASSIC_SPLIT.name)
-        }.getOrDefault(AutoHomeLayout.CLASSIC_SPLIT)
+            AutoHomeLayout.valueOf(prefs[Keys.autoHomeLayout] ?: AutoHomeLayout.TILE_LAUNCHER.name)
+        }.getOrDefault(AutoHomeLayout.TILE_LAUNCHER)
         val gaugeStyle = runCatching {
             SpeedometerStyle.valueOf(prefs[Keys.speedometerStyle] ?: SpeedometerStyle.CLASSIC.name)
         }.getOrDefault(SpeedometerStyle.CLASSIC)

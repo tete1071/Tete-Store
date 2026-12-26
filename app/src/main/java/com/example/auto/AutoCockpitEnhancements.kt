@@ -169,6 +169,32 @@ fun AutoWallpaperBackground(
 
     Box(modifier = modifier) {
         when (style) {
+            AutoWallpaperStyle.BRONZE_AURA -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(color = Color(0xFF070605))
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF7D4E2F).copy(alpha = if (cinemaNightMode) 0.22f else 0.34f),
+                                Color(0xFF331E12).copy(alpha = if (cinemaNightMode) 0.14f else 0.20f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.28f, size.height * 0.36f),
+                            radius = size.maxDimension * 0.56f
+                        )
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFDFBA95).copy(alpha = if (cinemaNightMode) 0.06f else 0.10f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.78f, size.height * 0.72f),
+                            radius = size.maxDimension * 0.52f
+                        )
+                    )
+                }
+            }
             AutoWallpaperStyle.CARBON_CYAN -> {
                 Image(
                     painter = painterResource(id = R.drawable.img_bg_carbon_cyan_1797617936564),

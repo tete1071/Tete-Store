@@ -96,6 +96,13 @@ fun YolDostuTheme(
         )
     } else {
         when (themePreset) {
+            CockpitThemePreset.BRONZE_LUXE -> CockpitAccents(
+                cyan = BronzeGold,
+                emerald = Color(0xFF34D399),
+                amber = BronzeGoldSoft,
+                coral = CoralAlert,
+                cardBorder = BronzeCardBorder
+            )
             CockpitThemePreset.NEON_CYBER -> CockpitAccents(
                 cyan = ElectricCyan,
                 emerald = EmeraldLive,
@@ -145,6 +152,25 @@ fun YolDostuTheme(
         CockpitLightColorScheme
     } else {
         when (themePreset) {
+            CockpitThemePreset.BRONZE_LUXE -> CockpitDarkColorScheme.copy(
+                primary = BronzeGold,
+                onPrimary = BronzeDarkInk,
+                primaryContainer = Color(0xFF36281C),
+                onPrimaryContainer = Color(0xFFF6E3CE),
+                secondary = BronzeCopper,
+                onSecondary = BronzeWarmWhite,
+                secondaryContainer = Color(0xFF281C13),
+                onSecondaryContainer = Color(0xFFE8CDB2),
+                tertiary = BronzeGoldSoft,
+                onTertiary = BronzeDarkInk,
+                background = BronzeObsidianBg,
+                onBackground = BronzeWarmWhite,
+                surface = BronzeSurface,
+                onSurface = BronzeWarmWhite,
+                surfaceVariant = BronzeSurfaceHigh,
+                onSurfaceVariant = BronzeMutedText,
+                outline = BronzeCardBorder
+            )
             CockpitThemePreset.NEON_CYBER -> CockpitDarkColorScheme
             CockpitThemePreset.SPORT_RED -> CockpitDarkColorScheme.copy(
                 primary = accents.cyan,
@@ -203,6 +229,7 @@ fun YolDostuTheme(
 }
 
 fun CockpitThemePreset.swatchColor(): Color = when (this) {
+    CockpitThemePreset.BRONZE_LUXE -> BronzeGold
     CockpitThemePreset.NEON_CYBER -> ElectricCyan
     CockpitThemePreset.SPORT_RED -> Color(0xFFFF4D6D)
     CockpitThemePreset.ECO_GREEN -> Color(0xFF34D399)

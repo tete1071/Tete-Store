@@ -93,6 +93,12 @@ import com.example.data.radio.RadioStation
 import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.ui.components.TrafficTileStatus
+import com.example.ui.theme.BronzeCardBorder
+import com.example.ui.theme.BronzeDarkInk
+import com.example.ui.theme.BronzeGold
+import com.example.ui.theme.BronzeMutedText
+import com.example.ui.theme.BronzeObsidianBg
+import com.example.ui.theme.BronzeWarmWhite
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.swatchColor
@@ -121,6 +127,8 @@ internal fun AutoCleanBottomDock(
     modifier: Modifier = Modifier
 ) {
     val accents = LocalCockpitAccents.current
+    val gold = if (accents.cyan == Color(0xFF22D3EE)) BronzeGold else accents.cyan
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -129,107 +137,132 @@ internal fun AutoCleanBottomDock(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            onClick = { actions?.onToggleMainMenu(true) },
-            color = Color(0xFF101B29).copy(alpha = 0.90f),
-            border = BorderStroke(1.2.dp, accents.cyan.copy(alpha = 0.65f)),
             shape = CircleShape,
+            color = Color(0xFF171310).copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, gold.copy(alpha = 0.24f)),
+            shadowElevation = 8.dp,
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp)
-                .testTag("auto_dock_menu_button")
+                .height(54.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 12.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 6.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.GridView,
-                    contentDescription = "Ana Menü",
-                    tint = accents.cyan,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Menü",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
+                Surface(
+                    onClick = { actions?.onToggleMainMenu(true) },
+                    color = Color(0xFF5A4535).copy(alpha = 0.85f),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("auto_dock_menu_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GridView,
+                            contentDescription = "Ana Menü",
+                            tint = BronzeWarmWhite,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Menü",
+                            color = BronzeWarmWhite,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { actions?.onToggleNavigationSearch(true) },
+                    color = Color.Transparent,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("auto_dock_route_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Navigation,
+                            contentDescription = "Rota ve Adres Ara",
+                            tint = gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Rota",
+                            color = BronzeWarmWhite,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { actions?.onToggleEmergencyOverlay(true) },
+                    color = accents.coral.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accents.coral.copy(alpha = 0.55f)),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(44.dp)
+                        .testTag("auto_dock_emergency_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Emergency,
+                            contentDescription = "Acil Durum 112",
+                            tint = accents.coral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Acil",
+                            color = accents.coral,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
+        // Prominent circular champagne-gold Microphone button
         Surface(
-            onClick = { actions?.onToggleNavigationSearch(true) },
-            color = Color(0xFF0B2220).copy(alpha = 0.90f),
-            border = BorderStroke(1.2.dp, accents.emerald.copy(alpha = 0.72f)),
-            shape = CircleShape,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("auto_dock_route_button")
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Navigation,
-                    contentDescription = "Rota ve Adres Ara",
-                    tint = accents.emerald,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Rota",
-                    color = accents.emerald,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-        }
-
-        Button(
             onClick = { actions?.onTriggerVoiceAssistant() },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = accents.cyan,
-                contentColor = Color(0xFF042229)
-            ),
+            color = gold,
             shape = CircleShape,
+            shadowElevation = 8.dp,
             modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
+                .size(54.dp)
                 .testTag("auto_dock_voice_button")
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Mic,
-                contentDescription = "Sesli Asistan",
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text("Sesli", maxLines = 1, fontWeight = FontWeight.Bold)
-        }
-
-        Button(
-            onClick = { actions?.onToggleEmergencyOverlay(true) },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = accents.coral,
-                contentColor = Color.White
-            ),
-            shape = CircleShape,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("auto_dock_emergency_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Emergency,
-                contentDescription = "Acil Durum 112",
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text("Acil", maxLines = 1, fontWeight = FontWeight.Black)
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = "Sesli Asistan",
+                    tint = BronzeDarkInk,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
     }
 }
@@ -290,9 +323,9 @@ fun AutoMainMenuOverlay(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xF5070C14),
-                            Color(0xF50B1320),
-                            Color(0xFA060A11)
+                            Color(0xF8090706),
+                            Color(0xF8130E0A),
+                            BronzeObsidianBg.copy(alpha = 0.98f)
                         )
                     )
                 )
@@ -345,10 +378,10 @@ fun AutoMainMenuOverlay(
                             }
                             Surface(
                                 onClick = { selectedCategory = category },
-                                color = if (isSelected) catAccent.copy(alpha = 0.24f) else Color(0xFF121C2A).copy(alpha = 0.85f),
+                                color = if (isSelected) catAccent.copy(alpha = 0.24f) else Color(0xFF1A1511).copy(alpha = 0.90f),
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) catAccent else Color.White.copy(alpha = 0.14f)
+                                    color = if (isSelected) catAccent else BronzeCardBorder
                                 ),
                                 shape = CircleShape,
                                 modifier = Modifier
@@ -510,8 +543,8 @@ fun AutoMainMenuOverlay(
                 ) {
                     Surface(
                         onClick = onDismiss,
-                        color = Color(0xFF132030).copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, accents.cardBorder),
+                        color = Color(0xFF1A1511).copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, BronzeGold.copy(alpha = 0.28f)),
                         shape = CircleShape,
                         modifier = Modifier
                             .weight(1f)
@@ -522,16 +555,16 @@ fun AutoMainMenuOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Rounded.Home, contentDescription = "Ana Ekran", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Home, contentDescription = "Ana Ekran", tint = BronzeWarmWhite, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ana Ekran", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Ana Ekran", color = BronzeWarmWhite, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 
                     Surface(
                         onClick = { closeAnd { actions?.onToggleNavigationSearch(true) } },
-                        color = Color(0xFF0B2220).copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, accents.emerald.copy(alpha = 0.7f)),
+                        color = Color(0xFF1A1511).copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, BronzeGold.copy(alpha = 0.36f)),
                         shape = CircleShape,
                         modifier = Modifier
                             .weight(1f)
@@ -541,17 +574,17 @@ fun AutoMainMenuOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Rota", tint = accents.emerald, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = "Rota", tint = BronzeGold, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Rota", color = accents.emerald, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Rota", color = BronzeWarmWhite, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 
                     Button(
                         onClick = { closeAnd { actions?.onTriggerVoiceAssistant() } },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = accents.cyan,
-                            contentColor = Color(0xFF042229)
+                            containerColor = BronzeGold,
+                            contentColor = BronzeDarkInk
                         ),
                         shape = CircleShape,
                         modifier = Modifier
@@ -1154,20 +1187,20 @@ private fun MenuBigCard(
     val bgBrush = when {
         highlightContainer -> Brush.linearGradient(
             listOf(
-                accent.copy(alpha = 0.36f),
-                Color(0xFF1F0C10).copy(alpha = 0.94f)
+                accent.copy(alpha = 0.34f),
+                Color(0xFF1E0D0D).copy(alpha = 0.95f)
             )
         )
         isActive -> Brush.linearGradient(
             listOf(
-                accent.copy(alpha = 0.22f),
-                Color(0xFF0E1724).copy(alpha = 0.94f)
+                accent.copy(alpha = 0.20f),
+                Color(0xFF17120E).copy(alpha = 0.95f)
             )
         )
         else -> Brush.linearGradient(
             listOf(
-                Color(0xFF152030).copy(alpha = 0.88f),
-                Color(0xFF0D1420).copy(alpha = 0.94f)
+                Color(0xFF1C1713).copy(alpha = 0.92f),
+                Color(0xFF100D0B).copy(alpha = 0.96f)
             )
         )
     }

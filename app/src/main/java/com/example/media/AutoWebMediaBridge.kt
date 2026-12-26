@@ -52,6 +52,13 @@ object AutoWebMediaBridge {
     private var pauseOnlyHandler: (() -> Unit)? = null
 
     @Volatile
+    private var duckHandler: ((Boolean) -> Unit)? = null
+
+    @Volatile
+    var isAssistantDucked: Boolean = false
+        private set
+
+    @Volatile
     var isBrowserSlotVisible: Boolean = false
 
     val isWebActive: Boolean
@@ -60,11 +67,21 @@ object AutoWebMediaBridge {
     fun registerHandlers(
         ownerToken: Any,
         onAction: (WebMediaAction) -> Unit,
-        onPauseOnly: () -> Unit
+        onPauseOnly: () -> Unit,
+        onDuckChanged: ((Boolean) -> Unit)? = null
     ) {
         handlerOwnerToken = ownerToken
         actionHandler = onAction
         pauseOnlyHandler = onPauseOnly
+        duckHandler = onDuckChanged
+        if (isAssistantDucked) {
+            onDuckChanged?.invoke(true)
+        }
+    }
+
+    fun setAssistantDucked(ducked: Boolean) {
+        isAssistantDucked = ducked
+        duckHandler?.invoke(ducked)
     }
 
     fun clearHandlers(ownerToken: Any) {
@@ -72,6 +89,7 @@ object AutoWebMediaBridge {
             handlerOwnerToken = null
             actionHandler = null
             pauseOnlyHandler = null
+            duckHandler = null
         }
     }
 
@@ -218,6 +236,38 @@ object AutoWebMediaJs {
             } catch (e) {}
         })();
     """
+
+    const val DUCK_MUTE = """
+        (function() {
+            try {
+                var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
+                media.forEach(function(el) {
+                    if (el.__ydDucked) return;
+                    el.__ydPrevMuted = el.muted;
+                    el.__ydPrevVol = typeof el.volume === 'number' ? el.volume : 1;
+                    el.__ydDucked = true;
+                    el.muted = true;
+                    el.volume = 0;
+                });
+            } catch (e) {}
+        })();
+    """
+
+    const val DUCK_RESTORE = """
+        (function() {
+            try {
+                var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
+                media.forEach(function(el) {
+                    if (!el.__ydDucked) return;
+                    el.__ydDucked = false;
+                    if (typeof el.__ydPrevVol === 'number') { el.volume = el.__ydPrevVol; }
+                    if (typeof el.__ydPrevMuted === 'boolean') { el.muted = el.__ydPrevMuted; }
+                });
+            } catch (e) {}
+        })();
+    """
+
+    fun jsForDuck(ducked: Boolean): String = if (ducked) DUCK_MUTE else DUCK_RESTORE
 
     const val PLAY_ONLY = """
         (function() {

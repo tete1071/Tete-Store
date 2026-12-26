@@ -427,6 +427,13 @@ fun AutoPersistentBrowserOverlay(
                             wv.evaluateJavascript(AutoWebMediaJs.PAUSE_ONLY, null)
                         }
                     }
+                },
+                onDuckChanged = { ducked ->
+                    wv.post {
+                        runCatching {
+                            wv.evaluateJavascript(AutoWebMediaJs.jsForDuck(ducked), null)
+                        }
+                    }
                 }
             )
         }

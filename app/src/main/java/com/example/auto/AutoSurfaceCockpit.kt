@@ -193,6 +193,7 @@ import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
 import com.example.ui.components.TrafficTileCache
 import com.example.ui.components.formatStationCount
+import com.example.ui.theme.BronzeObsidianBg
 import com.example.ui.theme.LocalCockpitAccents
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
@@ -353,6 +354,14 @@ fun AutoSurfaceCockpit(
         surfaceState.tvVideoChannel != null) || surfaceState.isMapFullscreen
     val isBrowserFullscreen = surfaceState.activeTabId == AutoDashboardScreen.TAB_APPS &&
         surfaceState.expandBrowserOnAppsOpen
+    val isWebPanelActive = (surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED &&
+        userPrefs.autoHomeLayout == AutoHomeLayout.MEDIA_FIRST &&
+        (surfaceState.rightPanelOverride == AutoRightPanelContent.YOUTUBE ||
+            surfaceState.rightPanelOverride == AutoRightPanelContent.YT_MUSIC ||
+            (surfaceState.rightPanelOverride == AutoRightPanelContent.DEFAULT &&
+                (userPrefs.autoRightPanelMode == AutoRightPanelMode.YOUTUBE ||
+                    userPrefs.autoRightPanelMode == AutoRightPanelMode.YT_MUSIC)))) ||
+        surfaceState.activeTabId == AutoDashboardScreen.TAB_APPS
     val isFullScreenChrome = isFullScreenTvOrMap || isBrowserFullscreen || isHtmlVideoFullscreen
 
     val anyBlockingOverlay = isFullScreenTvOrMap ||
@@ -414,7 +423,7 @@ fun AutoSurfaceCockpit(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(BronzeObsidianBg)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -440,8 +449,8 @@ fun AutoSurfaceCockpit(
                 )
             }
 
-            // Fill the empty top-left black band next to Android Auto's system ActionStrip
-            if (!isFullScreenChrome && hasValidRect && rect != null && rect.top >= 40) {
+            // Fill the empty top-left band next to Android Auto's system ActionStrip (hidden when WebView / Tile Launcher is active to avoid overlap)
+            if (!isFullScreenChrome && !isWebPanelActive && userPrefs.autoHomeLayout != AutoHomeLayout.TILE_LAUNCHER && hasValidRect && rect != null && rect.top >= 40) {
                 val topStripHeight = with(density) { (rect.top - 10).coerceIn(32, 46).toDp() }
                 AnimatedVisibility(
                     visible = !isCalmHidden,
@@ -3306,6 +3315,13 @@ private fun AutoSurfaceTvPlayer(
                 .setAudioAttributes(audioAttributes, true)
                 .build()
         }.getOrNull()
+    }
+
+    val app = context.applicationContext as? YolDostuApplication
+    val isAssistantDucked by (app?.voiceAlertManager?.duckingActive?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
+    LaunchedEffect(isAssistantDucked, exoPlayer) {
+        exoPlayer?.volume = if (isAssistantDucked) 0f else 1f
     }
 
     DisposableEffect(exoPlayer) {

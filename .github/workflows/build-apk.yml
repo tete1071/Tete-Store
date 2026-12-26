@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & AAB
 
 on:
   push:
@@ -97,19 +97,75 @@ jobs:
           path: "YolDostu-${{ steps.version.outputs.tag }}.apk"
           if-no-files-found: error
 
+      - name: Prepare release signing key for AAB
+        id: aab_sign
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_B64="$RELEASE_KEYSTORE_BASE64"
+          if [ -z "$KS_B64" ]; then
+            KS_B64="$KEYSTORE_BASE64"
+          fi
+          if [ -n "$KS_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
+            printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+            test -s "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore prepared for AAB signing ($(wc -c < "$KEYSTORE_FILE") bytes)."
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release AAB skipped: add GitHub Secrets RELEASE_KEYSTORE_BASE64 (key alias: upload), STORE_PASSWORD, and KEY_PASSWORD to build a signed Google Play AAB."
+          fi
+
+      - name: Build Signed Release AAB
+        if: steps.aab_sign.outputs.ready == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:bundleRelease --no-daemon --stacktrace
+
+      - name: Copy versioned AAB
+        if: steps.aab_sign.outputs.ready == 'true'
+        run: |
+          cp app/build/outputs/bundle/release/app-release.aab "YolDostu-${{ steps.version.outputs.tag }}.aab"
+
+      - name: Upload AAB Artifact
+        if: steps.aab_sign.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: YolDostu-AAB
+          path: "YolDostu-${{ steps.version.outputs.tag }}.aab"
+          if-no-files-found: error
+
       - name: Publish GitHub Release automatically
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           VER_CODE: ${{ steps.version.outputs.code }}
           APK_FILE: "YolDostu-${{ steps.version.outputs.tag }}.apk"
+          AAB_FILE: "YolDostu-${{ steps.version.outputs.tag }}.aab"
         run: |
+          ASSETS=("$APK_FILE")
+          if [ -f "$AAB_FILE" ]; then
+            ASSETS+=("$AAB_FILE")
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" --latest --title "YolDostu $TAG"
           else
-            gh release create "$TAG" "$APK_FILE" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --title "YolDostu $TAG" \
               --notes "Otomatik derlenen YolDostu $TAG (build $VER_CODE). Aynı imza anahtarı ile derlendiği için mevcut uygulamanın üzerine kurulduğunda ayarlarınız korunur." \
               --latest
           fi
+
+      - name: Clean up release keystore
+        if: always() && env.KEYSTORE_PATH != ''
+        run: |
+          rm -f "$KEYSTORE_PATH"
