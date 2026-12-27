@@ -94,7 +94,7 @@ import com.example.data.weather.WeatherUiState
 import com.example.location.TelemetryState
 import com.example.data.navigation.InAppNavigationState
 import com.example.ui.components.BronzeArtworkKind
-import com.example.ui.components.BronzeHeroPlayerCard
+import com.example.ui.components.BronzeDigitalSpeedHeroCard
 import com.example.ui.components.BronzeQuickAccessCard
 import com.example.ui.components.RoutePathCanvas
 import com.example.ui.components.SpeedometerGauge
@@ -952,7 +952,7 @@ fun AutoTileLauncherHomeLayout(
             )
         }
 
-        // Split landscape obsidian-bronze deck: Left Hero Now-Playing Card + Right 3x2 Illustrated Bronze Grid
+        // Split landscape obsidian-bronze deck: Left Big Digital Speedometer Hero + Right 3x2 Illustrated Bronze Grid
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -960,43 +960,17 @@ fun AutoTileLauncherHomeLayout(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BronzeHeroPlayerCard(
-                categoryLabel = activeStation?.category?.ifBlank { "RADYO" } ?: "RADYO",
-                title = activeStation?.name ?: "Canlı Radyo",
-                statusLabel = if (isRadioPlaying) "CANLI ÇALIYOR" else "HAZIR",
-                isPlaying = isRadioPlaying,
-                compact = true,
-                onPrev = { actions?.onStepRadio(-1) },
-                onPlayPause = { actions?.onToggleRadioPlayPause() },
-                onNext = { actions?.onStepRadio(1) },
-                onCardClick = { actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO) },
-                trailingBadge = {
-                    Surface(
-                        onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
-                        shape = CircleShape,
-                        color = Color(0xFF1A1410).copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, gold.copy(alpha = 0.42f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "${telemetry.currentSpeedKmh.roundToInt()}",
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 18.sp,
-                                color = gold
-                            )
-                            Text(
-                                text = "km/s",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BronzeMutedText
-                            )
-                        }
-                    }
-                },
+            BronzeDigitalSpeedHeroCard(
+                speedKmh = telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh,
+                speedLimitKmh = telemetry.speedLimitKmh,
+                isTracking = telemetry.isTracking,
+                isCarHardwareSpeed = telemetry.carHardwareSpeedKmh != null,
+                distanceLabel = AutoDashboardScreen.formatDistance(telemetry.distanceMeters),
+                avgSpeedKmh = telemetry.avgSpeedKmh.roundToInt(),
+                maxSpeedKmh = telemetry.maxSpeedKmh.roundToInt(),
+                onCardClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
+                onCycleSpeedLimit = { actions?.onCycleSpeedLimit() },
+                onToggleTrip = { actions?.onToggleTrip() },
                 modifier = Modifier
                     .weight(0.92f)
                     .fillMaxHeight()

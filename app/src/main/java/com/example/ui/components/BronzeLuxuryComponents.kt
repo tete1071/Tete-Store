@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -9,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,6 +56,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -74,6 +80,7 @@ import com.example.ui.theme.MonoFontFamily
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class BronzeArtworkKind {
@@ -887,3 +894,455 @@ fun BronzeFloatingBottomDock(
         }
     }
 }
+
+/**
+ * Luxury obsidian-bronze big digital speedometer hero card for Android Auto.
+ * Replaces the hero radio card with an automotive horology-style bronze arc gauge,
+ * giant tabular speed readout, clickable speed limit sign, and live trip stats/toggle.
+ */
+@Composable
+fun BronzeDigitalSpeedHeroCard(
+    speedKmh: Float,
+    speedLimitKmh: Int,
+    isTracking: Boolean,
+    isCarHardwareSpeed: Boolean,
+    distanceLabel: String,
+    avgSpeedKmh: Int,
+    maxSpeedKmh: Int,
+    onCardClick: () -> Unit,
+    onCycleSpeedLimit: () -> Unit,
+    onToggleTrip: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxScaleKmh: Float = 220f
+) {
+    val accents = LocalCockpitAccents.current
+    val gold = if (accents.cyan == Color(0xFF22D3EE)) BronzeGold else accents.cyan
+    val coralAlert = Color(0xFFFF6B57)
+    val clampedSpeed = speedKmh.coerceAtLeast(0f)
+    val isOverLimit = speedLimitKmh > 0 && clampedSpeed > speedLimitKmh
+    val animatedSpeed by animateFloatAsState(
+        targetValue = clampedSpeed.coerceAtMost(maxScaleKmh),
+        animationSpec = tween(durationMillis = 220),
+        label = "bronze_hero_speed"
+    )
+    val activeAccent by animateColorAsState(
+        targetValue = if (isOverLimit) coralAlert else gold,
+        animationSpec = tween(durationMillis = 260),
+        label = "bronze_hero_accent"
+    )
+    val borderAccent by animateColorAsState(
+        targetValue = if (isOverLimit) coralAlert.copy(alpha = 0.72f) else gold.copy(alpha = 0.30f),
+        animationSpec = tween(durationMillis = 260),
+        label = "bronze_hero_border"
+    )
+    val dotColor by animateColorAsState(
+        targetValue = when {
+            isOverLimit -> coralAlert
+            isTracking -> accents.emerald
+            else -> gold.copy(alpha = 0.80f)
+        },
+        animationSpec = tween(durationMillis = 240),
+        label = "bronze_hero_source_dot"
+    )
+
+    val roundedSpeed = clampedSpeed.roundToInt()
+
+    Surface(
+        onClick = onCardClick,
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = if (isOverLimit) 1.5.dp else 1.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    borderAccent,
+                    BronzeCardBorder.copy(alpha = 0.78f),
+                    Color(0xFF1F160F).copy(alpha = 0.45f)
+                )
+            )
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = "Dijital hız göstergesi, $roundedSpeed kilometre saat. Tam kokpit görünümü için dokunun."
+            }
+            .testTag("auto_digital_speed_hero_card")
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF0E0B09),
+                            Color(0xFF18110B),
+                            Color(0xFF0A0807)
+                        )
+                    )
+                )
+        ) {
+            val minSide = minOf(maxWidth.value, maxHeight.value)
+            val speedFontSize = (minSide * 0.28f).coerceIn(54f, 96f).sp
+            val unitFontSize = (minSide * 0.056f).coerceIn(13f, 17f).sp
+            val isCompactHeight = maxHeight < 260.dp
+
+            // Subtle luxury horology-style bronze radial aura & open arc dial
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val cx = w * 0.50f
+                val cy = h * if (isCompactHeight) 0.49f else 0.48f
+                val dialDiameter = minOf(w * 0.84f, h * 0.84f)
+                val radius = dialDiameter * 0.5f
+
+                // Warm radial backlight behind the digits
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            (if (isOverLimit) coralAlert else BronzeCopperGlow).copy(alpha = if (isOverLimit) 0.34f else 0.28f),
+                            (if (isOverLimit) coralAlert else BronzeCopper).copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, cy),
+                        radius = radius * 1.38f
+                    ),
+                    radius = radius * 1.38f,
+                    center = Offset(cx, cy)
+                )
+
+                val startAngle = 142f
+                val sweepTotal = 256f
+                val progress = (animatedSpeed / maxScaleKmh).coerceIn(0f, 1f)
+                val activeSweep = sweepTotal * progress
+                val arcTopLeft = Offset(cx - radius, cy - radius)
+                val arcSize = Size(dialDiameter, dialDiameter)
+                val trackStroke = (radius * 0.075f).coerceIn(5f, 10f)
+
+                // Outer delicate hairline rim
+                drawArc(
+                    color = gold.copy(alpha = 0.14f),
+                    startAngle = startAngle - 3f,
+                    sweepAngle = sweepTotal + 6f,
+                    useCenter = false,
+                    topLeft = Offset(arcTopLeft.x - trackStroke * 1.15f, arcTopLeft.y - trackStroke * 1.15f),
+                    size = Size(arcSize.width + trackStroke * 2.3f, arcSize.height + trackStroke * 2.3f),
+                    style = Stroke(width = 1.4f, cap = StrokeCap.Round)
+                )
+
+                // Main brushed-obsidian track arc
+                drawArc(
+                    color = Color(0xFF2B211A).copy(alpha = 0.85f),
+                    startAngle = startAngle,
+                    sweepAngle = sweepTotal,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = trackStroke, cap = StrokeCap.Round)
+                )
+
+                // Refined precision tick marks (every 10 km/s, major every 20 km/s)
+                val tickCount = 22
+                val innerBase = radius - trackStroke * 0.95f
+                for (i in 0..tickCount) {
+                    val frac = i / tickCount.toFloat()
+                    val angleDeg = startAngle + sweepTotal * frac
+                    val angleRad = angleDeg * (PI / 180.0)
+                    val isMajor = i % 2 == 0
+                    val tickLen = if (isMajor) radius * 0.095f else radius * 0.052f
+                    val isLit = frac <= progress && progress > 0.004f
+                    val isOverTick = speedLimitKmh > 0 && (frac * maxScaleKmh) > speedLimitKmh
+
+                    val tickColor = when {
+                        isLit && isOverTick -> coralAlert.copy(alpha = 0.92f)
+                        isLit -> gold.copy(alpha = 0.90f)
+                        isOverTick -> coralAlert.copy(alpha = 0.28f)
+                        isMajor -> BronzeWarmWhite.copy(alpha = 0.26f)
+                        else -> BronzeMutedText.copy(alpha = 0.16f)
+                    }
+
+                    val x1 = cx + (innerBase * cos(angleRad)).toFloat()
+                    val y1 = cy + (innerBase * sin(angleRad)).toFloat()
+                    val x2 = cx + ((innerBase - tickLen) * cos(angleRad)).toFloat()
+                    val y2 = cy + ((innerBase - tickLen) * sin(angleRad)).toFloat()
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(x1, y1),
+                        end = Offset(x2, y2),
+                        strokeWidth = if (isMajor) 2.4f else 1.4f,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Active glowing champagne-bronze sweep arc
+                if (activeSweep > 0.5f) {
+                    drawArc(
+                        brush = Brush.linearGradient(
+                            colors = if (isOverLimit) {
+                                listOf(gold, coralAlert, Color(0xFFFF8F7A))
+                            } else {
+                                listOf(BronzeCopper, gold, BronzeGoldSoft)
+                            },
+                            start = Offset(cx - radius, cy + radius * 0.4f),
+                            end = Offset(cx + radius, cy - radius * 0.5f)
+                        ),
+                        startAngle = startAngle,
+                        sweepAngle = activeSweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = trackStroke, cap = StrokeCap.Round)
+                    )
+
+                    // Glowing tip marker
+                    val tipRad = (startAngle + activeSweep) * (PI / 180.0)
+                    val tx = cx + (radius * cos(tipRad)).toFloat()
+                    val ty = cy + (radius * sin(tipRad)).toFloat()
+                    drawCircle(
+                        color = activeAccent.copy(alpha = 0.36f),
+                        radius = trackStroke * 1.45f,
+                        center = Offset(tx, ty)
+                    )
+                    drawCircle(
+                        color = BronzeWarmWhite,
+                        radius = trackStroke * 0.52f,
+                        center = Offset(tx, ty)
+                    )
+                }
+            }
+
+            // Bottom subtle vignette for crisp footer readability
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                BronzeObsidianBg.copy(alpha = 0.62f)
+                            )
+                        )
+                    )
+            )
+
+            // Top row: Live source pill (left) + tappable Speed Limit disc (right)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = Color(0xFF1A1410).copy(alpha = 0.86f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.24f)),
+                    shape = CircleShape
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = if (isCarHardwareSpeed) "ARAÇ HIZI" else "GPS HIZ",
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BronzeWarmWhite.copy(alpha = 0.90f),
+                            letterSpacing = 0.9.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // 48dp minimum touch target European speed limit badge
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            onClick = onCycleSpeedLimit
+                        )
+                        .semantics {
+                            contentDescription = if (speedLimitKmh > 0) {
+                                "Hız limiti $speedLimitKmh kilometre saat. Değiştirmek için dokunun."
+                            } else {
+                                "Hız limiti kapalı. Ayarlamak için dokunun."
+                            }
+                        }
+                        .testTag("auto_speed_limit_badge")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (speedLimitKmh > 0) Color(0xFFF6F2EC) else Color(0xFF1A1410).copy(alpha = 0.88f),
+                        border = BorderStroke(
+                            width = if (speedLimitKmh > 0) 3.5.dp else 1.2.dp,
+                            color = when {
+                                isOverLimit -> coralAlert
+                                speedLimitKmh > 0 -> Color(0xFFD94A38)
+                                else -> gold.copy(alpha = 0.36f)
+                            }
+                        ),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (speedLimitKmh > 0) "$speedLimitKmh" else "—",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = if (speedLimitKmh >= 100) 12.sp else 14.sp,
+                                color = if (speedLimitKmh > 0) Color(0xFF191410) else BronzeMutedText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Center giant tabular digital speed readout
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = if (isCompactHeight) 14.dp else 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "$roundedSpeed",
+                    style = TextStyle(
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = speedFontSize,
+                        lineHeight = speedFontSize,
+                        color = if (isOverLimit) coralAlert else BronzeWarmWhite,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "km/s",
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = unitFontSize,
+                    color = if (isOverLimit) coralAlert.copy(alpha = 0.92f) else activeAccent,
+                    letterSpacing = 2.sp,
+                    maxLines = 1
+                )
+                if (isOverLimit) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        color = coralAlert.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, coralAlert.copy(alpha = 0.7f)),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = "LİMİT AŞILDI",
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = coralAlert,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Bottom telemetry strip + tactile Start/Stop trip pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 14.dp, end = 12.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    BronzeSpeedStatItem(label = "MESAFE", value = distanceLabel, accent = gold)
+                    BronzeSpeedStatItem(label = "ORT", value = "$avgSpeedKmh", accent = BronzeWarmWhite)
+                    BronzeSpeedStatItem(label = "MAKS", value = "$maxSpeedKmh", accent = BronzeWarmWhite)
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Surface(
+                    onClick = onToggleTrip,
+                    shape = CircleShape,
+                    color = if (isTracking) Color(0xFF2B2018).copy(alpha = 0.94f) else gold,
+                    border = if (isTracking) BorderStroke(1.dp, accents.emerald.copy(alpha = 0.72f)) else null,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auto_speed_trip_toggle_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isTracking) "Sürüşü bitir" else "Sürüşü başlat",
+                            tint = if (isTracking) accents.emerald else BronzeDarkInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isTracking) "Bitir" else "Başlat",
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = if (isTracking) BronzeWarmWhite else BronzeDarkInk,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BronzeSpeedStatItem(
+    label: String,
+    value: String,
+    accent: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = label,
+            fontFamily = MonoFontFamily,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = BronzeMutedText,
+            letterSpacing = 0.8.sp,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = TextStyle(
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = accent,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
