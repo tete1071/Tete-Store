@@ -294,6 +294,9 @@ interface AutoSurfaceActions {
     fun onResetLaunchTimer()
     fun onResetPeakG()
     fun onDismissBrandSplash()
+    fun onStartNavigationToPoi(poi: com.example.data.poi.NearbyPoi) {}
+    fun onSaveParkedCar() {}
+    fun onRefreshPois(force: Boolean = false) {}
 }
 
 @Composable
@@ -700,6 +703,7 @@ fun AutoSurfaceCockpit(
                                 navState = navState,
                                 trafficEnabled = userPrefs.trafficLayerEnabled,
                                 tomtomApiKey = userPrefs.tomtomApiKey,
+                                cinemaNightMode = userPrefs.cinemaNightMode,
                                 actions = actions,
                                 modifier = Modifier.fillMaxSize()
                             )

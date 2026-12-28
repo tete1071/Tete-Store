@@ -2,6 +2,7 @@ package com.example.media
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
 import androidx.annotation.OptIn
@@ -194,6 +195,9 @@ class AutoMediaLibraryService : MediaLibraryService() {
                     Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
                     Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_FORWARD,
+                    Player.COMMAND_SEEK_BACK,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                     Player.COMMAND_GET_METADATA,
                     Player.COMMAND_GET_TIMELINE,
@@ -226,9 +230,11 @@ class AutoMediaLibraryService : MediaLibraryService() {
 
             val isHandledKey = when (keyEvent.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_NEXT,
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
                 KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
                 KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                KeyEvent.KEYCODE_MEDIA_REWIND,
                 KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
                 KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD,
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
@@ -245,11 +251,13 @@ class AutoMediaLibraryService : MediaLibraryService() {
             if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
                 when (keyEvent.keyCode) {
                     KeyEvent.KEYCODE_MEDIA_NEXT,
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
                     KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
                     KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
                         wrapper.seekToNextMediaItem()
                     }
                     KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                    KeyEvent.KEYCODE_MEDIA_REWIND,
                     KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
                     KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> {
                         wrapper.seekToPreviousMediaItem()
@@ -346,6 +354,9 @@ class AutoMediaLibraryService : MediaLibraryService() {
             listeners.remove(listener)
         }
 
+        private fun shouldRouteToWeb(): Boolean =
+            AutoWebMediaBridge.shouldRouteMediaButtons(exo.isPlaying)
+
         override fun getAvailableCommands(): Player.Commands {
             return super.getAvailableCommands().buildUpon()
                 .addAll(
@@ -358,6 +369,9 @@ class AutoMediaLibraryService : MediaLibraryService() {
                     Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
                     Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_FORWARD,
+                    Player.COMMAND_SEEK_BACK,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                     Player.COMMAND_GET_METADATA,
                     Player.COMMAND_GET_TIMELINE
@@ -376,6 +390,9 @@ class AutoMediaLibraryService : MediaLibraryService() {
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                 Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
                 Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_FORWARD,
+                Player.COMMAND_SEEK_BACK,
                 Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                 Player.COMMAND_GET_METADATA,
                 Player.COMMAND_GET_TIMELINE -> true
@@ -451,7 +468,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun hasNextMediaItem(): Boolean {
-            return if (AutoWebMediaBridge.isWebActive) {
+            return if (shouldRouteToWeb()) {
                 true
             } else {
                 super.hasNextMediaItem() || loadStationsSync().size > 1
@@ -459,7 +476,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun hasPreviousMediaItem(): Boolean {
-            return if (AutoWebMediaBridge.isWebActive) {
+            return if (shouldRouteToWeb()) {
                 true
             } else {
                 super.hasPreviousMediaItem() || loadStationsSync().size > 1
@@ -467,7 +484,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun seekToNext() {
-            if (AutoWebMediaBridge.isWebActive) {
+            if (shouldRouteToWeb()) {
                 AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
             } else {
                 stepRadioQueue(+1)
@@ -475,7 +492,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun seekToNextMediaItem() {
-            if (AutoWebMediaBridge.isWebActive) {
+            if (shouldRouteToWeb()) {
                 AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
             } else {
                 stepRadioQueue(+1)
@@ -483,7 +500,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun seekToPrevious() {
-            if (AutoWebMediaBridge.isWebActive) {
+            if (shouldRouteToWeb()) {
                 AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
             } else {
                 stepRadioQueue(-1)
@@ -491,7 +508,23 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun seekToPreviousMediaItem() {
-            if (AutoWebMediaBridge.isWebActive) {
+            if (shouldRouteToWeb()) {
+                AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+            } else {
+                stepRadioQueue(-1)
+            }
+        }
+
+        override fun seekForward() {
+            if (shouldRouteToWeb()) {
+                AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
+            } else {
+                stepRadioQueue(+1)
+            }
+        }
+
+        override fun seekBack() {
+            if (shouldRouteToWeb()) {
                 AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
             } else {
                 stepRadioQueue(-1)
@@ -522,7 +555,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun getCurrentTimeline(): Timeline {
-            return if (AutoWebMediaBridge.isWebActive) {
+            return if (shouldRouteToWeb()) {
                 buildWebVirtualTimeline(AutoWebMediaBridge.state.value)
             } else {
                 super.getCurrentTimeline()
@@ -530,23 +563,23 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun getMediaItemCount(): Int {
-            return if (AutoWebMediaBridge.isWebActive) 3 else super.getMediaItemCount()
+            return if (shouldRouteToWeb()) 3 else super.getMediaItemCount()
         }
 
         override fun getCurrentMediaItemIndex(): Int {
-            return if (AutoWebMediaBridge.isWebActive) 1 else super.getCurrentMediaItemIndex()
+            return if (shouldRouteToWeb()) 1 else super.getCurrentMediaItemIndex()
         }
 
         override fun getNextMediaItemIndex(): Int {
-            return if (AutoWebMediaBridge.isWebActive) 2 else super.getNextMediaItemIndex()
+            return if (shouldRouteToWeb()) 2 else super.getNextMediaItemIndex()
         }
 
         override fun getPreviousMediaItemIndex(): Int {
-            return if (AutoWebMediaBridge.isWebActive) 0 else super.getPreviousMediaItemIndex()
+            return if (shouldRouteToWeb()) 0 else super.getPreviousMediaItemIndex()
         }
 
         override fun getMediaItemAt(index: Int): MediaItem {
-            return if (AutoWebMediaBridge.isWebActive) {
+            return if (shouldRouteToWeb()) {
                 buildWebMediaItem(AutoWebMediaBridge.state.value)
             } else {
                 super.getMediaItemAt(index)
@@ -554,7 +587,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun seekToDefaultPosition(mediaItemIndex: Int) {
-            if (AutoWebMediaBridge.isWebActive) {
+            if (shouldRouteToWeb()) {
                 when {
                     mediaItemIndex > 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
                     mediaItemIndex < 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
@@ -564,11 +597,20 @@ class AutoMediaLibraryService : MediaLibraryService() {
             }
         }
 
+        override fun seekTo(positionMs: Long) {
+            if (shouldRouteToWeb()) {
+                AutoWebMediaBridge.seekToMs(positionMs)
+            } else {
+                super.seekTo(positionMs)
+            }
+        }
+
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-            if (AutoWebMediaBridge.isWebActive) {
+            if (shouldRouteToWeb()) {
                 when {
                     mediaItemIndex > 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.NEXT)
                     mediaItemIndex < 1 -> AutoWebMediaBridge.executeAction(WebMediaAction.PREVIOUS)
+                    positionMs >= 0L -> AutoWebMediaBridge.seekToMs(positionMs)
                 }
             } else {
                 super.seekTo(mediaItemIndex, positionMs)
@@ -576,7 +618,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun getMediaMetadata(): MediaMetadata {
-            return if (AutoWebMediaBridge.isWebActive) {
+            return if (shouldRouteToWeb()) {
                 buildWebMediaMetadata(AutoWebMediaBridge.state.value)
             } else {
                 super.getMediaMetadata()
@@ -584,7 +626,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun getCurrentMediaItem(): MediaItem? {
-            return if (AutoWebMediaBridge.isWebActive) {
+            return if (shouldRouteToWeb()) {
                 buildWebMediaItem(AutoWebMediaBridge.state.value)
             } else {
                 super.getCurrentMediaItem()
@@ -646,8 +688,8 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
 
         fun notifyBridgeStateChanged(prev: WebMediaState, next: WebMediaState) {
-            val switchedTarget = prev.target != next.target
-            if (next.target == ActiveMediaTarget.WEB_BROWSER) {
+            val switchedTarget = prev.target != next.target || (!prev.hasLoadedSession && next.hasLoadedSession && !exo.isPlaying)
+            if (next.target == ActiveMediaTarget.WEB_BROWSER || (next.hasLoadedSession && !exo.isPlaying)) {
                 val item = buildWebMediaItem(next)
                 val metadata = buildWebMediaMetadata(next)
                 val events = Player.Events(
@@ -704,14 +746,17 @@ class AutoMediaLibraryService : MediaLibraryService() {
 
         private fun buildWebMediaMetadata(state: WebMediaState): MediaMetadata {
             val source = if (state.isMusic) "YouTube Music" else "YouTube"
-            return MediaMetadata.Builder()
+            val builder = MediaMetadata.Builder()
                 .setTitle(state.title.ifBlank { source })
                 .setArtist(source)
                 .setAlbumTitle("Yol Dostu • Tarayıcı")
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                .build()
+            if (state.artworkUrl.startsWith("http")) {
+                runCatching { builder.setArtworkUri(Uri.parse(state.artworkUrl)) }
+            }
+            return builder.build()
         }
 
         private fun buildWebMediaItem(state: WebMediaState): MediaItem {

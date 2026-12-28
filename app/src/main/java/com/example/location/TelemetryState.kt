@@ -26,5 +26,9 @@ data class TelemetryState(
     val liveEstimatedCost: Double = 0.0,
     val roadSlopePercent: Float? = null,
     val continuousDrivingSeconds: Long = 0L,
-    val breakReminderTriggered: Boolean = false
+    val breakReminderTriggered: Boolean = false,
+    val isGpsSignalWeak: Boolean = false,
+    val isTunnelHold: Boolean = false,
+    val currentRoadName: String? = null,
+    val autoDetectedSpeedLimitKmh: Int? = null
 )

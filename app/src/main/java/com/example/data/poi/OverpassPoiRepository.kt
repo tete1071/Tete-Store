@@ -21,8 +21,14 @@ enum class PoiCategory(val label: String, val fallbackTitle: String) {
     CHARGING("EV Şarj", "EV Şarj Noktası"),
     PARKING("Otopark", "Otopark"),
     REST("Dinlenme", "Dinlenme Tesisi"),
-    HOSPITAL("Hastane", "Sağlık Kurumu")
+    HOSPITAL("Hastane", "Sağlık Kurumu"),
+    PHARMACY("Eczane", "Eczane")
 }
+
+data class RoadSpeedInfo(
+    val roadName: String?,
+    val maxSpeedKmh: Int?
+)
 
 data class NearbyPoi(
     val id: Long,
@@ -57,6 +63,11 @@ class OverpassPoiRepository {
     private var lastFetchLon: Double? = null
     private var lastFetchMillis: Long = 0L
 
+    private var lastRoadLat: Double? = null
+    private var lastRoadLon: Double? = null
+    private var lastRoadFetchMillis: Long = 0L
+    private var lastRoadInfo: RoadSpeedInfo? = null
+
     suspend fun fetchNearbyPois(lat: Double, lon: Double, forceRefresh: Boolean = false) {
         val now = System.currentTimeMillis()
         val prevLat = lastFetchLat
@@ -81,7 +92,8 @@ class OverpassPoiRepository {
                     append("node[\"amenity\"=\"parking\"](around:$radiusMeters,$lat,$lon);")
                     append("node[\"highway\"~\"rest_area|services\"](around:$radiusMeters,$lat,$lon);")
                     append("node[\"amenity\"~\"hospital|clinic\"](around:$radiusMeters,$lat,$lon);")
-                    append(");out 60;")
+                    append("node[\"amenity\"=\"pharmacy\"](around:$radiusMeters,$lat,$lon);")
+                    append(");out 80;")
                 }
 
                 val request = Request.Builder()
@@ -115,6 +127,50 @@ class OverpassPoiRepository {
         )
     }
 
+    /**
+     * Fetches current street name and OSM maxspeed tag near the vehicle coordinates.
+     * Throttled so moving > 45m AND >= 16s elapsed before sending a new Overpass request.
+     */
+    suspend fun fetchRoadInfo(lat: Double, lon: Double): RoadSpeedInfo? {
+        if (!lat.isFinite() || !lon.isFinite()) return lastRoadInfo
+        val now = System.currentTimeMillis()
+        val prevLat = lastRoadLat
+        val prevLon = lastRoadLon
+        if (prevLat != null && prevLon != null) {
+            val moved = haversineMeters(prevLat, prevLon, lat, lon)
+            if (moved < 45.0 && (now - lastRoadFetchMillis) < 25_000L) {
+                return lastRoadInfo
+            }
+            if ((now - lastRoadFetchMillis) < 16_000L) {
+                return lastRoadInfo
+            }
+        }
+        lastRoadFetchMillis = now
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val query = "[out:json][timeout:8];way(around:38,$lat,$lon)[\"highway\"][\"name\"];out tags 5;"
+                val request = Request.Builder()
+                    .url(OVERPASS_URL)
+                    .header("User-Agent", "YolDostuAndroid/1.0")
+                    .post(
+                        "data=${java.net.URLEncoder.encode(query, "UTF-8")}"
+                            .toRequestBody("application/x-www-form-urlencoded".toMediaType())
+                    )
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    parseRoadSpeedInfo(response.body?.string().orEmpty())
+                }
+            }.getOrNull()
+        }
+        if (fetched != null) {
+            lastRoadLat = lat
+            lastRoadLon = lon
+            lastRoadInfo = fetched
+        }
+        return lastRoadInfo
+    }
+
     companion object {
         private const val OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
@@ -140,6 +196,7 @@ class OverpassPoiRepository {
                     amenity == "parking" -> PoiCategory.PARKING
                     highway == "rest_area" || highway == "services" -> PoiCategory.REST
                     amenity == "hospital" || amenity == "clinic" -> PoiCategory.HOSPITAL
+                    amenity == "pharmacy" -> PoiCategory.PHARMACY
                     else -> PoiCategory.FUEL
                 }
 
@@ -162,6 +219,60 @@ class OverpassPoiRepository {
             }
 
             return list.sortedBy { it.distanceMeters }
+        }
+
+        fun parseRoadSpeedInfo(jsonStr: String): RoadSpeedInfo? {
+            if (jsonStr.isBlank()) return null
+            val elements = JSONObject(jsonStr).optJSONArray("elements") ?: return null
+            var bestName: String? = null
+            var bestSpeed: Int? = null
+            for (i in 0 until elements.length()) {
+                val tags = elements.optJSONObject(i)?.optJSONObject("tags") ?: continue
+                val name = tags.optString("name:tr").takeIf { it.isNotBlank() }
+                    ?: tags.optString("name").takeIf { it.isNotBlank() }
+                val rawMax = tags.optString("maxspeed").trim()
+                val parsedSpeed = parseMaxSpeedKmh(rawMax)
+                val highway = tags.optString("highway")
+                if (bestName == null && name != null) {
+                    bestName = name
+                }
+                if (bestSpeed == null && parsedSpeed != null) {
+                    bestSpeed = parsedSpeed
+                } else if (bestSpeed == null && highway.isNotBlank()) {
+                    bestSpeed = inferDefaultSpeedLimit(highway)
+                }
+                if (bestName != null && parsedSpeed != null) {
+                    bestName = name ?: bestName
+                    bestSpeed = parsedSpeed
+                    break
+                }
+            }
+            return if (bestName != null || bestSpeed != null) {
+                RoadSpeedInfo(roadName = bestName, maxSpeedKmh = bestSpeed)
+            } else {
+                null
+            }
+        }
+
+        private fun parseMaxSpeedKmh(raw: String): Int? {
+            if (raw.isBlank()) return null
+            val match = Regex("(\\d{2,3})").find(raw) ?: return null
+            val value = match.groupValues[1].toIntOrNull() ?: return null
+            val kmh = if (raw.contains("mph", ignoreCase = true)) {
+                (value * 1.60934).toInt()
+            } else {
+                value
+            }
+            return kmh.takeIf { it in 20..180 }
+        }
+
+        private fun inferDefaultSpeedLimit(highway: String): Int? = when (highway) {
+            "motorway", "motorway_link" -> 130
+            "trunk", "trunk_link" -> 110
+            "primary" -> 90
+            "secondary", "tertiary" -> 70
+            "residential", "living_street", "unclassified" -> 50
+            else -> null
         }
 
         fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

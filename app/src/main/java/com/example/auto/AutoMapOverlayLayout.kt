@@ -16,9 +16,12 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,12 +42,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalParking
+import androidx.compose.material.icons.rounded.LocalPharmacy
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -55,29 +64,34 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,15 +101,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.YolDostuApplication
 import com.example.data.local.AutoHomeLayout
 import com.example.data.local.MapTileStyle
 import com.example.data.local.RoutePinEntity
 import com.example.data.navigation.InAppNavigationState
 import com.example.data.poi.NearbyPoi
+import com.example.data.poi.PoiCategory
 import com.example.data.radio.RadioStation
+import com.example.location.SolarCalculator
 import com.example.location.TelemetryState
 import com.example.media.ActiveMediaTarget
 import com.example.media.AutoWebMediaBridge
+import com.example.media.WebArtworkLoader
 import com.example.media.WebMediaAction
 import com.example.media.WebMediaState
 import com.example.ui.components.RoutePathCanvas
@@ -118,10 +136,12 @@ import kotlin.math.sin
 
 /**
  * 5. Harita + Medya Ana Ekranı (MAP_OVERLAY)
- * Full-bleed live navigation map with:
- * - Top-left translucent "Nereye?" route builder pill
- * - Left frosted scrim with floating Now-Playing controls (YouTube / YT Music / Radio)
- * - Bottom-right translucent circular obsidian-glass speedometer gauge
+ * Full-bleed live navigation 3D map with:
+ * - Automatic NOAA solar Day/Night switching (manual cinemaNightMode forces night)
+ * - Top-left translucent "Nereye?" route builder pill + 6s auto-hiding quick menu with POI pins & parking saver
+ * - Live road name & OSM maxspeed pill
+ * - Left frosted scrim with soft album-art glow, source tabs, interactive seek bar & round media controls
+ * - Bottom-right enlarged translucent circular obsidian-glass speedometer gauge + GPS/tunnel quality indicator
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -137,15 +157,52 @@ fun AutoMapOverlayHomeLayout(
     navState: InAppNavigationState,
     trafficEnabled: Boolean,
     tomtomApiKey: String,
+    cinemaNightMode: Boolean = false,
     actions: AutoSurfaceActions?,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as? YolDostuApplication }
     val accents = LocalCockpitAccents.current
     val gold = if (accents.cyan == Color(0xFF22D3EE)) BronzeGold else accents.cyan
     val coralAlert = Color(0xFFFF6B57)
 
+    // Automatic solar Day/Night theme (cinemaNightMode forces night mode)
+    var solarTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5 * 60_000L)
+            solarTick++
+        }
+    }
+    val isNightTheme = remember(telemetry.lastLatitude, telemetry.lastLongitude, cinemaNightMode, solarTick) {
+        if (cinemaNightMode) true else !SolarCalculator.isDaytime(telemetry.lastLatitude, telemetry.lastLongitude)
+    }
+
+    // Throttled live road name & maxspeed fetch via Overpass API
+    LaunchedEffect(telemetry.lastLatitude, telemetry.lastLongitude) {
+        val lat = telemetry.lastLatitude ?: return@LaunchedEffect
+        val lon = telemetry.lastLongitude ?: return@LaunchedEffect
+        if (!lat.isFinite() || !lon.isFinite()) return@LaunchedEffect
+        val application = app ?: return@LaunchedEffect
+        val info = application.poiRepository.fetchRoadInfo(lat, lon)
+        if (info != null) {
+            application.telemetryHolder.updateRoadInfo(info.roadName, info.maxSpeedKmh)
+        }
+    }
+
     val useWebMedia = webMediaState.target == ActiveMediaTarget.WEB_BROWSER &&
         (webMediaState.hasLoadedSession || webMediaState.isPlaying || webMediaState.title.isNotBlank())
+
+    // Load album artwork bitmap softly for ambient backdrop glow behind media controls
+    var artworkBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(useWebMedia, webMediaState.artworkUrl) {
+        artworkBitmap = if (useWebMedia && webMediaState.artworkUrl.startsWith("http")) {
+            WebArtworkLoader.load(webMediaState.artworkUrl)
+        } else {
+            null
+        }
+    }
 
     val mediaSourceLabel = when {
         useWebMedia && webMediaState.isMusic -> "YT MUSIC"
@@ -184,6 +241,12 @@ fun AutoMapOverlayHomeLayout(
     var recenterTick by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
     var menuInteractionTick by remember { mutableIntStateOf(0) }
+    var activePoiCategory by remember { mutableStateOf<PoiCategory?>(null) }
+
+    val filteredPois = remember(pois, activePoiCategory) {
+        val cat = activePoiCategory ?: return@remember emptyList()
+        pois.filter { it.category == cat }.take(20)
+    }
 
     LaunchedEffect(menuExpanded, menuInteractionTick) {
         if (menuExpanded) {
@@ -201,17 +264,27 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
+    val togglePoiFilter: (PoiCategory) -> Unit = { cat ->
+        menuInteractionTick++
+        activePoiCategory = if (activePoiCategory == cat) {
+            null
+        } else {
+            actions?.onRefreshPois(false)
+            cat
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF182030))
+            .background(if (isNightTheme) Color(0xFF182030) else Color(0xFFDCE4F0))
             .testTag("auto_map_overlay_layout")
     ) {
         val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.68f).coerceIn(205f, 276f).dp
         val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
-        // Layer 1: Full-bleed 3D OpenFreeMap night navigation view (automatic fallback to fixed RoutePathCanvas)
+        // Layer 1: Full-bleed 3D OpenFreeMap navigation view (automatic day/night + clickable POI pins)
         if (!useFallbackMap) {
             AutoOpenFreeMap3DView(
                 currentLat = telemetry.lastLatitude,
@@ -220,6 +293,11 @@ fun AutoMapOverlayHomeLayout(
                 headingUp = headingUp,
                 navigationRoute = navState.activeRoute?.points.orEmpty(),
                 accentHex = goldHex,
+                isNightTheme = isNightTheme,
+                pois = filteredPois,
+                onPoiSelected = { poi ->
+                    actions?.onStartNavigationToPoi(poi)
+                },
                 recenterTick = recenterTick,
                 onMapReady = { is3DMapReady = true },
                 onMapError = { useFallbackMap = true },
@@ -239,7 +317,7 @@ fun AutoMapOverlayHomeLayout(
                 onToggleHeadingUp = null,
                 onToggleFullscreen = null,
                 isFullscreen = true,
-                pois = pois,
+                pois = if (activePoiCategory != null) filteredPois else pois,
                 routePins = pins,
                 navigationRoute = navState.activeRoute?.points.orEmpty(),
                 showTrafficLayer = trafficEnabled,
@@ -249,17 +327,35 @@ fun AutoMapOverlayHomeLayout(
             )
         }
 
-        // Layer 2: Seamless frosted-obsidian horizontal scrim on left + whisper-thin top vignette
+        // Layer 2: Soft ambient album-art glow on the left overlay corner (only when YT/YT Music artwork loaded)
+        artworkBitmap?.let { art ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(0.46f)
+                    .fillMaxHeight(0.76f)
+                    .alpha(0.30f)
+            ) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Layer 2b: Seamless frosted-obsidian horizontal scrim on left + whisper-thin top vignette
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.00f to Color(0xFF0A0908).copy(alpha = 0.84f),
-                            0.24f to Color(0xFF0C0B0A).copy(alpha = 0.50f),
-                            0.40f to Color(0xFF0C0B0A).copy(alpha = 0.16f),
-                            0.54f to Color.Transparent
+                            0.00f to Color(0xFF0A0908).copy(alpha = if (isNightTheme) 0.86f else 0.78f),
+                            0.24f to Color(0xFF0C0B0A).copy(alpha = if (isNightTheme) 0.54f else 0.44f),
+                            0.41f to Color(0xFF0C0B0A).copy(alpha = 0.16f),
+                            0.55f to Color.Transparent
                         )
                     )
                 )
@@ -272,20 +368,20 @@ fun AutoMapOverlayHomeLayout(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF090807).copy(alpha = 0.48f),
+                            Color(0xFF090807).copy(alpha = if (isNightTheme) 0.48f else 0.30f),
                             Color.Transparent
                         )
                     )
                 )
         )
 
-        // Layer 3: Top-left "Nereye?" route pill + collapsible auto-hiding (6s) menu cluster
+        // Layer 3: Top-left "Nereye?" route pill + collapsible auto-hiding (6s) menu cluster + live road/maxspeed pill
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +464,7 @@ fun AutoMapOverlayHomeLayout(
                     }
                 }
 
-                // Collapsible horizontal quick-menu bar (auto-hides after 6 seconds of inactivity)
+                // Collapsible horizontal quick-menu bar (auto-hides after 6s)
                 AnimatedVisibility(
                     visible = menuExpanded,
                     enter = fadeIn(tween(180)) + expandHorizontally(tween(220)),
@@ -390,14 +486,47 @@ fun AutoMapOverlayHomeLayout(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             AutoMenuQuickChip(
-                                icon = Icons.Rounded.Speed,
-                                label = "Km",
-                                tint = gold,
-                                selected = true,
-                                testTag = "auto_menu_chip_speed",
+                                icon = Icons.Rounded.LocalGasStation,
+                                label = "Yakıt",
+                                tint = Color(0xFFF59E0B),
+                                selected = activePoiCategory == PoiCategory.FUEL,
+                                testTag = "auto_menu_poi_fuel",
+                                onClick = { togglePoiFilter(PoiCategory.FUEL) }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.LocalPharmacy,
+                                label = "Eczane",
+                                tint = Color(0xFF22C55E),
+                                selected = activePoiCategory == PoiCategory.PHARMACY,
+                                testTag = "auto_menu_poi_pharmacy",
+                                onClick = { togglePoiFilter(PoiCategory.PHARMACY) }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.LocalParking,
+                                label = "Otopark",
+                                tint = Color(0xFF38BDF8),
+                                selected = activePoiCategory == PoiCategory.PARKING,
+                                testTag = "auto_menu_poi_parking",
+                                onClick = { togglePoiFilter(PoiCategory.PARKING) }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.EvStation,
+                                label = "Şarj",
+                                tint = Color(0xFF10B981),
+                                selected = activePoiCategory == PoiCategory.CHARGING,
+                                testTag = "auto_menu_poi_ev",
+                                onClick = { togglePoiFilter(PoiCategory.CHARGING) }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.LocationOn,
+                                label = "Park Kaydet",
+                                tint = BronzeGoldSoft,
+                                selected = false,
+                                testTag = "auto_menu_save_park",
                                 onClick = {
                                     menuInteractionTick++
                                     menuExpanded = false
+                                    actions?.onSaveParkedCar()
                                 }
                             )
                             AutoMenuQuickChip(
@@ -489,6 +618,87 @@ fun AutoMapOverlayHomeLayout(
                 }
             }
 
+            // Live road name + active POI filter indicator row
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                telemetry.currentRoadName?.takeIf { it.isNotBlank() }?.let { road ->
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF14110E).copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, BronzeWarmWhite.copy(alpha = 0.18f)),
+                        modifier = Modifier.testTag("auto_map_overlay_road_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Navigation,
+                                contentDescription = null,
+                                tint = gold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = road,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = BronzeWarmWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp)
+                            )
+                            telemetry.autoDetectedSpeedLimitKmh?.let { autoLimit ->
+                                Text(
+                                    text = "• $autoLimit",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = gold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                activePoiCategory?.let { cat ->
+                    Surface(
+                        onClick = { activePoiCategory = null },
+                        shape = CircleShape,
+                        color = gold.copy(alpha = 0.24f),
+                        border = BorderStroke(1.dp, gold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("auto_map_overlay_active_poi_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${cat.label} (${filteredPois.size})",
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = BronzeWarmWhite,
+                                maxLines = 1
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Filtreyi kaldır",
+                                tint = BronzeWarmWhite,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (navState.activeRoute != null) {
                 AutoTurnGuidanceBanner(
                     navState = navState,
@@ -499,7 +709,7 @@ fun AutoMapOverlayHomeLayout(
             }
         }
 
-        // Layer 4: Left floating semi-transparent Now-Playing overlay with Radyo / YT Müzik / YouTube tabs
+        // Layer 4: Left floating semi-transparent Now-Playing overlay with Radyo / YT Müzik / YouTube tabs & seek bar
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -511,7 +721,6 @@ fun AutoMapOverlayHomeLayout(
                 ),
             verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
         ) {
-            // Quick media source switcher pills
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -627,12 +836,16 @@ fun AutoMapOverlayHomeLayout(
                 }
             }
 
-            // Progress bar (real time for YouTube / YT Music; subtle live indicator line for Radio)
+            // Interactive seekable progress bar for YouTube / YT Music; subtle shimmer for Radio
             if (useWebMedia && webMediaState.durationMs > 0L) {
                 MapOverlayMediaProgressBar(
                     positionMs = displayPositionMs,
                     durationMs = webMediaState.durationMs,
                     accent = gold,
+                    onSeekToMs = { targetMs ->
+                        displayPositionMs = targetMs
+                        AutoWebMediaBridge.seekToMs(targetMs)
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
@@ -645,7 +858,6 @@ fun AutoMapOverlayHomeLayout(
 
             Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
 
-            // Glove-friendly Prev / Play-Pause / Next round controls
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -704,18 +916,63 @@ fun AutoMapOverlayHomeLayout(
             }
         }
 
-        // Layer 5: Bottom-right larger translucent circular obsidian-glass speedometer gauge
-        MapOverlayCircularSpeedGauge(
-            speedKmh = liveSpeed,
-            speedLimitKmh = telemetry.speedLimitKmh,
-            accent = gold,
-            alertColor = coralAlert,
-            onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
+        // Layer 5: Bottom-right GPS/tunnel quality pill + larger translucent circular obsidian-glass speedometer gauge
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 14.dp)
-                .size(gaugeDiameter)
-        )
+                .padding(end = 18.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (telemetry.isTunnelHold || telemetry.isGpsSignalWeak || telemetry.accuracyMeters != null) {
+                val badgeColor = when {
+                    telemetry.isTunnelHold -> Color(0xFFF59E0B)
+                    telemetry.isGpsSignalWeak -> coralAlert
+                    else -> accents.emerald
+                }
+                val badgeText = when {
+                    telemetry.isTunnelHold -> "Tünel Modu"
+                    telemetry.isGpsSignalWeak -> "GPS Zayıf"
+                    else -> "GPS ±${(telemetry.accuracyMeters ?: 0f).roundToInt()}m"
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF14110E).copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("auto_map_overlay_gps_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (telemetry.isTunnelHold || telemetry.isGpsSignalWeak) Icons.Rounded.GpsOff else Icons.Rounded.GpsFixed,
+                            contentDescription = badgeText,
+                            tint = badgeColor,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = badgeText,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = BronzeWarmWhite,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            MapOverlayCircularSpeedGauge(
+                speedKmh = liveSpeed,
+                speedLimitKmh = telemetry.speedLimitKmh,
+                accent = gold,
+                alertColor = coralAlert,
+                onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
+                modifier = Modifier.size(gaugeDiameter)
+            )
+        }
     }
 }
 
@@ -724,15 +981,24 @@ private fun MapOverlayMediaProgressBar(
     positionMs: Long,
     durationMs: Long,
     accent: Color,
+    onSeekToMs: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val progress = if (isDragging) {
+        dragFraction
+    } else {
+        (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    }
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(durationMillis = 360),
+        animationSpec = tween(durationMillis = if (isDragging) 0 else 320),
         label = "map_overlay_progress"
     )
+    val shownPosMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
 
     Row(
         modifier = modifier,
@@ -740,7 +1006,7 @@ private fun MapOverlayMediaProgressBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = formatShortTimeMs(positionMs),
+            text = formatShortTimeMs(shownPosMs),
             style = TextStyle(
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.SemiBold,
@@ -750,39 +1016,72 @@ private fun MapOverlayMediaProgressBar(
             ),
             maxLines = 1
         )
-        Canvas(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .height(14.dp)
+                .height(32.dp)
+                .testTag("auto_map_overlay_seek_bar")
+                .pointerInput(safeDuration) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeekToMs((frac * safeDuration).toLong())
+                    }
+                }
+                .pointerInput(safeDuration) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            dragFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            dragFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            onSeekToMs((dragFraction * safeDuration).toLong())
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
         ) {
-            val y = size.height * 0.5f
-            val xEnd = size.width * animatedProgress
-            drawLine(
-                color = BronzeWarmWhite.copy(alpha = 0.24f),
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = 3.5f,
-                cap = StrokeCap.Round
-            )
-            if (xEnd > 0.5f) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+            ) {
+                val y = size.height * 0.5f
+                val xEnd = size.width * animatedProgress
                 drawLine(
-                    brush = Brush.horizontalGradient(listOf(BronzeCopper, accent, BronzeGoldSoft)),
+                    color = BronzeWarmWhite.copy(alpha = 0.24f),
                     start = Offset(0f, y),
-                    end = Offset(xEnd, y),
-                    strokeWidth = 4.2f,
+                    end = Offset(size.width, y),
+                    strokeWidth = 4f,
                     cap = StrokeCap.Round
                 )
+                if (xEnd > 0.5f) {
+                    drawLine(
+                        brush = Brush.horizontalGradient(listOf(BronzeCopper, accent, BronzeGoldSoft)),
+                        start = Offset(0f, y),
+                        end = Offset(xEnd, y),
+                        strokeWidth = 4.6f,
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawCircle(
+                    color = accent.copy(alpha = if (isDragging) 0.55f else 0.34f),
+                    radius = if (isDragging) 12f else 9f,
+                    center = Offset(xEnd, y)
+                )
+                drawCircle(
+                    color = BronzeWarmWhite,
+                    radius = if (isDragging) 6.5f else 5f,
+                    center = Offset(xEnd, y)
+                )
             }
-            drawCircle(
-                color = accent.copy(alpha = 0.34f),
-                radius = 9f,
-                center = Offset(xEnd, y)
-            )
-            drawCircle(
-                color = BronzeWarmWhite,
-                radius = 5f,
-                center = Offset(xEnd, y)
-            )
         }
         Text(
             text = formatShortTimeMs(durationMs),
@@ -919,7 +1218,6 @@ private fun MapOverlayCircularSpeedGauge(
         val unitSp = (dialSize * 0.082f).coerceIn(14f, 20f).sp
         val badgeSize = (dialSize * 0.17f).coerceIn(32f, 42f).dp
 
-        // Semi-transparent obsidian-glass dial backing & horology ticks
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -927,7 +1225,6 @@ private fun MapOverlayCircularSpeedGauge(
             val cy = h * 0.5f
             val outerR = minOf(w, h) * 0.49f
 
-            // Translucent circular dark glass face so the map peeks through
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -942,7 +1239,6 @@ private fun MapOverlayCircularSpeedGauge(
                 center = Offset(cx, cy)
             )
 
-            // Crisp thin outer glass rim
             drawCircle(
                 color = if (isOverLimit) alertColor.copy(alpha = 0.62f) else BronzeWarmWhite.copy(alpha = 0.28f),
                 radius = outerR,
@@ -959,7 +1255,6 @@ private fun MapOverlayCircularSpeedGauge(
             val arcTopLeft = Offset(cx - arcRadius, cy - arcRadius)
             val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
 
-            // Subtle base track
             drawArc(
                 color = BronzeWarmWhite.copy(alpha = 0.18f),
                 startAngle = startAngle,
@@ -970,7 +1265,6 @@ private fun MapOverlayCircularSpeedGauge(
                 style = Stroke(width = trackStroke, cap = StrokeCap.Round)
             )
 
-            // Delicate tick marks inside the ring
             val tickCount = 20
             val innerBase = arcRadius - trackStroke * 0.9f
             for (i in 0..tickCount) {
@@ -1000,7 +1294,6 @@ private fun MapOverlayCircularSpeedGauge(
                 )
             }
 
-            // Glowing active speed sweep arc
             if (activeSweep > 0.6f) {
                 drawArc(
                     brush = Brush.linearGradient(

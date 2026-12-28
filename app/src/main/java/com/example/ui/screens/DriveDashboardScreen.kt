@@ -1020,13 +1020,22 @@ private fun ParkedCarCard(
             }
             FilledIconButton(
                 onClick = {
-                    val uri = Uri.parse(
-                        "geo:${parkedCar.latitude},${parkedCar.longitude}?q=${parkedCar.latitude},${parkedCar.longitude}(Aracım)"
-                    )
-                    val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    val walkIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("google.navigation:q=${parkedCar.latitude},${parkedCar.longitude}&mode=w")
+                    ).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    runCatching { context.startActivity(mapIntent) }
+                    val startedWalk = runCatching { context.startActivity(walkIntent) }.isSuccess
+                    if (!startedWalk) {
+                        val fallbackUri = Uri.parse(
+                            "geo:${parkedCar.latitude},${parkedCar.longitude}?q=${parkedCar.latitude},${parkedCar.longitude}(Aracım)"
+                        )
+                        val mapIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(mapIntent) }
+                    }
                 },
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = accents.emerald,

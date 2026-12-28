@@ -353,13 +353,15 @@ fun RoutePathCanvas(
                                 PoiCategory.PARKING -> accents.cyan
                                 PoiCategory.REST -> Color(0xFFA78BFA)
                                 PoiCategory.HOSPITAL -> accents.coral
+                                PoiCategory.PHARMACY -> Color(0xFF22C55E)
                             }
                             val letter = when (poi.category) {
                                 PoiCategory.FUEL -> "Y"
-                                PoiCategory.CHARGING -> "E"
+                                PoiCategory.CHARGING -> "Ş"
                                 PoiCategory.PARKING -> "P"
                                 PoiCategory.REST -> "M"
                                 PoiCategory.HOSPITAL -> "H"
+                                PoiCategory.PHARMACY -> "E"
                             }
                             drawCircle(color = poiColor.copy(alpha = 0.28f), radius = 12.dp.toPx(), center = off)
                             drawCircle(color = poiColor, radius = 7.5.dp.toPx(), center = off)

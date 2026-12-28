@@ -921,6 +921,33 @@ class AutoDashboardScreen(
         speakFeedback("Navigasyon iptal edildi.")
     }
 
+    override fun onStartNavigationToPoi(poi: com.example.data.poi.NearbyPoi) {
+        val state = app.telemetryHolder.state.value
+        val sLat = state.lastLatitude ?: return
+        val sLon = state.lastLongitude ?: return
+        app.navigationManager.startRouteToCoords(sLat, sLon, poi.latitude, poi.longitude, poi.name)
+        speakFeedback("${poi.name} için rota oluşturuldu.")
+    }
+
+    override fun onSaveParkedCar() {
+        val state = app.telemetryHolder.state.value
+        if (state.lastLatitude == null || state.lastLongitude == null) {
+            speakFeedback("GPS konumu bekleniyor.")
+            return
+        }
+        app.telemetryHolder.saveManualParkedCar()
+        speakFeedback("Park konumu kaydedildi.")
+    }
+
+    override fun onRefreshPois(force: Boolean) {
+        val state = app.telemetryHolder.state.value
+        val lat = state.lastLatitude ?: return
+        val lon = state.lastLongitude ?: return
+        lifecycleScope.launch {
+            app.poiRepository.fetchNearbyPois(lat, lon, forceRefresh = force)
+        }
+    }
+
     private fun speakFeedback(message: String) {
         runCatching {
             app.voiceAlertManager.speakExternalRemark(message, flush = true)

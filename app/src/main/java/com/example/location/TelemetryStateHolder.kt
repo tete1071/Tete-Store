@@ -439,6 +439,11 @@ class TelemetryStateHolder(
             smoothedBearingDeg ?: _state.value.bearingDegrees
         }
         val accuracy = if (location.hasAccuracy()) location.accuracy else _state.value.accuracyMeters
+        val signalWeak = !hasReliableAccuracy || (location.hasAccuracy() && accuracyVal > WEAK_SIGNAL_ACCURACY_M)
+        val timeSinceGoodMs = if (lastFixElapsedMillis > 0L) (fixElapsedMs - lastFixElapsedMillis).coerceAtLeast(0L) else 0L
+        val tunnelHoldActive = !acceptPosition &&
+            smoothedGpsSpeedKmh >= 18f &&
+            timeSinceGoodMs in 1_500L..TUNNEL_HOLD_MAX_MS
 
         if (acceptPosition) {
             lastGoodLocation = location
@@ -474,7 +479,9 @@ class TelemetryStateHolder(
                     lastAltitudeMeters = publishAlt,
                     bearingDegrees = bearing,
                     accuracyMeters = accuracy,
-                    roadSlopePercent = smoothedSlope
+                    roadSlopePercent = smoothedSlope,
+                    isGpsSignalWeak = signalWeak,
+                    isTunnelHold = tunnelHoldActive
                 )
             }
             if (acceptPosition) {
@@ -599,7 +606,9 @@ class TelemetryStateHolder(
                     liveMovingSeconds = liveAnalysis.movingSeconds,
                     liveIdleSeconds = liveAnalysis.idleSeconds,
                     liveEstimatedCost = liveCost,
-                    roadSlopePercent = smoothedSlope
+                    roadSlopePercent = smoothedSlope,
+                    isGpsSignalWeak = signalWeak,
+                    isTunnelHold = false
                 )
             }
         } else {
@@ -616,7 +625,9 @@ class TelemetryStateHolder(
                     bearingDegrees = bearing,
                     accuracyMeters = accuracy,
                     liveEstimatedCost = latestPrefs.vehicleProfile.estimateCost(newDistance),
-                    roadSlopePercent = smoothedSlope
+                    roadSlopePercent = smoothedSlope,
+                    isGpsSignalWeak = signalWeak,
+                    isTunnelHold = tunnelHoldActive
                 )
             }
         }
@@ -759,6 +770,19 @@ class TelemetryStateHolder(
         scope.launch {
             val addr = GeocoderHelper.reverseGeocodeLabel(context, lat, lon)
             userPreferencesRepository?.saveParkedCar(lat, lon, addr)
+        }
+    }
+
+    fun updateRoadInfo(roadName: String?, maxSpeedKmh: Int?) {
+        val cleanName = roadName?.trim()?.takeIf { it.isNotBlank() }
+        val validLimit = maxSpeedKmh?.takeIf { it in 20..180 }
+        _state.update { current ->
+            val nextLimit = validLimit ?: current.speedLimitKmh
+            current.copy(
+                currentRoadName = cleanName ?: current.currentRoadName,
+                autoDetectedSpeedLimitKmh = validLimit ?: current.autoDetectedSpeedLimitKmh,
+                speedLimitKmh = nextLimit
+            )
         }
     }
 
@@ -940,6 +964,8 @@ class TelemetryStateHolder(
     companion object {
         private const val MAX_SPEED_HISTORY_POINTS = 60
         private const val MAX_ACCEPTABLE_ACCURACY_M = 28f
+        private const val WEAK_SIGNAL_ACCURACY_M = 20f
+        private const val TUNNEL_HOLD_MAX_MS = 12_000L
         private const val MAX_SPEED_ACCURACY_MPS = 4.5f
         private const val MAX_TELEPORT_SPEED_MPS = 55.0
         private const val MIN_BEARING_SPEED_KMH = 8.0f

@@ -28,6 +28,7 @@ data class WebMediaState(
     val hasLoadedSession: Boolean = false,
     val title: String = "",
     val url: String = "",
+    val artworkUrl: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L
 )
@@ -36,7 +37,8 @@ data class PollMediaDetails(
     val isPlaying: Boolean,
     val title: String,
     val positionMs: Long,
-    val durationMs: Long
+    val durationMs: Long,
+    val artworkUrl: String = ""
 )
 
 /**
@@ -64,6 +66,9 @@ object AutoWebMediaBridge {
     private var duckHandler: ((Boolean) -> Unit)? = null
 
     @Volatile
+    private var seekHandler: ((Long) -> Unit)? = null
+
+    @Volatile
     var isAssistantDucked: Boolean = false
         private set
 
@@ -73,16 +78,28 @@ object AutoWebMediaBridge {
     val isWebActive: Boolean
         get() = _state.value.target == ActiveMediaTarget.WEB_BROWSER
 
+    /**
+     * Returns true when steering-wheel media buttons should control YT Music / YouTube.
+     * Covers active playback AND paused/idle web sessions when radio isn't playing.
+     */
+    fun shouldRouteMediaButtons(exoIsPlaying: Boolean): Boolean {
+        val s = _state.value
+        return s.target == ActiveMediaTarget.WEB_BROWSER ||
+            (s.hasLoadedSession && actionHandler != null && !exoIsPlaying)
+    }
+
     fun registerHandlers(
         ownerToken: Any,
         onAction: (WebMediaAction) -> Unit,
         onPauseOnly: () -> Unit,
-        onDuckChanged: ((Boolean) -> Unit)? = null
+        onDuckChanged: ((Boolean) -> Unit)? = null,
+        onSeek: ((Long) -> Unit)? = null
     ) {
         handlerOwnerToken = ownerToken
         actionHandler = onAction
         pauseOnlyHandler = onPauseOnly
         duckHandler = onDuckChanged
+        seekHandler = onSeek
         if (isAssistantDucked) {
             onDuckChanged?.invoke(true)
         }
@@ -99,6 +116,7 @@ object AutoWebMediaBridge {
             actionHandler = null
             pauseOnlyHandler = null
             duckHandler = null
+            seekHandler = null
         }
     }
 
@@ -126,10 +144,12 @@ object AutoWebMediaBridge {
         url: String,
         hasLoadedSession: Boolean = true,
         positionMs: Long = -1L,
-        durationMs: Long = -1L
+        durationMs: Long = -1L,
+        artworkUrl: String = ""
     ) {
         val prev = _state.value
         val cleanedTitle = title.trim()
+        val cleanedArt = artworkUrl.trim().takeIf { it.startsWith("http") }.orEmpty()
         val becamePlaying = !prev.isPlaying && isPlaying
         val nextTarget = if (isPlaying) {
             ActiveMediaTarget.WEB_BROWSER
@@ -151,12 +171,24 @@ object AutoWebMediaBridge {
             hasLoadedSession = hasLoadedSession,
             title = if (cleanedTitle.isNotBlank()) cleanedTitle else prev.title,
             url = url.ifBlank { prev.url },
+            artworkUrl = cleanedArt.ifBlank { prev.artworkUrl },
             positionMs = nextPos,
             durationMs = nextDur
         )
         if (updated != prev) {
             _state.value = updated
         }
+    }
+
+    fun seekToMs(positionMs: Long): Boolean {
+        val safeMs = positionMs.coerceAtLeast(0L)
+        val handler = seekHandler ?: return false
+        _state.update { current ->
+            val maxMs = if (current.durationMs > 0L) current.durationMs else safeMs
+            current.copy(positionMs = safeMs.coerceAtMost(maxMs))
+        }
+        handler(safeMs)
+        return true
     }
 
     fun resetSession() {
@@ -249,12 +281,61 @@ object AutoWebMediaJs {
                         .replace(/\s*-\s*YouTube\s*$/i, '')
                         .trim();
                 }
-                return (playing ? '1' : '0') + '|' + posSec + '|' + durSec + '|' + title;
+                var art = '';
+                try {
+                    if (navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.artwork && navigator.mediaSession.metadata.artwork.length) {
+                        var arts = navigator.mediaSession.metadata.artwork;
+                        art = arts[arts.length - 1].src || arts[0].src || '';
+                    }
+                } catch (ae) {}
+                if (!art) {
+                    var artEl = document.querySelector('ytmusic-player-bar img.image, #song-image img, .ytp-cued-thumbnail-overlay-image');
+                    if (artEl) {
+                        art = artEl.src || '';
+                        if (!art && artEl.style && artEl.style.backgroundImage) {
+                            var bgMatch = artEl.style.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
+                            if (bgMatch && bgMatch[1]) art = bgMatch[1];
+                        }
+                    }
+                }
+                if (!art) {
+                    var vidMatch = (window.location.search || '').match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+                    if (vidMatch && vidMatch[1]) {
+                        art = 'https://i.ytimg.com/vi/' + vidMatch[1] + '/hqdefault.jpg';
+                    }
+                }
+                art = String(art || '').replace(/\|/g, '');
+                return (playing ? '1' : '0') + '|' + posSec + '|' + durSec + '|' + art + '|' + title;
             } catch (e) {
-                return '0|0|0|';
+                return '0|0|0||';
             }
         })();
     """
+
+    fun seekToSecJs(targetSec: Double): String {
+        val safeSec = targetSec.coerceAtLeast(0.0)
+        return """
+            (function() {
+                try {
+                    var target = $safeSec;
+                    var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
+                    var el = media.find(function(m) { return isFinite(m.duration) && m.duration > 1; }) || media[0];
+                    if (el) {
+                        var clamped = isFinite(el.duration) && el.duration > 0 ? Math.min(Math.max(0, target), el.duration - 0.5) : Math.max(0, target);
+                        el.currentTime = clamped;
+                        return 'ok:' + Math.floor(clamped);
+                    }
+                    var slider = document.querySelector('ytmusic-player-bar #progress-bar, #progress-bar');
+                    if (slider && typeof slider.max === 'number' && slider.max > 0) {
+                        slider.value = Math.min(Math.max(0, target), slider.max);
+                        slider.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+                        return 'slider';
+                    }
+                } catch (e) {}
+                return 'none';
+            })();
+        """.trimIndent()
+    }
 
     const val PAUSE_ONLY = """
         (function() {
@@ -443,7 +524,10 @@ object AutoWebMediaJs {
                 }
                 var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
                 var target = media.find(function(el) { return !el.paused; }) || media[0];
-                if (target && target.currentTime > 4) {
+                var now = Date.now();
+                var doublePressedPrev = window.__ydLastPrevAt && (now - window.__ydLastPrevAt) < 2600;
+                window.__ydLastPrevAt = now;
+                if (!doublePressedPrev && target && target.currentTime > 6) {
                     target.currentTime = 0;
                     return 'restart';
                 }
@@ -979,8 +1063,10 @@ object AutoWebMediaJs {
     }
 
     /**
-     * Parses raw JS evaluateJavascript return string (e.g. "\"1|180|342|Song Name\"") into [PollMediaDetails].
-     * Supports both the extended 4-part format and legacy 2-part "\"1|Song Name\"" format.
+     * Parses raw JS evaluateJavascript return string:
+     * - Extended 5-part format: "\"1|180|342|https://...|Song Name\""
+     * - Legacy 4-part format: "\"1|180|342|Song Name\""
+     * - Legacy 2-part format: "\"1|Song Name\""
      */
     fun parsePollDetails(rawResult: String?): PollMediaDetails? {
         if (rawResult.isNullOrBlank() || rawResult == "null") return null
@@ -1002,12 +1088,24 @@ object AutoWebMediaJs {
             val posSec = rest.substring(0, sep2).toLongOrNull()
             val durSec = rest.substring(sep2 + 1, sep3).toLongOrNull()
             if (posSec != null && durSec != null) {
-                val title = rest.substring(sep3 + 1).trim()
+                val afterDur = rest.substring(sep3 + 1)
+                val sep4 = afterDur.indexOf('|')
+                val (artUrl, title) = if (sep4 >= 0) {
+                    val candidateArt = afterDur.substring(0, sep4).trim()
+                    if (candidateArt.isEmpty() || candidateArt.startsWith("http")) {
+                        candidateArt to afterDur.substring(sep4 + 1).trim()
+                    } else {
+                        "" to afterDur.trim()
+                    }
+                } else {
+                    "" to afterDur.trim()
+                }
                 return PollMediaDetails(
                     isPlaying = playing,
                     title = title,
                     positionMs = posSec.coerceAtLeast(0L) * 1000L,
-                    durationMs = durSec.coerceAtLeast(0L) * 1000L
+                    durationMs = durSec.coerceAtLeast(0L) * 1000L,
+                    artworkUrl = artUrl
                 )
             }
         }

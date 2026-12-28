@@ -418,6 +418,29 @@ fun AutoPersistentBrowserOverlay(
                     wv.post {
                         runCatching {
                             wv.evaluateJavascript(AutoWebMediaJs.jsForAction(action), null)
+                            if (action == WebMediaAction.NEXT || action == WebMediaAction.PREVIOUS) {
+                                wv.postDelayed({
+                                    runCatching {
+                                        wv.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
+                                            val parsed = AutoWebMediaJs.parsePollDetails(raw) ?: return@evaluateJavascript
+                                            val effTitle = parsed.title.ifBlank { pageTitle }
+                                            if (parsed.title.isNotBlank() && parsed.title != pageTitle) {
+                                                pageTitle = parsed.title
+                                            }
+                                            AutoWebMediaBridge.updateWebStatus(
+                                                isMusic = activeIsMusic,
+                                                isPlaying = parsed.isPlaying,
+                                                title = effTitle,
+                                                url = currentUrl.ifBlank { homeUrl },
+                                                hasLoadedSession = true,
+                                                positionMs = parsed.positionMs,
+                                                durationMs = parsed.durationMs,
+                                                artworkUrl = parsed.artworkUrl
+                                            )
+                                        }
+                                    }
+                                }, 650L)
+                            }
                         }
                     }
                 },
@@ -432,6 +455,13 @@ fun AutoPersistentBrowserOverlay(
                     wv.post {
                         runCatching {
                             wv.evaluateJavascript(AutoWebMediaJs.jsForDuck(ducked), null)
+                        }
+                    }
+                },
+                onSeek = { targetMs ->
+                    wv.post {
+                        runCatching {
+                            wv.evaluateJavascript(AutoWebMediaJs.seekToSecJs(targetMs / 1000.0), null)
                         }
                     }
                 }
@@ -644,7 +674,8 @@ fun AutoPersistentBrowserOverlay(
                         url = currentUrl.ifBlank { homeUrl },
                         hasLoadedSession = true,
                         positionMs = parsed.positionMs,
-                        durationMs = parsed.durationMs
+                        durationMs = parsed.durationMs,
+                        artworkUrl = parsed.artworkUrl
                     )
                 }
             }
