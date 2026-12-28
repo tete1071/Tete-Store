@@ -165,8 +165,8 @@ class TripTrackingService : Service() {
 
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
             .setMinUpdateIntervalMillis(750L)
-            .setMaxUpdateDelayMillis(2000L)
-            .setMinUpdateDistanceMeters(1.5f)
+            .setMaxUpdateDelayMillis(1000L)
+            .setMinUpdateDistanceMeters(0f)
             .setWaitForAccurateLocation(false)
             .build()
 

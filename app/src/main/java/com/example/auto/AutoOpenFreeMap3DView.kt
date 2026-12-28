@@ -248,17 +248,20 @@ private fun buildOpenFreeMap3DHtml(
         container: 'map',
         style: 'https://tiles.openfreemap.org/styles/dark',
         center: [$lonStr, $latStr],
-        zoom: 17.5,
-        pitch: 56,
+        zoom: 17.2,
+        pitch: 48,
         bearing: currentHeading,
         antialias: true,
         attributionControl: true,
-        maxPitch: 68,
+        maxPitch: 60,
         minZoom: 4,
         maxZoom: 19.5
       });
 
-      map.setPadding({ left: 260, top: 20, right: 90, bottom: 30 });
+      map.setPadding({ left: 210, top: 24, right: 120, bottom: 24 });
+      var hasSnappedToRealFix = false;
+      var lastLat = $latStr;
+      var lastLon = $lonStr;
 
       var canvas = map.getCanvas();
       canvas.addEventListener('webglcontextlost', function(e) {
@@ -411,12 +414,48 @@ private fun buildOpenFreeMap3DHtml(
         if (window.YolDostuMap) window.YolDostuMap.onMapReady();
       });
 
+      function approxMeters(lat1, lon1, lat2, lon2) {
+        var dx = (lon2 - lon1) * 111320 * Math.cos(lat1 * Math.PI / 180);
+        var dy = (lat2 - lat1) * 110540;
+        return Math.sqrt(dx * dx + dy * dy);
+      }
+
       window.ydUpdateVehicle = function(lat, lon, bearing, isHeadingUp, forceRecenter) {
         if (!isFinite(lat) || !isFinite(lon)) return;
+        var moveM = approxMeters(lastLat, lastLon, lat, lon);
+        if (!hasSnappedToRealFix) {
+          hasSnappedToRealFix = true;
+          lastLat = lat;
+          lastLon = lon;
+          marker.setLngLat([lon, lat]);
+          if (isFinite(bearing)) currentHeading = bearing;
+          marker.setRotation(currentHeading);
+          map.jumpTo({
+            center: [lon, lat],
+            bearing: isHeadingUp ? currentHeading : 0,
+            pitch: 48,
+            zoom: 17.2
+          });
+          return;
+        }
+        // Ignore microscopic jitter while stationary
+        if (!forceRecenter && moveM < 1.8) {
+          if (isFinite(bearing) && Math.abs(bearing - currentHeading) > 6) {
+            currentHeading = bearing;
+            marker.setRotation(currentHeading);
+          }
+          return;
+        }
+        // Smooth out single anomalous jumps (> 400m) unless user recentered
+        lastLat = lat;
+        lastLon = lon;
         marker.setLngLat([lon, lat]);
         followHeading = !!isHeadingUp;
-        if (isFinite(bearing)) currentHeading = bearing;
-        marker.setRotation(isHeadingUp ? currentHeading : currentHeading);
+        if (isFinite(bearing)) {
+          var delta = ((bearing - currentHeading + 540) % 360) - 180;
+          currentHeading = ((currentHeading + delta * 0.45) % 360 + 360) % 360;
+        }
+        marker.setRotation(currentHeading);
         if (forceRecenter) {
           userInteracting = false;
           lastForceRecenter = Date.now();
@@ -425,9 +464,9 @@ private fun buildOpenFreeMap3DHtml(
           map.easeTo({
             center: [lon, lat],
             bearing: isHeadingUp ? currentHeading : 0,
-            pitch: 56,
-            zoom: Math.max(map.getZoom(), 17.0),
-            duration: forceRecenter ? 520 : 650,
+            pitch: 48,
+            zoom: forceRecenter ? 17.2 : Math.max(map.getZoom(), 16.6),
+            duration: forceRecenter ? 450 : 420,
             essential: true
           });
         }

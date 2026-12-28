@@ -183,7 +183,7 @@ fun AutoMapOverlayHomeLayout(
             .background(Color(0xFF182030))
             .testTag("auto_map_overlay_layout")
     ) {
-        val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.42f).coerceIn(128f, 174f).dp
+        val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.56f).coerceIn(170f, 226f).dp
         val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
@@ -542,7 +542,7 @@ fun AutoMapOverlayHomeLayout(
             }
         }
 
-        // Layer 5: Bottom-right translucent circular obsidian-glass speedometer gauge
+        // Layer 5: Bottom-right larger translucent circular obsidian-glass speedometer gauge
         MapOverlayCircularSpeedGauge(
             speedKmh = liveSpeed,
             speedLimitKmh = telemetry.speedLimitKmh,
@@ -551,7 +551,7 @@ fun AutoMapOverlayHomeLayout(
             onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 18.dp)
+                .padding(end = 18.dp, bottom = 14.dp)
                 .size(gaugeDiameter)
         )
     }
@@ -742,7 +742,7 @@ private fun MapOverlayCircularSpeedGauge(
         label = "map_overlay_speed_color"
     )
 
-    Box(
+    BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(CircleShape)
@@ -752,6 +752,11 @@ private fun MapOverlayCircularSpeedGauge(
             }
             .testTag("auto_map_overlay_speed_gauge")
     ) {
+        val dialSize = minOf(maxWidth.value, maxHeight.value)
+        val speedSp = (dialSize * 0.30f).coerceIn(48f, 70f).sp
+        val unitSp = (dialSize * 0.082f).coerceIn(13f, 18f).sp
+        val badgeSize = (dialSize * 0.17f).coerceIn(28f, 36f).dp
+
         // Semi-transparent obsidian-glass dial backing & horology ticks
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -764,9 +769,9 @@ private fun MapOverlayCircularSpeedGauge(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF14110E).copy(alpha = 0.62f),
-                        Color(0xFF0E0C0A).copy(alpha = 0.46f),
-                        (if (isOverLimit) alertColor else BronzeCopperGlow).copy(alpha = if (isOverLimit) 0.24f else 0.14f)
+                        Color(0xFF14110E).copy(alpha = 0.66f),
+                        Color(0xFF0E0C0A).copy(alpha = 0.50f),
+                        (if (isOverLimit) alertColor else BronzeCopperGlow).copy(alpha = if (isOverLimit) 0.28f else 0.16f)
                     ),
                     center = Offset(cx, cy),
                     radius = outerR
@@ -777,10 +782,10 @@ private fun MapOverlayCircularSpeedGauge(
 
             // Crisp thin outer glass rim
             drawCircle(
-                color = if (isOverLimit) alertColor.copy(alpha = 0.58f) else BronzeWarmWhite.copy(alpha = 0.24f),
+                color = if (isOverLimit) alertColor.copy(alpha = 0.62f) else BronzeWarmWhite.copy(alpha = 0.28f),
                 radius = outerR,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.6f)
+                style = Stroke(width = 2f)
             )
 
             val startAngle = 140f
@@ -788,13 +793,13 @@ private fun MapOverlayCircularSpeedGauge(
             val progress = (animatedSpeed / maxScaleKmh).coerceIn(0f, 1f)
             val activeSweep = sweepTotal * progress
             val arcRadius = outerR * 0.85f
-            val trackStroke = (outerR * 0.085f).coerceIn(4f, 8f)
+            val trackStroke = (outerR * 0.088f).coerceIn(5f, 10f)
             val arcTopLeft = Offset(cx - arcRadius, cy - arcRadius)
             val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
 
             // Subtle base track
             drawArc(
-                color = BronzeWarmWhite.copy(alpha = 0.16f),
+                color = BronzeWarmWhite.copy(alpha = 0.18f),
                 startAngle = startAngle,
                 sweepAngle = sweepTotal,
                 useCenter = false,
@@ -810,15 +815,15 @@ private fun MapOverlayCircularSpeedGauge(
                 val frac = i / tickCount.toFloat()
                 val angleRad = (startAngle + sweepTotal * frac) * (PI / 180.0)
                 val isMajor = i % 2 == 0
-                val tickLen = if (isMajor) outerR * 0.11f else outerR * 0.06f
+                val tickLen = if (isMajor) outerR * 0.115f else outerR * 0.062f
                 val isLit = frac <= progress && progress > 0.005f
                 val isOverTick = speedLimitKmh > 0 && (frac * maxScaleKmh) > speedLimitKmh
                 val tickColor = when {
                     isLit && isOverTick -> alertColor
                     isLit -> accent
                     isOverTick -> alertColor.copy(alpha = 0.36f)
-                    isMajor -> BronzeWarmWhite.copy(alpha = 0.56f)
-                    else -> BronzeWarmWhite.copy(alpha = 0.28f)
+                    isMajor -> BronzeWarmWhite.copy(alpha = 0.58f)
+                    else -> BronzeWarmWhite.copy(alpha = 0.30f)
                 }
                 val x1 = cx + (innerBase * cos(angleRad)).toFloat()
                 val y1 = cy + (innerBase * sin(angleRad)).toFloat()
@@ -828,7 +833,7 @@ private fun MapOverlayCircularSpeedGauge(
                     color = tickColor,
                     start = Offset(x1, y1),
                     end = Offset(x2, y2),
-                    strokeWidth = if (isMajor) 2.2f else 1.4f,
+                    strokeWidth = if (isMajor) 2.6f else 1.5f,
                     cap = StrokeCap.Round
                 )
             }
@@ -853,15 +858,16 @@ private fun MapOverlayCircularSpeedGauge(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(bottom = 8.dp)
         ) {
             Text(
                 text = "$roundedSpeed",
                 style = TextStyle(
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Black,
-                    fontSize = 44.sp,
-                    lineHeight = 44.sp,
+                    fontSize = speedSp,
+                    lineHeight = speedSp,
                     color = if (isOverLimit) alertColor else BronzeWarmWhite,
                     fontFeatureSettings = "tnum"
                 ),
@@ -871,9 +877,9 @@ private fun MapOverlayCircularSpeedGauge(
                 text = "km/s",
                 fontFamily = DisplayFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = unitSp,
                 color = activeColor,
-                letterSpacing = 1.sp,
+                letterSpacing = 1.2.sp,
                 maxLines = 1
             )
         }
@@ -881,22 +887,22 @@ private fun MapOverlayCircularSpeedGauge(
         if (speedLimitKmh > 0) {
             Surface(
                 shape = CircleShape,
-                color = Color(0xFFF6F2EC).copy(alpha = 0.92f),
+                color = Color(0xFFF6F2EC).copy(alpha = 0.94f),
                 border = BorderStroke(
-                    width = 2.5.dp,
+                    width = 2.8.dp,
                     color = if (isOverLimit) alertColor else Color(0xFFD94A38)
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-                    .size(26.dp)
+                    .padding(bottom = 10.dp)
+                    .size(badgeSize)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = "$speedLimitKmh",
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Black,
-                        fontSize = if (speedLimitKmh >= 100) 8.sp else 9.sp,
+                        fontSize = if (speedLimitKmh >= 100) 9.sp else 11.sp,
                         color = Color(0xFF191410),
                         maxLines = 1
                     )

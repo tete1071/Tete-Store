@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
@@ -59,7 +61,16 @@ class TelemetryStateHolder(
     private var tripStartMillis: Long = 0L
     private var lastRecordedLocation: Location? = null
     private var lastLocationTimeMillis: Long = 0L
+    private var lastFixElapsedMillis: Long = 0L
+    private var lastGoodLocation: Location? = null
     private var smoothedGpsSpeedKmh: Float = 0f
+    private var pendingGpsSpikeSpeedKmh: Float = -1f
+    private var pendingGpsSpikeCount: Int = 0
+    private var smoothedCarSpeedKmh: Float? = null
+    private var pendingCarSpikeSpeedKmh: Float = -1f
+    private var pendingCarSpikeCount: Int = 0
+    private var lastCarSpeedElapsedMs: Long = 0L
+    private var smoothedBearingDeg: Float? = null
     private var startAddressLabel: String? = null
     private var startLat: Double? = null
     private var startLon: Double? = null
@@ -303,61 +314,143 @@ class TelemetryStateHolder(
     }
 
     fun onLocationUpdate(location: Location) {
-        val now = System.currentTimeMillis()
+        if (!location.latitude.isFinite() || !location.longitude.isFinite()) return
+        val nowWall = System.currentTimeMillis()
+        val fixElapsedMs = if (location.elapsedRealtimeNanos > 0L) {
+            location.elapsedRealtimeNanos / 1_000_000L
+        } else {
+            SystemClock.elapsedRealtime()
+        }
+        val prevGood = lastGoodLocation
         val prevLoc = lastRecordedLocation
-        val dtSec = if (lastLocationTimeMillis > 0L) {
-            (now - lastLocationTimeMillis) / 1000.0
-        } else 0.0
+        val dtSec = if (lastFixElapsedMillis > 0L && fixElapsedMs > lastFixElapsedMillis) {
+            (fixElapsedMs - lastFixElapsedMillis) / 1000.0
+        } else if (prevLoc != null && location.time > prevLoc.time) {
+            (location.time - prevLoc.time) / 1000.0
+        } else {
+            0.0
+        }
 
-        val hasReliableAccuracy = !location.hasAccuracy() || location.accuracy <= MAX_ACCEPTABLE_ACCURACY_M
+        // Reject stale fixes out-of-order (from batched delivery)
+        if (lastFixElapsedMillis > 0L && fixElapsedMs < lastFixElapsedMillis - 200L) {
+            return
+        }
+
+        val accuracyVal = if (location.hasAccuracy()) location.accuracy else Float.MAX_VALUE
+        val hasReliableAccuracy = !location.hasAccuracy() || accuracyVal <= MAX_ACCEPTABLE_ACCURACY_M
+        val jumpFromGoodMeters = if (prevGood != null) prevGood.distanceTo(location).toDouble() else 0.0
         val rawSegmentMeters = if (prevLoc != null) prevLoc.distanceTo(location).toDouble() else 0.0
-        val rawGpsSpeedKmh = when {
-            !hasReliableAccuracy -> smoothedGpsSpeedKmh
-            location.hasSpeed() && location.speed >= 0f -> {
+
+        // Reject impossible GPS teleport jumps (> 55 m/s ≈ 198 km/h unless hardware speed confirms it)
+        val hardwareSpeed = _state.value.carHardwareSpeedKmh
+        val isTeleportJump = prevGood != null && dtSec in 0.1..15.0 && run {
+            val impliedMps = jumpFromGoodMeters / dtSec
+            val maxAllowedMps = if (hardwareSpeed != null && hardwareSpeed > 110f) {
+                (hardwareSpeed / 3.6) * 1.45 + 15.0
+            } else {
+                MAX_TELEPORT_SPEED_MPS
+            }
+            jumpFromGoodMeters > 35.0 && impliedMps > maxAllowedMps
+        }
+
+        val acceptPosition = hasReliableAccuracy && !isTeleportJump
+
+        val hasReliableSpeed = acceptPosition && location.hasSpeed() && location.speed.isFinite() && location.speed >= 0f &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= MAX_SPEED_ACCURACY_MPS)
+
+        val candidateGpsSpeedKmh: Float? = when {
+            !acceptPosition -> null
+            hasReliableSpeed -> {
                 val s = location.speed * 3.6f
                 when {
                     s < STATIONARY_SPEED_DEADBAND_KMH -> 0f
-                    s > MAX_REALISTIC_SPEED_KMH -> smoothedGpsSpeedKmh
+                    s > MAX_REALISTIC_SPEED_KMH -> null
                     else -> s
                 }
             }
-            dtSec > 0.5 && rawSegmentMeters > 2.5 -> {
+            dtSec >= 0.8 && rawSegmentMeters > 3.0 -> {
                 val s = ((rawSegmentMeters / dtSec) * 3.6).toFloat()
-                val maxDelta = (dtSec * MAX_ACCEL_KMH_PER_SEC).toFloat().coerceAtLeast(18f)
                 when {
                     s < STATIONARY_SPEED_DEADBAND_KMH -> 0f
-                    s > MAX_REALISTIC_SPEED_KMH -> smoothedGpsSpeedKmh
-                    smoothedGpsSpeedKmh > 0f && kotlin.math.abs(s - smoothedGpsSpeedKmh) > maxDelta -> smoothedGpsSpeedKmh
+                    s > MAX_REALISTIC_SPEED_KMH -> null
                     else -> s
                 }
             }
-            else -> 0f
+            dtSec >= 0.8 && rawSegmentMeters <= 3.0 -> 0f
+            else -> null
         }
-        smoothedGpsSpeedKmh = if (rawGpsSpeedKmh <= 0f) {
-            0f
-        } else if (smoothedGpsSpeedKmh <= 0f) {
-            rawGpsSpeedKmh
-        } else {
-            smoothedGpsSpeedKmh * 0.35f + rawGpsSpeedKmh * 0.65f
+
+        // Physical acceleration clamp + 2-sample confirmation to eliminate single-frame 165 km/h spikes
+        if (candidateGpsSpeedKmh != null) {
+            val prevSpeed = smoothedGpsSpeedKmh
+            val maxAllowedJump = if (dtSec > 0.2) {
+                (dtSec * MAX_ACCEL_KMH_PER_SEC).toFloat().coerceIn(14f, 36f)
+            } else {
+                18f
+            }
+            val isAbsurdSpike = candidateGpsSpeedKmh > prevSpeed + maxAllowedJump &&
+                candidateGpsSpeedKmh > 35f &&
+                kotlin.math.abs(candidateGpsSpeedKmh - prevSpeed) > 28f
+
+            if (isAbsurdSpike) {
+                val matchesPending = pendingGpsSpikeCount > 0 &&
+                    kotlin.math.abs(candidateGpsSpeedKmh - pendingGpsSpikeSpeedKmh) <= 22f
+                if (matchesPending) {
+                    pendingGpsSpikeCount += 1
+                    if (pendingGpsSpikeCount >= 2) {
+                        smoothedGpsSpeedKmh = prevSpeed * 0.45f + candidateGpsSpeedKmh * 0.55f
+                        pendingGpsSpikeCount = 0
+                        pendingGpsSpikeSpeedKmh = -1f
+                    }
+                } else {
+                    pendingGpsSpikeSpeedKmh = candidateGpsSpeedKmh
+                    pendingGpsSpikeCount = 1
+                }
+            } else {
+                pendingGpsSpikeCount = 0
+                pendingGpsSpikeSpeedKmh = -1f
+                smoothedGpsSpeedKmh = if (candidateGpsSpeedKmh <= 0f) {
+                    if (prevSpeed < 8f) 0f else prevSpeed * 0.55f
+                } else if (prevSpeed <= 0f) {
+                    candidateGpsSpeedKmh
+                } else {
+                    prevSpeed * 0.45f + candidateGpsSpeedKmh * 0.55f
+                }
+            }
         }
         val gpsSpeedKmh = if (smoothedGpsSpeedKmh < STATIONARY_SPEED_DEADBAND_KMH) 0f else smoothedGpsSpeedKmh
 
-        val hardwareSpeed = _state.value.carHardwareSpeedKmh
+        // Guard against wildly inconsistent car hardware readings if needed
         val effectiveSpeed = hardwareSpeed ?: gpsSpeedKmh
 
-        val bearing = if (location.hasBearing() && (effectiveSpeed >= 3f || _state.value.bearingDegrees == null)) {
-            location.bearing
+        // Smooth bearing & freeze below 8 km/h so slow traffic never spins the 3D map
+        val bearing = if (acceptPosition && location.hasBearing() && (effectiveSpeed >= MIN_BEARING_SPEED_KMH || smoothedBearingDeg == null)) {
+            val rawBrg = ((location.bearing % 360f) + 360f) % 360f
+            val prevBrg = smoothedBearingDeg
+            val nextBrg = if (prevBrg == null) {
+                rawBrg
+            } else {
+                val delta = ((rawBrg - prevBrg + 540f) % 360f) - 180f
+                ((prevBrg + delta * 0.35f) % 360f + 360f) % 360f
+            }
+            smoothedBearingDeg = nextBrg
+            nextBrg
         } else {
-            _state.value.bearingDegrees
+            smoothedBearingDeg ?: _state.value.bearingDegrees
         }
         val accuracy = if (location.hasAccuracy()) location.accuracy else _state.value.accuracyMeters
 
+        if (acceptPosition) {
+            lastGoodLocation = location
+            lastFixElapsedMillis = fixElapsedMs
+        }
+
         val limit = _state.value.speedLimitKmh
-        if (limit > 0 && hasReliableAccuracy && effectiveSpeed > limit + 2f) {
+        if (limit > 0 && acceptPosition && effectiveSpeed > limit + 2f) {
             voiceAlertManager?.announceSpeedLimitExceeded(effectiveSpeed.roundToInt(), limit)
         }
 
-        val computedSlope = if (prevLoc != null && hasReliableAccuracy && location.hasAltitude() && prevLoc.hasAltitude()) {
+        val computedSlope = if (prevLoc != null && acceptPosition && location.hasAltitude() && prevLoc.hasAltitude()) {
             computeSlopePercent(location.altitude - prevLoc.altitude, rawSegmentMeters)
         } else null
         val prevSlope = _state.value.roadSlopePercent
@@ -368,43 +461,49 @@ class TelemetryStateHolder(
         }
 
         val current = _state.value
+        val publishLat = if (acceptPosition) location.latitude else current.lastLatitude
+        val publishLon = if (acceptPosition) location.longitude else current.lastLongitude
+        val publishAlt = if (acceptPosition) location.altitude else current.lastAltitudeMeters
+
         if (!current.isTracking) {
             _state.update {
                 it.copy(
                     currentSpeedKmh = effectiveSpeed,
-                    lastLatitude = location.latitude,
-                    lastLongitude = location.longitude,
-                    lastAltitudeMeters = location.altitude,
+                    lastLatitude = publishLat,
+                    lastLongitude = publishLon,
+                    lastAltitudeMeters = publishAlt,
                     bearingDegrees = bearing,
                     accuracyMeters = accuracy,
                     roadSlopePercent = smoothedSlope
                 )
             }
-            if (hasReliableAccuracy) {
+            if (acceptPosition) {
                 lastRecordedLocation = location
-                lastLocationTimeMillis = now
+                lastLocationTimeMillis = nowWall
             }
             return
         }
 
-        val maxSegmentForDt = if (dtSec > 0.2) dtSec * (MAX_REALISTIC_SPEED_KMH / 3.6) else 0.0
+        val now = nowWall
+
+        val maxSegmentForDt = if (dtSec > 0.2) dtSec * (MAX_TELEPORT_SPEED_MPS) else 0.0
         val acceptDistance = prevLoc != null &&
-            hasReliableAccuracy &&
+            acceptPosition &&
             rawSegmentMeters >= 3.0 &&
             (maxSegmentForDt <= 0.0 || rawSegmentMeters <= maxSegmentForDt) &&
-            (effectiveSpeed >= 1.5f || rawSegmentMeters > max(location.accuracy, 20f))
+            (effectiveSpeed >= 1.5f || rawSegmentMeters > max(accuracyVal, 20f))
 
         val addedMeters = if (acceptDistance) rawSegmentMeters else 0.0
         val newDistance = current.distanceMeters + addedMeters
         val elapsed = max(1L, (now - tripStartMillis) / 1000L)
         val newAvg = ((newDistance / elapsed) * 3.6).toFloat()
-        val newMax = if (hasReliableAccuracy || hardwareSpeed != null) {
+        val newMax = if (acceptPosition || hardwareSpeed != null) {
             max(current.maxSpeedKmh, effectiveSpeed)
         } else {
             current.maxSpeedKmh
         }
 
-        val shouldPersistPoint = hasReliableAccuracy && (prevLoc == null || rawSegmentMeters >= 4.0 || dtSec >= 3.0)
+        val shouldPersistPoint = acceptPosition && (prevLoc == null || rawSegmentMeters >= 4.0 || dtSec >= 3.0)
         val tripId = current.activeTripId
 
         if (shouldPersistPoint && tripId != null) {
@@ -511,9 +610,9 @@ class TelemetryStateHolder(
                     maxSpeedKmh = newMax,
                     distanceMeters = newDistance,
                     elapsedSeconds = elapsed,
-                    lastLatitude = location.latitude,
-                    lastLongitude = location.longitude,
-                    lastAltitudeMeters = location.altitude,
+                    lastLatitude = publishLat,
+                    lastLongitude = publishLon,
+                    lastAltitudeMeters = publishAlt,
                     bearingDegrees = bearing,
                     accuracyMeters = accuracy,
                     liveEstimatedCost = latestPrefs.vehicleProfile.estimateCost(newDistance),
@@ -550,22 +649,61 @@ class TelemetryStateHolder(
     }
 
     fun updateCarHardwareSpeed(speedKmh: Float?) {
+        if (speedKmh == null) {
+            smoothedCarSpeedKmh = null
+            pendingCarSpikeCount = 0
+            pendingCarSpikeSpeedKmh = -1f
+            _state.update { it.copy(carHardwareSpeedKmh = null) }
+            return
+        }
+        if (!speedKmh.isFinite() || speedKmh < 0f || speedKmh > MAX_REALISTIC_SPEED_KMH) return
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val prev = smoothedCarSpeedKmh
+        val dtSec = if (lastCarSpeedElapsedMs > 0L) ((nowElapsed - lastCarSpeedElapsedMs) / 1000.0) else 0.0
+        lastCarSpeedElapsedMs = nowElapsed
+
+        val acceptedSpeed: Float = if (prev == null) {
+            speedKmh
+        } else {
+            val isSpike = dtSec < 1.5 && kotlin.math.abs(speedKmh - prev) > 45f && speedKmh > 40f
+            if (isSpike) {
+                val matchesPending = pendingCarSpikeCount > 0 && kotlin.math.abs(speedKmh - pendingCarSpikeSpeedKmh) <= 20f
+                if (matchesPending) {
+                    pendingCarSpikeCount += 1
+                    if (pendingCarSpikeCount >= 2) {
+                        pendingCarSpikeCount = 0
+                        pendingCarSpikeSpeedKmh = -1f
+                        prev * 0.35f + speedKmh * 0.65f
+                    } else {
+                        prev
+                    }
+                } else {
+                    pendingCarSpikeSpeedKmh = speedKmh
+                    pendingCarSpikeCount = 1
+                    prev
+                }
+            } else {
+                pendingCarSpikeCount = 0
+                pendingCarSpikeSpeedKmh = -1f
+                if (speedKmh < STATIONARY_SPEED_DEADBAND_KMH) 0f else prev * 0.25f + speedKmh * 0.75f
+            }
+        }
+        smoothedCarSpeedKmh = acceptedSpeed
+
         _state.update { state ->
-            val updatedCurrent = speedKmh ?: state.currentSpeedKmh
-            val updatedMax = if (state.isTracking) max(state.maxSpeedKmh, updatedCurrent) else state.maxSpeedKmh
-            if (state.speedLimitKmh > 0 && updatedCurrent > state.speedLimitKmh + 2f) {
-                voiceAlertManager?.announceSpeedLimitExceeded(updatedCurrent.roundToInt(), state.speedLimitKmh)
+            val updatedMax = if (state.isTracking) max(state.maxSpeedKmh, acceptedSpeed) else state.maxSpeedKmh
+            if (state.speedLimitKmh > 0 && acceptedSpeed > state.speedLimitKmh + 2f) {
+                voiceAlertManager?.announceSpeedLimitExceeded(acceptedSpeed.roundToInt(), state.speedLimitKmh)
             }
             state.copy(
-                carHardwareSpeedKmh = speedKmh,
-                currentSpeedKmh = updatedCurrent,
+                carHardwareSpeedKmh = acceptedSpeed,
+                currentSpeedKmh = acceptedSpeed,
                 maxSpeedKmh = updatedMax
             )
         }
-        if (speedKmh != null) {
-            launchTimer.onSpeedSample(speedKmh)
-            recordSpeedSample(speedKmh)
-        }
+        launchTimer.onSpeedSample(acceptedSpeed)
+        recordSpeedSample(acceptedSpeed)
     }
 
     private fun recordSpeedSample(speedKmh: Float) {
@@ -801,10 +939,13 @@ class TelemetryStateHolder(
 
     companion object {
         private const val MAX_SPEED_HISTORY_POINTS = 60
-        private const val MAX_ACCEPTABLE_ACCURACY_M = 45f
+        private const val MAX_ACCEPTABLE_ACCURACY_M = 28f
+        private const val MAX_SPEED_ACCURACY_MPS = 4.5f
+        private const val MAX_TELEPORT_SPEED_MPS = 55.0
+        private const val MIN_BEARING_SPEED_KMH = 8.0f
         private const val STATIONARY_SPEED_DEADBAND_KMH = 2.0f
-        private const val MAX_REALISTIC_SPEED_KMH = 280f
-        private const val MAX_ACCEL_KMH_PER_SEC = 35.0
+        private const val MAX_REALISTIC_SPEED_KMH = 260f
+        private const val MAX_ACCEL_KMH_PER_SEC = 18.0
         private const val SNAPSHOT_SAVE_INTERVAL_MS = 10_000L
         private const val MAX_RECOVERABLE_TRIP_MS = 18L * 60L * 60L * 1000L
 
