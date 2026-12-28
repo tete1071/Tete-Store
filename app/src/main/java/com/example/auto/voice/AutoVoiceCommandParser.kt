@@ -194,38 +194,69 @@ object AutoVoiceCommandParser {
             return AutoVoiceCommand.ResumeMedia
         }
 
-        // 7. Match specific TV channel (e.g. "show tv aç", "şov tv", "trt haber aç")
-        val bestTv = findBestTvMatch(norm, tvChannels)
-        if (bestTv != null) {
-            return AutoVoiceCommand.OpenTvChannel(bestTv)
+        val conversational = isConversationalQuestion(norm)
+        val hasActionVerb = norm.split(" ").any {
+            it in setOf("ac", "cal", "baslat", "oynat", "dinle", "kapat", "durdur", "duraklat", "sustur", "goster", "gec", "ayarla", "yap", "sifirla", "temizle", "bitir", "iptal")
         }
 
-        // 8. Match specific Radio station (e.g. "kral fm aç", "süper fm çal")
-        val bestRadio = findBestRadioMatch(norm, radioStations)
-        if (bestRadio != null) {
-            return AutoVoiceCommand.PlayRadioStation(bestRadio)
+        // 7. Match specific TV channel (only when not a conversational question or has action verb)
+        if (!conversational || hasActionVerb) {
+            val bestTv = findBestTvMatch(norm, tvChannels)
+            if (bestTv != null) {
+                return AutoVoiceCommand.OpenTvChannel(bestTv)
+            }
+
+            // 8. Match specific Radio station (e.g. "kral fm aç", "süper fm çal")
+            val bestRadio = findBestRadioMatch(norm, radioStations)
+            if (bestRadio != null) {
+                return AutoVoiceCommand.PlayRadioStation(bestRadio)
+            }
         }
 
-        // 9. Screen navigation commands
+        // Conversational / open-ended questions go straight to Gemini AI
+        if (conversational && !hasActionVerb) {
+            return AutoVoiceCommand.Unknown(raw)
+        }
+
+        // 9. Screen navigation commands (require clear intent so questions go to Gemini)
+        val wordCount = norm.split(" ").count { it.isNotBlank() }
         return when {
             norm.contains("tam ekran harita") || norm.contains("haritayi buyut") ->
                 AutoVoiceCommand.OpenMapFullscreen
-            norm.contains("harita") ->
+            norm.contains("harita") && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenMapFullscreen
-            norm.contains("spor") || norm.contains("g force") || norm.contains("gforce") ->
+            (norm.contains("spor") || norm.contains("g force") || norm.contains("gforce")) && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_SPORT)
-            norm.contains("hava") ->
+            norm.contains("hava") && (norm.contains("ekran") || norm.contains("sayfa") || (hasActionVerb && !norm.contains("nasil"))) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_WEATHER)
-            norm.contains("radyo") ->
+            norm.contains("radyo") && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_RADIO)
             norm.contains("canli tv") || norm.contains("televizyon") || norm == "tv" || norm == "tv ac" ->
                 AutoVoiceCommand.OpenTvGrid
-            norm.contains("uygulama") ->
+            norm.contains("uygulama") && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_APPS)
-            norm.contains("ana ekran") || norm.contains("kokpit") || norm.contains("hiz gosterge") || norm.contains("kadran") ->
+            (norm.contains("ana ekran") || norm.contains("kokpit") || norm.contains("hiz gosterge") || norm.contains("kadran")) && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_SPEED)
             else -> AutoVoiceCommand.Unknown(raw)
         }
+    }
+
+    private fun isConversationalQuestion(norm: String): Boolean {
+        val tokens = norm.split(" ").filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return false
+        val questionWords = setOf(
+            "nasil", "nasilsin", "nedir", "neden", "niye", "nicin", "nerede", "neresi",
+            "kim", "kimdir", "kac", "kacta", "hangi", "hangisi", "mi", "mu", "misin",
+            "musun", "miyiz", "muyuz", "midir", "mudur", "sence", "fikra", "saka",
+            "sohbet", "merhaba", "selam", "gunaydin", "tesekkur", "tesekkurler", "sagol"
+        )
+        if (tokens.any { it in questionWords }) return true
+        val questionPhrases = listOf(
+            "ne zaman", "ne kadar", "ne demek", "ne yapmali", "ne onerirsin", "ne dersin",
+            "hakkinda bilgi", "bilgi ver", "anlat", "tavsiye et", "onerir misin",
+            "iyi aksamlar", "iyi geceler", "iyi yolculuklar", "naber", "ne haber"
+        )
+        return questionPhrases.any { norm.contains(it) }
     }
 
     private fun extractQueryAfterMarker(norm: String, marker: String): String {
@@ -269,7 +300,7 @@ object AutoVoiceCommandParser {
                 best = station
             }
         }
-        return if (bestScore >= 0.58) best else null
+        return if (bestScore >= 0.72) best else null
     }
 
     private fun findBestTvMatch(norm: String, channels: List<TvChannel>): TvChannel? {
@@ -292,7 +323,7 @@ object AutoVoiceCommandParser {
                 best = channel
             }
         }
-        return if (bestScore >= 0.62) best else null
+        return if (bestScore >= 0.74) best else null
     }
 
     private fun stripCommandWords(norm: String): String {

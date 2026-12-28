@@ -1,5 +1,6 @@
 package com.example.auto
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,12 +9,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,17 +34,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -167,6 +182,15 @@ fun AutoMapOverlayHomeLayout(
     var useFallbackMap by remember { mutableStateOf(false) }
     var is3DMapReady by remember { mutableStateOf(false) }
     var recenterTick by remember { mutableIntStateOf(0) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var menuInteractionTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(menuExpanded, menuInteractionTick) {
+        if (menuExpanded) {
+            delay(6_000L)
+            menuExpanded = false
+        }
+    }
 
     LaunchedEffect(useFallbackMap, is3DMapReady) {
         if (!useFallbackMap && !is3DMapReady) {
@@ -183,7 +207,7 @@ fun AutoMapOverlayHomeLayout(
             .background(Color(0xFF182030))
             .testTag("auto_map_overlay_layout")
     ) {
-        val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.56f).coerceIn(170f, 226f).dp
+        val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.68f).coerceIn(205f, 276f).dp
         val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
@@ -255,34 +279,33 @@ fun AutoMapOverlayHomeLayout(
                 )
         )
 
-        // Layer 3: Top-left "Nereye?" route builder pill + optional active turn guidance banner
-        Row(
+        // Layer 3: Top-left "Nereye?" route pill + collapsible auto-hiding (6s) menu cluster
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
                 .align(Alignment.TopStart)
+                .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f, fill = false)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
                     onClick = { actions?.onToggleNavigationSearch(true) },
                     shape = CircleShape,
-                    color = Color(0xFF1A1613).copy(alpha = 0.80f),
-                    border = BorderStroke(1.dp, gold.copy(alpha = 0.36f)),
+                    color = Color(0xFF1A1613).copy(alpha = 0.84f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.38f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("auto_map_overlay_where_to_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 7.dp, end = 18.dp),
+                        modifier = Modifier.padding(start = 7.dp, end = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -309,52 +332,19 @@ fun AutoMapOverlayHomeLayout(
                     }
                 }
 
-                if (navState.activeRoute != null) {
-                    AutoTurnGuidanceBanner(
-                        navState = navState,
-                        compact = true,
-                        onCancelRoute = { actions?.onCancelNavigationRoute() },
-                        modifier = Modifier.widthIn(max = 420.dp)
-                    )
-                }
-            }
-
-            // Right utility controls: Compass / Heading-Up + Menu/Layout switcher
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(start = 8.dp)
-            ) {
+                // Auto-hiding left menu toggle button
                 Surface(
                     onClick = {
-                        recenterTick += 1
-                        actions?.onToggleHeadingUp()
+                        menuExpanded = !menuExpanded
+                        menuInteractionTick++
                     },
                     shape = CircleShape,
-                    color = Color(0xFF1A1613).copy(alpha = 0.78f),
-                    border = BorderStroke(1.dp, if (headingUp) gold.copy(alpha = 0.60f) else gold.copy(alpha = 0.24f)),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("auto_map_overlay_compass_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (headingUp) Icons.Rounded.Explore else Icons.Rounded.MyLocation,
-                            contentDescription = if (headingUp) "Yön yukarı açık" else "Kuzey yukarı",
-                            tint = if (headingUp) gold else BronzeWarmWhite,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = { actions?.onToggleMainMenu(true) },
-                    shape = CircleShape,
-                    color = Color(0xFF1A1613).copy(alpha = 0.78f),
-                    border = BorderStroke(1.dp, gold.copy(alpha = 0.28f)),
+                    color = if (menuExpanded) gold.copy(alpha = 0.22f) else Color(0xFF1A1613).copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, if (menuExpanded) gold.copy(alpha = 0.72f) else gold.copy(alpha = 0.32f)),
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("auto_map_overlay_menu_button")
+                        .testTag("auto_map_overlay_menu_toggle")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp),
@@ -362,10 +352,10 @@ fun AutoMapOverlayHomeLayout(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.GridView,
-                            contentDescription = "Menü ve düzen",
-                            tint = gold,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = if (menuExpanded) Icons.Rounded.Close else Icons.Rounded.Menu,
+                            contentDescription = if (menuExpanded) "Menüyü kapat" else "Ana menüyü aç",
+                            tint = if (menuExpanded) gold else BronzeWarmWhite,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = "Menü",
@@ -377,10 +367,139 @@ fun AutoMapOverlayHomeLayout(
                         )
                     }
                 }
+
+                // Collapsible horizontal quick-menu bar (auto-hides after 6 seconds of inactivity)
+                AnimatedVisibility(
+                    visible = menuExpanded,
+                    enter = fadeIn(tween(180)) + expandHorizontally(tween(220)),
+                    exit = fadeOut(tween(220)) + shrinkHorizontally(tween(220)),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF14110E).copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, gold.copy(alpha = 0.34f)),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.padding(end = 56.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.Speed,
+                                label = "Km",
+                                tint = gold,
+                                selected = true,
+                                testTag = "auto_menu_chip_speed",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.Radio,
+                                label = "Radyo",
+                                tint = BronzeWarmWhite,
+                                selected = false,
+                                testTag = "auto_menu_chip_radio",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO)
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.MusicNote,
+                                label = "YT Müzik",
+                                tint = Color(0xFFFF6E73),
+                                selected = useWebMedia && webMediaState.isMusic,
+                                testTag = "auto_menu_chip_yt_music",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onOpenBrowserFullscreen(true)
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.PlayCircle,
+                                label = "YouTube",
+                                tint = Color(0xFFFF5A5F),
+                                selected = useWebMedia && !webMediaState.isMusic,
+                                testTag = "auto_menu_chip_youtube",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onOpenBrowserFullscreen(false)
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.Tv,
+                                label = "TV",
+                                tint = BronzeWarmWhite,
+                                selected = false,
+                                testTag = "auto_menu_chip_tv",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onSelectTab(AutoDashboardScreen.TAB_TV)
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.Cloud,
+                                label = "Hava",
+                                tint = Color(0xFFFFD166),
+                                selected = false,
+                                testTag = "auto_menu_chip_weather",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onSelectTab(AutoDashboardScreen.TAB_WEATHER)
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = if (headingUp) Icons.Rounded.Explore else Icons.Rounded.MyLocation,
+                                label = if (headingUp) "Yön↑" else "Kuzey",
+                                tint = if (headingUp) gold else BronzeWarmWhite,
+                                selected = headingUp,
+                                testTag = "auto_map_overlay_compass_button",
+                                onClick = {
+                                    menuInteractionTick++
+                                    recenterTick += 1
+                                    actions?.onToggleHeadingUp()
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.GridView,
+                                label = "Düzen",
+                                tint = gold,
+                                selected = false,
+                                testTag = "auto_map_overlay_menu_button",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onToggleMainMenu(true)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (navState.activeRoute != null) {
+                AutoTurnGuidanceBanner(
+                    navState = navState,
+                    compact = true,
+                    onCancelRoute = { actions?.onCancelNavigationRoute() },
+                    modifier = Modifier.widthIn(max = 420.dp)
+                )
             }
         }
 
-        // Layer 4: Left floating semi-transparent Now-Playing overlay
+        // Layer 4: Left floating semi-transparent Now-Playing overlay with Radyo / YT Müzik / YouTube tabs
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -388,27 +507,70 @@ fun AutoMapOverlayHomeLayout(
                 .padding(
                     start = 22.dp,
                     end = 16.dp,
-                    bottom = if (isCompactHeight) 18.dp else 28.dp
+                    bottom = if (isCompactHeight) 16.dp else 24.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
         ) {
+            // Quick media source switcher pills
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OverlayMediaSourcePill(
+                    label = "Radyo",
+                    active = !useWebMedia,
+                    activeColor = gold,
+                    testTag = "auto_map_overlay_source_radio",
+                    onClick = {
+                        if (useWebMedia) {
+                            AutoWebMediaBridge.stopAndHandOffToRadio()
+                            actions?.onToggleRadioPlayPause()
+                        } else {
+                            actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO)
+                        }
+                    }
+                )
+                OverlayMediaSourcePill(
+                    label = "YT Müzik",
+                    active = useWebMedia && webMediaState.isMusic,
+                    activeColor = Color(0xFFFF5A5F),
+                    testTag = "auto_map_overlay_source_ytmusic",
+                    onClick = {
+                        if (webMediaState.hasLoadedSession && webMediaState.isMusic && (!useWebMedia || !webMediaState.isPlaying)) {
+                            AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+                        } else {
+                            actions?.onOpenBrowserFullscreen(true)
+                        }
+                    }
+                )
+                OverlayMediaSourcePill(
+                    label = "YouTube",
+                    active = useWebMedia && !webMediaState.isMusic,
+                    activeColor = Color(0xFFFF4D4F),
+                    testTag = "auto_map_overlay_source_youtube",
+                    onClick = {
+                        if (webMediaState.hasLoadedSession && !webMediaState.isMusic && (!useWebMedia || !webMediaState.isPlaying)) {
+                            AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
+                        } else {
+                            actions?.onOpenBrowserFullscreen(false)
+                        }
+                    }
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
                     .clickable {
                         if (useWebMedia) {
-                            actions?.onSetRightPanelContent(
-                                if (webMediaState.isMusic) AutoRightPanelContent.YT_MUSIC
-                                else AutoRightPanelContent.YOUTUBE
-                            )
-                            actions?.onSetAutoHomeLayout(AutoHomeLayout.MEDIA_FIRST)
+                            actions?.onOpenBrowserFullscreen(webMediaState.isMusic)
                         } else {
                             actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO)
                         }
                     }
-                    .padding(vertical = 4.dp)
+                    .padding(vertical = 2.dp)
                     .testTag("auto_map_overlay_media_info"),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = mediaSourceLabel,
@@ -753,9 +915,9 @@ private fun MapOverlayCircularSpeedGauge(
             .testTag("auto_map_overlay_speed_gauge")
     ) {
         val dialSize = minOf(maxWidth.value, maxHeight.value)
-        val speedSp = (dialSize * 0.30f).coerceIn(48f, 70f).sp
-        val unitSp = (dialSize * 0.082f).coerceIn(13f, 18f).sp
-        val badgeSize = (dialSize * 0.17f).coerceIn(28f, 36f).dp
+        val speedSp = (dialSize * 0.31f).coerceIn(58f, 86f).sp
+        val unitSp = (dialSize * 0.082f).coerceIn(14f, 20f).sp
+        val badgeSize = (dialSize * 0.17f).coerceIn(32f, 42f).dp
 
         // Semi-transparent obsidian-glass dial backing & horology ticks
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -902,12 +1064,90 @@ private fun MapOverlayCircularSpeedGauge(
                         text = "$speedLimitKmh",
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Black,
-                        fontSize = if (speedLimitKmh >= 100) 9.sp else 11.sp,
+                        fontSize = if (speedLimitKmh >= 100) 11.sp else 13.sp,
                         color = Color(0xFF191410),
                         maxLines = 1
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AutoMenuQuickChip(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) tint.copy(alpha = 0.20f) else Color.Transparent,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(42.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                fontFamily = DisplayFontFamily,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 12.sp,
+                color = BronzeWarmWhite,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlayMediaSourcePill(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (active) activeColor.copy(alpha = 0.26f) else Color(0xFF181410).copy(alpha = 0.62f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (active) activeColor.copy(alpha = 0.78f) else BronzeWarmWhite.copy(alpha = 0.20f)
+        ),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(34.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 11.dp)
+        ) {
+            Text(
+                text = label,
+                fontFamily = DisplayFontFamily,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+                color = if (active) BronzeWarmWhite else BronzeWarmWhite.copy(alpha = 0.78f),
+                maxLines = 1
+            )
         }
     }
 }

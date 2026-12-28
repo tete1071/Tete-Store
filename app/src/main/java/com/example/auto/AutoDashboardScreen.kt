@@ -52,12 +52,18 @@ import com.example.media.AutoMediaLibraryService
 import com.example.media.AutoMediaLibraryService.Companion.toMediaItem
 import com.example.media.AutoWebMediaBridge
 import com.example.media.WebMediaAction
+import com.example.ai.DrivingContextSnapshot
+import com.example.ai.GeminiRoadAssistant
+import com.example.ai.activeAppCheckProvider
+import com.example.ai.configureAppCheck
 import com.example.auto.voice.AutoVoiceAssistant
 import com.example.auto.voice.AutoVoiceCommand
 import com.example.auto.voice.AutoVoiceCommandParser
 import com.google.android.gms.location.LocationServices
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -93,6 +99,8 @@ class AutoDashboardScreen(
     private var wasRadioPlayingBeforeVoice: Boolean = false
     private var wasWebPlayingBeforeVoice: Boolean = false
     private var voiceJob: Job? = null
+    private var currentAutoHomeLayout: AutoHomeLayout = AutoHomeLayout.MAP_OVERLAY
+    private val geminiAssistant: GeminiRoadAssistant = GeminiRoadAssistant()
 
     private val voiceAssistant: AutoVoiceAssistant = AutoVoiceAssistant(
         context = carContext,
@@ -192,6 +200,15 @@ class AutoDashboardScreen(
             launch {
                 voiceAssistant.state.collect { vs ->
                     surfaceState?.update { it.copy(voiceUiState = vs) }
+                }
+            }
+            launch {
+                app.userPreferencesRepository.preferences.collect { prefs ->
+                    val layoutChanged = prefs.autoHomeLayout != currentAutoHomeLayout
+                    currentAutoHomeLayout = prefs.autoHomeLayout
+                    if (layoutChanged) {
+                        invalidateSafe()
+                    }
                 }
             }
             launch {
@@ -808,6 +825,8 @@ class AutoDashboardScreen(
     }
 
     override fun onTriggerVoiceAssistant() {
+        voiceJob?.cancel()
+        voiceJob = null
         surfaceState?.update {
             it.copy(
                 showEmergencyOverlay = false,
@@ -819,7 +838,10 @@ class AutoDashboardScreen(
     }
 
     override fun onCancelVoiceAssistant() {
+        voiceJob?.cancel()
+        voiceJob = null
         voiceAssistant.cancelAndDismiss()
+        restoreAudioAfterVoice()
     }
 
     override fun onToggleEmergencyOverlay(show: Boolean) {
@@ -921,8 +943,12 @@ class AutoDashboardScreen(
         }
     }
 
-    private fun executeVoiceCommand(transcript: String): String {
+    private fun executeVoiceCommand(transcript: String): String? {
         val cmd = AutoVoiceCommandParser.parse(transcript, radioStations, channels)
+        if (cmd is AutoVoiceCommand.Unknown) {
+            askGeminiFromAuto(cmd.rawText.ifBlank { transcript })
+            return null
+        }
         val confirmation: String = when (cmd) {
             is AutoVoiceCommand.PlayRadioStation -> {
                 wasRadioPlayingBeforeVoice = false
@@ -1198,13 +1224,102 @@ class AutoDashboardScreen(
                 if (cmd.enable) "Canlı trafik katmanı açıldı." else "Canlı trafik katmanı kapatıldı."
             }
             is AutoVoiceCommand.Unknown -> {
-                restoreAudioAfterVoice()
-                "\"${cmd.rawText}\" komutu anlaşılamadı."
+                // Already handled above before the when block
+                return null
             }
         }
         speakFeedback(confirmation)
         invalidateSafe()
         return confirmation
+    }
+
+    private fun askGeminiFromAuto(question: String) {
+        val cleaned = question.trim()
+        if (cleaned.isBlank()) {
+            restoreAudioAfterVoice()
+            voiceAssistant.showFinalFeedback(question, "Söylediğiniz anlaşılamadı.", isError = true)
+            return
+        }
+        voiceJob?.cancel()
+        if (activeAppCheckProvider == "uninitialized") {
+            configureAppCheck(app, null)
+        }
+        voiceAssistant.showProcessing(cleaned, "Düşünüyorum...")
+        voiceJob = lifecycleScope.launch {
+            try {
+                val prefs = app.userPreferencesRepository.preferences.first()
+                val weatherInfo = (weatherState as? WeatherUiState.Success)?.info?.takeIf { it.isFromRealLocation }
+                val weatherText = weatherInfo?.let {
+                    "${it.locationName}, ${it.temperatureC}°C, ${it.conditionText}"
+                }
+                val webState = AutoWebMediaBridge.state.value
+                val mediaSummary = when {
+                    webState.target == ActiveMediaTarget.WEB_BROWSER && webState.title.isNotBlank() ->
+                        (if (webState.isMusic) "YouTube Müzik: " else "YouTube: ") + webState.title
+                    !activeMediaName.isNullOrBlank() -> "Radyo: $activeMediaName"
+                    else -> null
+                }
+                val snapshot = DrivingContextSnapshot(
+                    driverName = prefs.driverName,
+                    speedKmh = (telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh).roundToInt(),
+                    speedLimitKmh = telemetry.speedLimitKmh,
+                    avgSpeedKmh = telemetry.avgSpeedKmh.roundToInt(),
+                    distanceKm = telemetry.distanceMeters / 1000.0,
+                    elapsedMinutes = (telemetry.elapsedSeconds / 60L).toInt(),
+                    slopePercent = telemetry.roadSlopePercent,
+                    weatherSummary = weatherText,
+                    carModel = prefs.carModelLabel.ifBlank { prefs.carBrandBadge.label },
+                    wittyMode = prefs.wittyVoiceEnabled,
+                    activeMediaSummary = mediaSummary
+                )
+
+                val reply = geminiAssistant.streamReply(cleaned, snapshot) { partial ->
+                    if (partial.isNotBlank()) {
+                        voiceAssistant.updateStreamingFeedback(cleaned, partial)
+                    }
+                }
+                if (reply.isNotBlank()) {
+                    voiceAssistant.showFinalFeedback(cleaned, reply, isError = false, dismissAfterMs = 6800L)
+                    speakFeedback(reply)
+                    // Give TTS a moment to raise duckingActive before restoring paused media
+                    delay(350L)
+                    restoreAudioAfterVoice()
+                } else {
+                    val msg = "Şu an yanıt alınamadı, lütfen tekrar deneyin."
+                    voiceAssistant.showFinalFeedback(cleaned, msg, isError = true)
+                    speakFeedback(msg)
+                    delay(250L)
+                    restoreAudioAfterVoice()
+                }
+            } catch (e: TimeoutCancellationException) {
+                val msg = "Bağlantı zaman aşımına uğradı. İnterneti kontrol edip tekrar deneyin."
+                voiceAssistant.showFinalFeedback(cleaned, msg, isError = true)
+                speakFeedback(msg)
+                delay(250L)
+                restoreAudioAfterVoice()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("AutoDashboardScreen", "Gemini voice query failed", e)
+                val raw = e.localizedMessage.orEmpty()
+                val msg = when {
+                    raw.contains("too many attempts", ignoreCase = true) ||
+                        raw.contains("rate limit", ignoreCase = true) ||
+                        raw.contains("quota", ignoreCase = true) ||
+                        raw.contains("429") ->
+                        "Asistan şu an yoğun, birkaç dakika sonra tekrar deneyin."
+                    raw.contains("App Check", ignoreCase = true) ||
+                        raw.contains("attestation", ignoreCase = true) ||
+                        raw.contains("recaptcha", ignoreCase = true) ->
+                        "Asistan doğrulaması tamamlanamadı. VPN kapalıysa tekrar deneyin."
+                    else -> "Asistan bağlantısında sorun oluştu. Doğrudan komutlar çalışıyor."
+                }
+                voiceAssistant.showFinalFeedback(cleaned, msg, isError = true)
+                speakFeedback(msg)
+                delay(250L)
+                restoreAudioAfterVoice()
+            }
+        }
     }
 
     override fun onSetRightPanelContent(content: AutoRightPanelContent) {
@@ -1310,33 +1425,48 @@ class AutoDashboardScreen(
     }
 
     private fun buildFullScreenNavigationTemplate(): Template {
-        // Car App Library allows at most 1 label button on an ActionStrip; keep active tab labeled and others crisp tinted icons so all 4 tabs stay visible.
-        val speedActionBuilder = Action.Builder()
-            .setIcon(tintedIcon(R.drawable.ic_car_speed, if (activeTabId == TAB_SPEED) CarColor.PRIMARY else null))
-            .setOnClickListener { onSelectTab(TAB_SPEED) }
-        if (activeTabId == TAB_SPEED) speedActionBuilder.setTitle("Km")
+        // On MAP_OVERLAY mode, keep the system ActionStrip minimal (single icon-only button, no title)
+        // because Android Auto requires setActionStrip() on NavigationTemplate and all tabs live in
+        // our auto-hiding top-left menu cluster instead of crowding the top-right corner.
+        val isMapOverlayMode = activeTabId == TAB_SPEED && currentAutoHomeLayout == AutoHomeLayout.MAP_OVERLAY
+        val actionStrip = if (isMapOverlayMode) {
+            ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_car_speed, CarColor.PRIMARY))
+                        .setOnClickListener { onToggleMainMenu(true) }
+                        .build()
+                )
+                .build()
+        } else {
+            // Car App Library allows at most 1 label button on an ActionStrip; keep active tab labeled and others crisp tinted icons so all 4 tabs stay visible.
+            val speedActionBuilder = Action.Builder()
+                .setIcon(tintedIcon(R.drawable.ic_car_speed, if (activeTabId == TAB_SPEED) CarColor.PRIMARY else null))
+                .setOnClickListener { onSelectTab(TAB_SPEED) }
+            if (activeTabId == TAB_SPEED) speedActionBuilder.setTitle("Km")
 
-        val radioActionBuilder = Action.Builder()
-            .setIcon(tintedIcon(R.drawable.ic_car_radio, if (activeTabId == TAB_RADIO) CarColor.GREEN else null))
-            .setOnClickListener { onSelectTab(TAB_RADIO) }
-        if (activeTabId == TAB_RADIO) radioActionBuilder.setTitle("Radyo")
+            val radioActionBuilder = Action.Builder()
+                .setIcon(tintedIcon(R.drawable.ic_car_radio, if (activeTabId == TAB_RADIO) CarColor.GREEN else null))
+                .setOnClickListener { onSelectTab(TAB_RADIO) }
+            if (activeTabId == TAB_RADIO) radioActionBuilder.setTitle("Radyo")
 
-        val tvActionBuilder = Action.Builder()
-            .setIcon(tintedIcon(R.drawable.ic_car_tv, if (activeTabId == TAB_TV) CarColor.RED else null))
-            .setOnClickListener { onSelectTab(TAB_TV) }
-        if (activeTabId == TAB_TV) tvActionBuilder.setTitle("Canlı TV")
+            val tvActionBuilder = Action.Builder()
+                .setIcon(tintedIcon(R.drawable.ic_car_tv, if (activeTabId == TAB_TV) CarColor.RED else null))
+                .setOnClickListener { onSelectTab(TAB_TV) }
+            if (activeTabId == TAB_TV) tvActionBuilder.setTitle("Canlı TV")
 
-        val weatherActionBuilder = Action.Builder()
-            .setIcon(tintedIcon(R.drawable.ic_car_weather, if (activeTabId == TAB_WEATHER) CarColor.YELLOW else null))
-            .setOnClickListener { onSelectTab(TAB_WEATHER) }
-        if (activeTabId == TAB_WEATHER) weatherActionBuilder.setTitle("Hava")
+            val weatherActionBuilder = Action.Builder()
+                .setIcon(tintedIcon(R.drawable.ic_car_weather, if (activeTabId == TAB_WEATHER) CarColor.YELLOW else null))
+                .setOnClickListener { onSelectTab(TAB_WEATHER) }
+            if (activeTabId == TAB_WEATHER) weatherActionBuilder.setTitle("Hava")
 
-        val actionStrip = ActionStrip.Builder()
-            .addAction(speedActionBuilder.build())
-            .addAction(radioActionBuilder.build())
-            .addAction(tvActionBuilder.build())
-            .addAction(weatherActionBuilder.build())
-            .build()
+            ActionStrip.Builder()
+                .addAction(speedActionBuilder.build())
+                .addAction(radioActionBuilder.build())
+                .addAction(tvActionBuilder.build())
+                .addAction(weatherActionBuilder.build())
+                .build()
+        }
 
         val mapActionStripBuilder = ActionStrip.Builder()
             .addAction(Action.PAN)

@@ -213,15 +213,24 @@ private fun buildOpenFreeMap3DHtml(
   .maplibregl-ctrl-logo, .maplibregl-ctrl-compass, .maplibregl-ctrl-zoom {
     display: none !important;
   }
+  .maplibregl-ctrl-bottom-right {
+    right: 50% !important;
+    transform: translateX(50%) !important;
+    bottom: 2px !important;
+    display: flex !important;
+    justify-content: center !important;
+    pointer-events: auto !important;
+  }
   .maplibregl-ctrl-attrib {
-    background: rgba(12, 16, 24, 0.45) !important;
+    background: rgba(12, 16, 24, 0.48) !important;
     color: rgba(255, 255, 255, 0.62) !important;
     font-size: 9px !important;
-    padding: 1px 6px !important;
+    padding: 1px 7px !important;
     border-radius: 6px !important;
-    margin: 6px 10px 6px 0 !important;
+    margin: 2px 0 !important;
+    white-space: nowrap !important;
   }
-  .maplibregl-ctrl-attrib a { color: rgba(255,255,255,0.68) !important; text-decoration: none; }
+  .maplibregl-ctrl-attrib a { color: rgba(255,255,255,0.70) !important; text-decoration: none; }
   .yd-vehicle-wrap {
     width: 48px; height: 48px;
     display: flex; align-items: center; justify-content: center;
@@ -246,10 +255,10 @@ private fun buildOpenFreeMap3DHtml(
 
       var map = new maplibregl.Map({
         container: 'map',
-        style: 'https://tiles.openfreemap.org/styles/dark',
+        style: 'https://tiles.openfreemap.org/styles/liberty',
         center: [$lonStr, $latStr],
-        zoom: 17.2,
-        pitch: 48,
+        zoom: 17.3,
+        pitch: 46,
         bearing: currentHeading,
         antialias: true,
         attributionControl: true,
@@ -258,7 +267,7 @@ private fun buildOpenFreeMap3DHtml(
         maxZoom: 19.5
       });
 
-      map.setPadding({ left: 210, top: 24, right: 120, bottom: 24 });
+      map.setPadding({ left: 190, top: 34, right: 150, bottom: 26 });
       var hasSnappedToRealFix = false;
       var lastLat = $latStr;
       var lastLon = $lonStr;
@@ -300,17 +309,20 @@ private fun buildOpenFreeMap3DHtml(
         var style = map.getStyle();
         if (!style || !style.layers) return;
 
-        // Warm subtle overhead lighting for sculpted 3D building sides
+        // Crisp cool-warm lighting for sculpted 3D building sides
         try {
           map.setLight({
             anchor: 'viewport',
-            color: '#dce8ff',
-            intensity: 0.45,
+            color: '#e4eeff',
+            intensity: 0.50,
             position: [1.15, 210, 38]
           });
         } catch(e) {}
 
         var labelLayerId = null;
+        var hasBuiltIn3DBuilding = false;
+        var building3DIds = [];
+
         for (var i = 0; i < style.layers.length; i++) {
           var lyr = style.layers[i];
           var id = (lyr.id || '').toLowerCase();
@@ -322,69 +334,132 @@ private fun buildOpenFreeMap3DHtml(
 
           try {
             if (tp === 'background') {
-              map.setPaintProperty(lyr.id, 'background-color', '#1a2333');
-            } else if (tp === 'fill' && (id.indexOf('park') >= 0 || id.indexOf('grass') >= 0 || id.indexOf('wood') >= 0 || id.indexOf('forest') >= 0 || id.indexOf('garden') >= 0 || id.indexOf('green') >= 0)) {
-              map.setPaintProperty(lyr.id, 'fill-color', '#2d5c44');
-              map.setPaintProperty(lyr.id, 'fill-opacity', 0.85);
-            } else if (tp === 'fill' && id.indexOf('water') >= 0) {
-              map.setPaintProperty(lyr.id, 'fill-color', '#173454');
-            } else if (tp === 'fill' && (id.indexOf('landuse') >= 0 || id.indexOf('residential') >= 0 || id.indexOf('commercial') >= 0)) {
-              map.setPaintProperty(lyr.id, 'fill-color', '#1f2b3f');
-            } else if (tp === 'fill' && id.indexOf('building') >= 0) {
-              map.setPaintProperty(lyr.id, 'fill-color', '#2e3d56');
+              map.setPaintProperty(lyr.id, 'background-color', '#182132');
+            } else if (tp === 'fill-extrusion' && id.indexOf('building') >= 0) {
+              hasBuiltIn3DBuilding = true;
+              building3DIds.push(lyr.id);
+              map.setPaintProperty(lyr.id, 'fill-extrusion-color', [
+                'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
+                0, '#29374f',
+                20, '#384b69',
+                60, '#4c6387'
+              ]);
+              map.setPaintProperty(lyr.id, 'fill-extrusion-opacity', 0.86);
+            } else if (tp === 'fill' && (id.indexOf('park') >= 0 || id.indexOf('grass') >= 0 || id.indexOf('wood') >= 0 || id.indexOf('forest') >= 0 || id.indexOf('garden') >= 0 || id.indexOf('green') >= 0 || id.indexOf('pitch') >= 0 || id.indexOf('meadow') >= 0 || id.indexOf('scrub') >= 0)) {
+              map.setPaintProperty(lyr.id, 'fill-color', '#25523e');
+              map.setPaintProperty(lyr.id, 'fill-opacity', 0.82);
+            } else if (tp === 'fill' && (id.indexOf('water') >= 0 || id.indexOf('ocean') >= 0 || id.indexOf('lake') >= 0 || id.indexOf('river') >= 0)) {
+              map.setPaintProperty(lyr.id, 'fill-color', '#16385c');
+            } else if (tp === 'line' && id.indexOf('waterway') >= 0) {
+              map.setPaintProperty(lyr.id, 'line-color', '#1c4a7a');
+            } else if (tp === 'fill' && (id.indexOf('hospital') >= 0 || id.indexOf('school') >= 0 || id.indexOf('university') >= 0 || id.indexOf('college') >= 0)) {
+              map.setPaintProperty(lyr.id, 'fill-color', '#26344a');
               map.setPaintProperty(lyr.id, 'fill-opacity', 0.72);
-            } else if (tp === 'line' && (id.indexOf('road') >= 0 || id.indexOf('highway') >= 0 || id.indexOf('street') >= 0 || id.indexOf('bridge') >= 0 || id.indexOf('tunnel') >= 0 || id.indexOf('transportation') >= 0)) {
+            } else if (tp === 'fill' && (id.indexOf('cemetery') >= 0)) {
+              map.setPaintProperty(lyr.id, 'fill-color', '#203b34');
+              map.setPaintProperty(lyr.id, 'fill-opacity', 0.72);
+            } else if (tp === 'fill' && (id.indexOf('landuse') >= 0 || id.indexOf('landcover') >= 0 || id.indexOf('residential') >= 0 || id.indexOf('commercial') >= 0 || id.indexOf('industrial') >= 0 || id.indexOf('retail') >= 0 || id.indexOf('suburb') >= 0)) {
+              map.setPaintProperty(lyr.id, 'fill-color', '#1e2a3e');
+              map.setPaintProperty(lyr.id, 'fill-opacity', 0.55);
+            } else if (tp === 'fill' && id.indexOf('building') >= 0) {
+              map.setPaintProperty(lyr.id, 'fill-color', '#2c3c57');
+              map.setPaintProperty(lyr.id, 'fill-outline-color', '#42587c');
+              map.setPaintProperty(lyr.id, 'fill-opacity', 0.78);
+            } else if (tp === 'line' && (id.indexOf('road') >= 0 || id.indexOf('highway') >= 0 || id.indexOf('street') >= 0 || id.indexOf('bridge') >= 0 || id.indexOf('tunnel') >= 0 || id.indexOf('transportation') >= 0 || id.indexOf('path') >= 0 || id.indexOf('pedestrian') >= 0 || id.indexOf('service') >= 0 || id.indexOf('track') >= 0)) {
               if (id.indexOf('casing') >= 0 || id.indexOf('outline') >= 0) {
-                map.setPaintProperty(lyr.id, 'line-color', '#4c607e');
+                map.setPaintProperty(lyr.id, 'line-color', '#3a4e6e');
               } else if (id.indexOf('motorway') >= 0 || id.indexOf('trunk') >= 0 || id.indexOf('primary') >= 0) {
-                map.setPaintProperty(lyr.id, 'line-color', '#dce6f7');
+                map.setPaintProperty(lyr.id, 'line-color', '#e6effc');
               } else if (id.indexOf('secondary') >= 0 || id.indexOf('tertiary') >= 0) {
-                map.setPaintProperty(lyr.id, 'line-color', '#b9cce8');
+                map.setPaintProperty(lyr.id, 'line-color', '#c6d8f2');
+              } else if (id.indexOf('path') >= 0 || id.indexOf('footway') >= 0 || id.indexOf('steps') >= 0 || id.indexOf('track') >= 0 || id.indexOf('pedestrian') >= 0) {
+                map.setPaintProperty(lyr.id, 'line-color', '#667fa3');
               } else if (id.indexOf('rail') < 0 && id.indexOf('ferry') < 0 && id.indexOf('aeroway') < 0) {
-                map.setPaintProperty(lyr.id, 'line-color', '#8da4c4');
+                map.setPaintProperty(lyr.id, 'line-color', '#96afd1');
               }
+            } else if (tp === 'line' && id.indexOf('boundary') >= 0) {
+              map.setPaintProperty(lyr.id, 'line-color', '#475c7a');
             } else if (tp === 'symbol' && lyr.layout && lyr.layout['text-field']) {
-              map.setPaintProperty(lyr.id, 'text-color', '#f4f8ff');
-              map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(14, 20, 32, 0.92)');
-              map.setPaintProperty(lyr.id, 'text-halo-width', 1.6);
+              var isRoadName = id.indexOf('highway') >= 0 || id.indexOf('road') >= 0 || id.indexOf('street') >= 0 || id.indexOf('transportation') >= 0;
+              var isPoi = id.indexOf('poi') >= 0 || id.indexOf('amenity') >= 0 || id.indexOf('shop') >= 0;
+              var isWater = id.indexOf('water') >= 0;
+              if (isWater) {
+                map.setPaintProperty(lyr.id, 'text-color', '#7db8f0');
+              } else if (isRoadName) {
+                map.setPaintProperty(lyr.id, 'text-color', '#f8fbff');
+                map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(10, 16, 28, 0.96)');
+                map.setPaintProperty(lyr.id, 'text-halo-width', 2.2);
+                map.setLayoutProperty(lyr.id, 'text-padding', 2);
+                map.setLayoutProperty(lyr.id, 'text-optional', false);
+                if (id.indexOf('minor') >= 0) {
+                  map.setLayerZoomRange(lyr.id, 13.0, 24);
+                  map.setLayoutProperty(lyr.id, 'text-size', ['interpolate', ['linear'], ['zoom'], 13.5, 10.5, 16, 12.5, 18, 14]);
+                } else if (id.indexOf('major') >= 0) {
+                  map.setLayerZoomRange(lyr.id, 11.5, 24);
+                  map.setLayoutProperty(lyr.id, 'text-size', ['interpolate', ['linear'], ['zoom'], 12, 11, 15, 13, 18, 15]);
+                } else if (id.indexOf('path') >= 0) {
+                  map.setLayerZoomRange(lyr.id, 14.5, 24);
+                }
+              } else if (isPoi) {
+                map.setPaintProperty(lyr.id, 'text-color', '#d8e6fb');
+                map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(11, 16, 26, 0.94)');
+                map.setPaintProperty(lyr.id, 'text-halo-width', 1.7);
+                map.setPaintProperty(lyr.id, 'icon-opacity', 0.92);
+              } else {
+                map.setPaintProperty(lyr.id, 'text-color', '#eef4ff');
+                map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(12, 18, 30, 0.92)');
+                map.setPaintProperty(lyr.id, 'text-halo-width', 1.8);
+              }
+              if (isPoi || id.indexOf('label') >= 0 || id.indexOf('place') >= 0) {
+                map.setLayoutProperty(lyr.id, 'text-field', ['coalesce', ['get', 'name:tr'], ['get', 'name'], ['get', 'name:latin']]);
+              }
             }
           } catch(err) {}
         }
 
-        if (!map.getSource('openfreemap')) {
-          map.addSource('openfreemap', {
-            type: 'vector',
-            url: 'https://tiles.openfreemap.org/planet'
-          });
+        // Ensure liberty's built-in 3D buildings sit beneath all street & POI labels
+        if (labelLayerId && building3DIds.length > 0) {
+          for (var b = 0; b < building3DIds.length; b++) {
+            try { map.moveLayer(building3DIds[b], labelLayerId); } catch(e) {}
+          }
         }
 
-        if (!map.getLayer('yd-3d-buildings')) {
-          map.addLayer({
-            id: 'yd-3d-buildings',
-            source: 'openfreemap',
-            'source-layer': 'building',
-            type: 'fill-extrusion',
-            minzoom: 14,
-            paint: {
-              'fill-extrusion-color': [
-                'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
-                0, '#2c3950',
-                20, '#3a4a66',
-                60, '#4c6082'
-              ],
-              'fill-extrusion-height': [
-                'interpolate', ['linear'], ['zoom'],
-                14, 0,
-                14.4, ['coalesce', ['get', 'render_height'], 10]
-              ],
-              'fill-extrusion-base': [
-                'interpolate', ['linear'], ['zoom'],
-                14, 0,
-                14.4, ['coalesce', ['get', 'render_min_height'], 0]
-              ],
-              'fill-extrusion-opacity': 0.88
-            }
-          }, labelLayerId || undefined);
+        // Only add custom 3D buildings if the base style didn't include one
+        if (!hasBuiltIn3DBuilding) {
+          if (!map.getSource('openfreemap')) {
+            map.addSource('openfreemap', {
+              type: 'vector',
+              url: 'https://tiles.openfreemap.org/planet'
+            });
+          }
+          if (!map.getLayer('yd-3d-buildings')) {
+            map.addLayer({
+              id: 'yd-3d-buildings',
+              source: 'openfreemap',
+              'source-layer': 'building',
+              type: 'fill-extrusion',
+              minzoom: 14,
+              paint: {
+                'fill-extrusion-color': [
+                  'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
+                  0, '#29374f',
+                  20, '#384b69',
+                  60, '#4c6387'
+                ],
+                'fill-extrusion-height': [
+                  'interpolate', ['linear'], ['zoom'],
+                  14, 0,
+                  14.4, ['coalesce', ['get', 'render_height'], 10]
+                ],
+                'fill-extrusion-base': [
+                  'interpolate', ['linear'], ['zoom'],
+                  14, 0,
+                  14.4, ['coalesce', ['get', 'render_min_height'], 0]
+                ],
+                'fill-extrusion-opacity': 0.86
+              }
+            }, labelLayerId || undefined);
+          }
         }
 
         if (!map.getSource('yd-route')) {
@@ -397,7 +472,7 @@ private fun buildOpenFreeMap3DHtml(
             type: 'line',
             source: 'yd-route',
             layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': '#0b1929', 'line-width': 13, 'line-opacity': 0.82 }
+            paint: { 'line-color': '#0b1929', 'line-width': 13, 'line-opacity': 0.84 }
           }, labelLayerId || undefined);
           map.addLayer({
             id: 'yd-route-line',
@@ -433,8 +508,8 @@ private fun buildOpenFreeMap3DHtml(
           map.jumpTo({
             center: [lon, lat],
             bearing: isHeadingUp ? currentHeading : 0,
-            pitch: 48,
-            zoom: 17.2
+            pitch: 46,
+            zoom: 17.3
           });
           return;
         }
@@ -464,8 +539,8 @@ private fun buildOpenFreeMap3DHtml(
           map.easeTo({
             center: [lon, lat],
             bearing: isHeadingUp ? currentHeading : 0,
-            pitch: 48,
-            zoom: forceRecenter ? 17.2 : Math.max(map.getZoom(), 16.6),
+            pitch: 46,
+            zoom: forceRecenter ? 17.3 : Math.max(map.getZoom(), 16.8),
             duration: forceRecenter ? 450 : 420,
             essential: true
           });

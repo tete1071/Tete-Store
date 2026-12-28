@@ -72,6 +72,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.ai.GeminiAssistantUiState
 import com.example.ai.configureAppCheck
 import com.example.auto.AutoDashboardScreen
 import com.example.auto.AutoVoiceAssistantOverlay
@@ -315,6 +316,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
 
     var wasRadioPlayingBeforePhoneVoice by remember { mutableStateOf(false) }
     var pendingStartVoiceAfterPerm by remember { mutableStateOf(false) }
+    var pendingVoiceGeminiTranscript by remember { mutableStateOf<String?>(null) }
 
     fun openMediaHub(mode: MediaHubMode) {
         youtubeInitialMode = mode
@@ -459,7 +461,17 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         }
                         "Ekran açılıyor."
                     }
-                    else -> "Komut anlaşılamadı: $transcript"
+                    is AutoVoiceCommand.Unknown -> {
+                        val cleaned = cmd.rawText.ifBlank { transcript }.trim()
+                        pendingVoiceGeminiTranscript = cleaned
+                        viewModel.askGeminiRoadAssistant(cleaned)
+                        return@AutoVoiceAssistant null
+                    }
+                    else -> {
+                        pendingVoiceGeminiTranscript = transcript
+                        viewModel.askGeminiRoadAssistant(transcript)
+                        return@AutoVoiceAssistant null
+                    }
                 }
                 if (cmd !is AutoVoiceCommand.StopMedia && cmd !is AutoVoiceCommand.PlayRadioStation && cmd !is AutoVoiceCommand.OpenTvChannel) {
                     app.voiceAlertManager.speakExternalRemark(feedback, flush = true)
@@ -470,6 +482,50 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     }
 
     val phoneVoiceState by phoneVoiceAssistant.state.collectAsStateWithLifecycle()
+    val phoneGeminiState by viewModel.geminiState.collectAsStateWithLifecycle()
+    LaunchedEffect(phoneGeminiState, pendingVoiceGeminiTranscript) {
+        val transcript = pendingVoiceGeminiTranscript ?: return@LaunchedEffect
+        when (val gs = phoneGeminiState) {
+            is GeminiAssistantUiState.Loading -> {
+                phoneVoiceAssistant.showProcessing(transcript, "Düşünüyorum...")
+            }
+            is GeminiAssistantUiState.Streaming -> {
+                if (gs.text.isNotBlank()) {
+                    phoneVoiceAssistant.updateStreamingFeedback(transcript, gs.text)
+                }
+            }
+            is GeminiAssistantUiState.Success -> {
+                pendingVoiceGeminiTranscript = null
+                phoneVoiceAssistant.showFinalFeedback(transcript, gs.text, isError = false, dismissAfterMs = 6800L)
+                if (wasRadioPlayingBeforePhoneVoice) {
+                    wasRadioPlayingBeforePhoneVoice = false
+                    kotlinx.coroutines.delay(350L)
+                    withTimeoutOrNull(8_000L) {
+                        app.voiceAlertManager.duckingActive.first { !it }
+                    }
+                    if (!viewModel.isRadioPlaying.value) {
+                        viewModel.toggleRadioPlayPause()
+                    }
+                }
+            }
+            is GeminiAssistantUiState.Error -> {
+                pendingVoiceGeminiTranscript = null
+                phoneVoiceAssistant.showFinalFeedback(transcript, gs.message, isError = true, dismissAfterMs = 4800L)
+                app.voiceAlertManager.speakExternalRemark(gs.message, flush = true)
+                if (wasRadioPlayingBeforePhoneVoice) {
+                    wasRadioPlayingBeforePhoneVoice = false
+                    kotlinx.coroutines.delay(300L)
+                    withTimeoutOrNull(8_000L) {
+                        app.voiceAlertManager.duckingActive.first { !it }
+                    }
+                    if (!viewModel.isRadioPlaying.value) {
+                        viewModel.toggleRadioPlayPause()
+                    }
+                }
+            }
+            GeminiAssistantUiState.Idle -> Unit
+        }
+    }
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -949,8 +1005,16 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                 // Shared Voice Assistant Overlay on Phone
                 AutoVoiceAssistantOverlay(
                     voiceState = phoneVoiceState,
-                    onDismiss = { phoneVoiceAssistant.cancelAndDismiss() },
-                    onRetry = { triggerPhoneVoice() }
+                    onDismiss = {
+                        pendingVoiceGeminiTranscript = null
+                        viewModel.clearGeminiState()
+                        phoneVoiceAssistant.cancelAndDismiss()
+                    },
+                    onRetry = {
+                        pendingVoiceGeminiTranscript = null
+                        viewModel.clearGeminiState()
+                        triggerPhoneVoice()
+                    }
                 )
             }
         }

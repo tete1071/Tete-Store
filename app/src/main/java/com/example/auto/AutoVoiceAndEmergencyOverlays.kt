@@ -192,9 +192,11 @@ fun AutoVoiceAssistantOverlay(
                         ) {
                             accents.coral
                         } else {
-                            Color.White.copy(alpha = 0.85f)
+                            Color.White.copy(alpha = 0.90f)
                         },
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis
                     )
 
                     if (voiceState.status == AutoVoiceStatus.LISTENING) {
@@ -202,7 +204,7 @@ fun AutoVoiceAssistantOverlay(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("Kral FM aç", "Show TV aç", "YT Müzik Tarkan").forEach { hint ->
+                            listOf("Kral FM aç", "Hava nasıl?", "YT Müzik Tarkan").forEach { hint ->
                                 Surface(
                                     color = Color.White.copy(alpha = 0.08f),
                                     shape = CircleShape

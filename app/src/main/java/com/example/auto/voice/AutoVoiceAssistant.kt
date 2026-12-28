@@ -40,7 +40,7 @@ data class AutoVoiceUiState(
  */
 class AutoVoiceAssistant(
     context: Context,
-    private val onTranscriptReady: (String) -> String,
+    private val onTranscriptReady: (String) -> String?,
     private val onRestoreAudioIfNeeded: () -> Unit,
     private val onPrepareAudioForListening: () -> Unit
 ) {
@@ -141,6 +141,48 @@ class AutoVoiceAssistant(
         }
     }
 
+    fun showProcessing(transcript: String, message: String = "Düşünüyorum...") {
+        mainHandler.post {
+            cancelPendingDismiss()
+            _state.value = AutoVoiceUiState(
+                isVisible = true,
+                status = AutoVoiceStatus.PROCESSING,
+                transcript = transcript,
+                feedbackText = message
+            )
+        }
+    }
+
+    fun updateStreamingFeedback(transcript: String, text: String) {
+        mainHandler.post {
+            cancelPendingDismiss()
+            _state.value = AutoVoiceUiState(
+                isVisible = true,
+                status = AutoVoiceStatus.PROCESSING,
+                transcript = transcript,
+                feedbackText = text
+            )
+        }
+    }
+
+    fun showFinalFeedback(
+        transcript: String,
+        text: String,
+        isError: Boolean = false,
+        dismissAfterMs: Long = if (isError) 4500L else 6200L
+    ) {
+        mainHandler.post {
+            cancelPendingDismiss()
+            _state.value = AutoVoiceUiState(
+                isVisible = true,
+                status = if (isError) AutoVoiceStatus.ERROR else AutoVoiceStatus.SUCCESS,
+                transcript = transcript,
+                feedbackText = text
+            )
+            scheduleAutoDismiss(dismissAfterMs)
+        }
+    }
+
     fun release() {
         mainHandler.post {
             cancelPendingDismiss()
@@ -177,7 +219,7 @@ class AutoVoiceAssistant(
                 it.copy(
                     isVisible = true,
                     status = AutoVoiceStatus.LISTENING,
-                    feedbackText = "Dinliyorum... Örn: \"Kral FM aç\""
+                    feedbackText = "Dinliyorum... Komut verin ya da soru sorun."
                 )
             }
         }
@@ -241,13 +283,24 @@ class AutoVoiceAssistant(
                 return
             }
             val feedback = onTranscriptReady(best)
-            _state.value = AutoVoiceUiState(
-                isVisible = true,
-                status = AutoVoiceStatus.SUCCESS,
-                transcript = best,
-                feedbackText = feedback
-            )
-            scheduleAutoDismiss(2100L)
+            if (feedback != null) {
+                _state.value = AutoVoiceUiState(
+                    isVisible = true,
+                    status = AutoVoiceStatus.SUCCESS,
+                    transcript = best,
+                    feedbackText = feedback
+                )
+                scheduleAutoDismiss(2400L)
+            } else {
+                // Async AI reply is running; keep overlay visible in PROCESSING mode
+                cancelPendingDismiss()
+                _state.value = AutoVoiceUiState(
+                    isVisible = true,
+                    status = AutoVoiceStatus.PROCESSING,
+                    transcript = best,
+                    feedbackText = "Düşünüyorum..."
+                )
+            }
         }
 
         override fun onPartialResults(partialResults: Bundle?) {

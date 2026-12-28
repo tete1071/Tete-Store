@@ -56,21 +56,25 @@ data class DrivingContextSnapshot(
     val slopePercent: Float?,
     val weatherSummary: String?,
     val carModel: String?,
-    val wittyMode: Boolean
+    val wittyMode: Boolean,
+    val activeMediaSummary: String? = null
 )
 
 class GeminiRoadAssistant {
 
+    private val recentTurns = ArrayDeque<Pair<String, String>>(4)
+
     private val systemPrompt = content {
         text(
             """
-            Sen YolDostu uygulamasının Türkçe konuşan, samimi ve güvenli sürüş odaklı araç içi sesli asistanısın.
+            Sen YolDostu araç içi asistanısın. Tıpkı Gemini gibi mantıklı, doğru, güncel mantıkla düşünen ve doğrudan soruya odaklanan Türkçe bir sesli asistansın.
             Kurallar:
-            - Daima doğal Türkçe konuş.
-            - Yanıtların sesli okunmaya uygun, en fazla 1-2 kısa cümle olsun (yaklaşık 15-35 kelime).
-            - Sürücünün dikkatini dağıtma; markdown, emoji, madde işareti veya yıldız (*) kullanma.
-            - Esprili mod açıksa sıcak, hafif mizahi ve zekice yorumlar yap; kapalıysa net ve sakin bilgi ver.
-            - Hız limiti aşılıyorsa önceliği her zaman nazikçe güvenliğe ver.
+            - Daima doğal, akıcı ve mantıklı Türkçe yanıt ver. Asla konu dışı veya alakasız cevap üretme.
+            - Yanıtların araç içinde sesli okunmaya uygun, net ve kısa olsun (en fazla 1-2 cümle, yaklaşık 15-40 kelime).
+            - Sürücü genel bilgi, sohbet, hava durumu, öneri, yol/sürüş veya teknik soru sorduğunda önce doğrudan sorunun cevabını ver; gerekirse verilen anlık sürüş bağlamını doğal biçimde kullan.
+            - Canlı trafik yoğunluğu veya gerçek zamanlı mekan açık/kapalı bilgisi gibi elinde olmayan bir veriyi asla uydurma; dürüstçe belirt.
+            - Markdown, emoji, madde işareti, tırnak veya yıldız (*) kullanma.
+            - Hız limiti belirgin şekilde aşılıyorsa güvenliği nazikçe hatırlat.
             """.trimIndent()
         )
     }
@@ -147,7 +151,10 @@ class GeminiRoadAssistant {
         if (!snapshot.weatherSummary.isNullOrBlank()) {
             parts.add("Hava: ${snapshot.weatherSummary}")
         }
-        parts.add("Mod: ${if (snapshot.wittyMode) "Esprili ve sıcak" else "Sade ve bilgilendirici"}")
+        if (!snapshot.activeMediaSummary.isNullOrBlank()) {
+            parts.add("Çalan medya: ${snapshot.activeMediaSummary}")
+        }
+        parts.add("Mod: ${if (snapshot.wittyMode) "Sıcak ve hafif esprili" else "Sade ve bilgilendirici"}")
         return parts.joinToString(" | ")
     }
 
@@ -156,22 +163,44 @@ class GeminiRoadAssistant {
         snapshot: DrivingContextSnapshot,
         onPartialText: (String) -> Unit
     ): String {
-        val composedPrompt = """
-            Anlık sürüş durumu: ${formatContext(snapshot)}
-            İstek: $userPrompt
-        """.trimIndent()
+        val historyBlock = synchronized(recentTurns) {
+            if (recentTurns.isEmpty()) {
+                ""
+            } else {
+                buildString {
+                    append("Önceki konuşma özeti:\n")
+                    for ((q, a) in recentTurns) {
+                        append("Sürücü: ").append(q).append('\n')
+                        append("Asistan: ").append(a).append('\n')
+                    }
+                }
+            }
+        }
+        val composedPrompt = buildString {
+            append("Anlık sürüş durumu: ").append(formatContext(snapshot)).append('\n')
+            if (historyBlock.isNotEmpty()) append(historyBlock)
+            append("Sürücünün yeni sorusu/isteği: ").append(userPrompt)
+        }
 
-        return runWithFallback { model ->
+        val finalReply = runWithFallback { model ->
             val accumulated = StringBuilder()
             model.generateContentStream(composedPrompt).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     accumulated.append(delta)
-                    onPartialText(accumulated.toString())
+                    onPartialText(accumulated.toString().replace("*", "").trim())
                 }
             }
-            accumulated.toString().trim()
+            accumulated.toString().replace("*", "").trim()
         }
+
+        if (finalReply.isNotBlank()) {
+            synchronized(recentTurns) {
+                if (recentTurns.size >= 4) recentTurns.removeFirst()
+                recentTurns.addLast(userPrompt.trim().take(180) to finalReply.take(260))
+            }
+        }
+        return finalReply
     }
 
     suspend fun streamRoadRemark(
