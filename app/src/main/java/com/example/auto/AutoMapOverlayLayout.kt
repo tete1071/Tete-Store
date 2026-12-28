@@ -40,13 +40,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.LocalPharmacy
@@ -175,8 +178,14 @@ fun AutoMapOverlayHomeLayout(
             solarTick++
         }
     }
-    val isNightTheme = remember(telemetry.lastLatitude, telemetry.lastLongitude, cinemaNightMode, solarTick) {
-        if (cinemaNightMode) true else !SolarCalculator.isDaytime(telemetry.lastLatitude, telemetry.lastLongitude)
+    // Map theme override: 0 = Oto (NOAA solar), 1 = Gündüz (Liberty 3D), 2 = Gece (Fiord 3D)
+    var mapThemeMode by remember { mutableIntStateOf(0) }
+    val isNightTheme = remember(telemetry.lastLatitude, telemetry.lastLongitude, cinemaNightMode, solarTick, mapThemeMode) {
+        when (mapThemeMode) {
+            1 -> false
+            2 -> true
+            else -> if (cinemaNightMode) true else !SolarCalculator.isDaytime(telemetry.lastLatitude, telemetry.lastLongitude)
+        }
     }
 
     // Throttled live road name & maxspeed fetch via Overpass API
@@ -236,6 +245,10 @@ fun AutoMapOverlayHomeLayout(
 
     val liveSpeed = telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh
     val goldHex = remember(gold) { String.format(Locale.US, "#%06X", 0xFFFFFF and gold.toArgb()) }
+    val hasGoogleMapsKey = remember { isGoogleMapsKeyConfigured() }
+    var googleMapFailed by remember { mutableStateOf(false) }
+    var isGoogleMapReady by remember { mutableStateOf(false) }
+    val useGoogleMaps = hasGoogleMapsKey && !googleMapFailed
     var useFallbackMap by remember { mutableStateOf(false) }
     var is3DMapReady by remember { mutableStateOf(false) }
     var recenterTick by remember { mutableIntStateOf(0) }
@@ -255,8 +268,17 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
-    LaunchedEffect(useFallbackMap, is3DMapReady) {
-        if (!useFallbackMap && !is3DMapReady) {
+    LaunchedEffect(useGoogleMaps, isGoogleMapReady) {
+        if (useGoogleMaps && !isGoogleMapReady) {
+            delay(10_000L)
+            if (!isGoogleMapReady) {
+                googleMapFailed = true
+            }
+        }
+    }
+
+    LaunchedEffect(useGoogleMaps, useFallbackMap, is3DMapReady) {
+        if (!useGoogleMaps && !useFallbackMap && !is3DMapReady) {
             delay(8_000L)
             if (!is3DMapReady) {
                 useFallbackMap = true
@@ -277,15 +299,34 @@ fun AutoMapOverlayHomeLayout(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(if (isNightTheme) Color(0xFF182030) else Color(0xFFDCE4F0))
+            .background(if (isNightTheme) Color(0xFF1B2536) else Color(0xFFE6EDF5))
             .testTag("auto_map_overlay_layout")
     ) {
         val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.68f).coerceIn(205f, 276f).dp
         val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
-        // Layer 1: Full-bleed 3D OpenFreeMap navigation view (automatic day/night + clickable POI pins)
-        if (!useFallbackMap) {
+        // Layer 1: Native Google Maps 3D (when MAPS_API_KEY configured) with automatic fallback to polished 3D OpenFreeMap
+        if (useGoogleMaps) {
+            AutoGoogleMap3DView(
+                currentLat = telemetry.lastLatitude,
+                currentLon = telemetry.lastLongitude,
+                bearingDegrees = telemetry.bearingDegrees,
+                headingUp = headingUp,
+                navigationRoute = navState.activeRoute?.points.orEmpty(),
+                accentColorInt = gold.toArgb(),
+                isNightTheme = isNightTheme,
+                trafficEnabled = trafficEnabled,
+                pois = filteredPois,
+                onPoiSelected = { poi ->
+                    actions?.onStartNavigationToPoi(poi)
+                },
+                recenterTick = recenterTick,
+                onMapReady = { isGoogleMapReady = true },
+                onMapError = { googleMapFailed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (!useFallbackMap) {
             AutoOpenFreeMap3DView(
                 currentLat = telemetry.lastLatitude,
                 currentLon = telemetry.lastLongitude,
@@ -304,7 +345,9 @@ fun AutoMapOverlayHomeLayout(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        if (useFallbackMap || !is3DMapReady) {
+        val showUnderlayCanvas = (useGoogleMaps && !isGoogleMapReady) ||
+            (!useGoogleMaps && (useFallbackMap || !is3DMapReady))
+        if (showUnderlayCanvas) {
             RoutePathCanvas(
                 points = telemetry.livePoints,
                 tileStyle = tileStyle,
@@ -599,6 +642,29 @@ fun AutoMapOverlayHomeLayout(
                                     menuInteractionTick++
                                     recenterTick += 1
                                     actions?.onToggleHeadingUp()
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = when (mapThemeMode) {
+                                    1 -> Icons.Rounded.LightMode
+                                    2 -> Icons.Rounded.DarkMode
+                                    else -> Icons.Rounded.BrightnessAuto
+                                },
+                                label = when (mapThemeMode) {
+                                    1 -> "Gündüz"
+                                    2 -> "Gece"
+                                    else -> "Oto"
+                                },
+                                tint = when (mapThemeMode) {
+                                    1 -> Color(0xFFFFD166)
+                                    2 -> Color(0xFF93C5FD)
+                                    else -> gold
+                                },
+                                selected = mapThemeMode != 0,
+                                testTag = "auto_map_overlay_theme_toggle",
+                                onClick = {
+                                    menuInteractionTick++
+                                    mapThemeMode = (mapThemeMode + 1) % 3
                                 }
                             )
                             AutoMenuQuickChip(

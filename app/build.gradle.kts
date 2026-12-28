@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.applet.tgskwu"
     minSdk = 24
     targetSdk = 36
-    versionCode = 84
-    versionName = "84.0"
+    versionCode = 86
+    versionName = "86.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -128,6 +128,7 @@ dependencies {
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   implementation(libs.play.services.location)
+  implementation(libs.play.services.maps)
   implementation(libs.retrofit)
   implementation(libs.androidx.car.app)
   implementation(libs.androidx.car.app.projected)
