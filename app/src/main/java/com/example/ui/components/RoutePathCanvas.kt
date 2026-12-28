@@ -182,12 +182,12 @@ fun RoutePathCanvas(
         currentLon
     ) {
         if (followLiveVehicle && currentLat != null && currentLon != null && canvasWidthPx > 0 && canvasHeightPx > 0) {
-            val finalZoom = (16.8f + userZoomOffset).coerceIn(3f, 19f)
+            val finalZoom = (17.2f + userZoomOffset).coerceIn(3f, 19f)
             MercatorCamera(
                 centerLat = currentLat,
                 centerLon = currentLon,
                 zoomFloat = finalZoom,
-                tileZoom = (finalZoom + 0.45f).roundToInt().coerceIn(3, 19),
+                tileZoom = finalZoom.roundToInt().coerceIn(3, 19),
                 panPx = panOffsetPx
             )
         } else {
@@ -505,17 +505,11 @@ fun RoutePathCanvas(
                         }
                     } else if (currentLat != null && currentLon != null) {
                         val curOff = latLonToScreen(currentLat, currentLon)
-                        if (bearingDegrees != null) {
-                            drawDirectionalVehicle(
-                                center = curOff,
-                                bearingDegrees = bearingDegrees,
-                                primaryColor = accents.cyan
-                            )
-                        } else {
-                            drawCircle(color = accents.cyan.copy(alpha = 0.26f), radius = 16.dp.toPx(), center = curOff)
-                            drawCircle(color = accents.cyan, radius = 6.5.dp.toPx(), center = curOff)
-                            drawCircle(color = Color.White, radius = 2.8.dp.toPx(), center = curOff)
-                        }
+                        drawDirectionalVehicle(
+                            center = curOff,
+                            bearingDegrees = bearingDegrees ?: 0f,
+                            primaryColor = Color(0xFFD99A6C)
+                        )
                     }
 
                     // User route pins
@@ -610,7 +604,7 @@ fun RoutePathCanvas(
             }
         }
 
-        if (interactive && allBoundPoints.isNotEmpty()) {
+        if (showOverlays && interactive && allBoundPoints.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -673,23 +667,25 @@ private fun DrawScope.drawDirectionalVehicle(
     bearingDegrees: Float,
     primaryColor: Color
 ) {
-    drawCircle(color = primaryColor.copy(alpha = 0.25f), radius = 17.dp.toPx(), center = center)
+    // Soft ambient halo beneath the navigation arrowhead
+    drawCircle(color = Color.Black.copy(alpha = 0.36f), radius = 20.dp.toPx(), center = Offset(center.x, center.y + 3.dp.toPx()))
+    drawCircle(color = primaryColor.copy(alpha = 0.26f), radius = 22.dp.toPx(), center = center)
     rotate(degrees = bearingDegrees, pivot = center) {
-        val r = 11.dp.toPx()
-        val path = Path().apply {
+        val r = 15.dp.toPx()
+        val outer = Path().apply {
             moveTo(center.x, center.y - r)
-            lineTo(center.x + r * 0.75f, center.y + r * 0.72f)
-            lineTo(center.x, center.y + r * 0.35f)
-            lineTo(center.x - r * 0.75f, center.y + r * 0.72f)
+            lineTo(center.x + r * 0.80f, center.y + r * 0.72f)
+            lineTo(center.x, center.y + r * 0.30f)
+            lineTo(center.x - r * 0.80f, center.y + r * 0.72f)
             close()
         }
-        drawPath(path = path, color = Color.White)
-        val innerR = 8.dp.toPx()
+        drawPath(path = outer, color = Color.White)
+        val innerR = 11.dp.toPx()
         val inner = Path().apply {
             moveTo(center.x, center.y - innerR)
-            lineTo(center.x + innerR * 0.72f, center.y + innerR * 0.70f)
-            lineTo(center.x, center.y + innerR * 0.32f)
-            lineTo(center.x - innerR * 0.72f, center.y + innerR * 0.70f)
+            lineTo(center.x + innerR * 0.74f, center.y + innerR * 0.68f)
+            lineTo(center.x, center.y + innerR * 0.28f)
+            lineTo(center.x - innerR * 0.74f, center.y + innerR * 0.68f)
             close()
         }
         drawPath(path = inner, color = primaryColor)
@@ -766,7 +762,7 @@ private fun computeMercatorCamera(
     val ySpan = abs(latToNormY(minLat) - latToNormY(maxLonLatSafe(maxLat))).coerceAtLeast(0.00001)
 
     val fitZoom = if (coords.size == 1 || (xSpan < 0.000025 && ySpan < 0.000025)) {
-        16.8f
+        17.2f
     } else {
         val zx = ln((widthPx * 0.76) / (256.0 * xSpan)) / ln(2.0)
         val zy = ln((heightPx * 0.76) / (256.0 * ySpan)) / ln(2.0)
@@ -774,7 +770,7 @@ private fun computeMercatorCamera(
     }
 
     val finalZoom = (fitZoom + zoomOffset).coerceIn(3f, 19f)
-    val tileZoom = (finalZoom + 0.45f).roundToInt().coerceIn(3, 19)
+    val tileZoom = finalZoom.roundToInt().coerceIn(3, 19)
 
     return MercatorCamera(
         centerLat = centerLat,
@@ -814,29 +810,36 @@ private fun computeVisibleTiles(
     val maxTy = floor(bottomWorld / tileSizeOnScreen).toInt()
 
     val maxIndex = (1 shl camera.tileZoom) - 1
+    val centerTx = centerWorldX / tileSizeOnScreen
+    val centerTy = centerWorldY / tileSizeOnScreen
     val result = mutableListOf<TileCoord>()
     for (tx in minTx..maxTx) {
         for (ty in minTy.coerceAtLeast(0)..maxTy.coerceAtMost(maxIndex)) {
             val wrappedX = ((tx % (maxIndex + 1)) + (maxIndex + 1)) % (maxIndex + 1)
             result.add(TileCoord(camera.tileZoom, wrappedX, ty))
-            if (result.size >= 56) return result
         }
     }
-    return result
+    // Load from screen center outward so visible center area always fills immediately
+    result.sortBy { coord ->
+        val dx = (coord.x + 0.5) - centerTx
+        val dy = (coord.y + 0.5) - centerTy
+        dx * dx + dy * dy
+    }
+    return if (result.size > 180) result.take(180) else result
 }
 
 private val DarkNightMapColorFilter: ColorFilter by lazy {
-    val desat = ColorMatrix().apply { setToSaturation(0.42f) }
-    val invertCool = ColorMatrix(
+    val desat = ColorMatrix().apply { setToSaturation(0.32f) }
+    val slateNight = ColorMatrix(
         floatArrayOf(
-            -0.96f, 0f, 0f, 0f, 250f,
-            0f, -0.92f, 0f, 0f, 248f,
-            0f, 0f, -0.84f, 0f, 255f,
+            -0.84f, 0f, 0f, 0f, 242f,
+            0f, -0.78f, 0f, 0f, 244f,
+            0f, 0f, -0.68f, 0f, 250f,
             0f, 0f, 0f, 1f, 0f
         )
     )
-    invertCool *= desat
-    ColorFilter.colorMatrix(invertCool)
+    slateNight *= desat
+    ColorFilter.colorMatrix(slateNight)
 }
 
 private fun speedSegmentColor(

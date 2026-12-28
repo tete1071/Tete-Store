@@ -6,8 +6,8 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.example.data.local.MapTileStyle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,11 +16,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object OsmTileCache {
-    private const val RETRY_COOLDOWN_MS = 60_000L
-    private const val MAX_DISK_CACHE_BYTES = 80L * 1024L * 1024L
+    private const val RETRY_COOLDOWN_MS = 30_000L
+    private const val MAX_DISK_CACHE_BYTES = 100L * 1024L * 1024L
 
-    private val memoryCache = object : LruCache<String, Bitmap>(220) {}
-    private val inFlightMutex = Mutex()
+    private val memoryCache = object : LruCache<String, Bitmap>(360) {}
+    private val downloadSemaphore = Semaphore(6)
+    private val inFlightKeys = ConcurrentHashMap<String, Any>()
     private val failedKeys = ConcurrentHashMap<String, Long>()
     @Volatile
     private var legacyPurged = false
@@ -79,44 +80,51 @@ object OsmTileCache {
                 }
             }
 
-            inFlightMutex.withLock {
-                memoryCache.get(key)?.takeUnless { it.isRecycled }?.let { return@withContext it }
-                if (isTemporarilyFailed(key)) return@withContext null
+            downloadSemaphore.withPermit {
+                memoryCache.get(key)?.takeUnless { it.isRecycled }?.let { return@withPermit it }
+                if (isTemporarilyFailed(key)) return@withPermit null
+                val lockToken = inFlightKeys.computeIfAbsent(key) { Any() }
+                synchronized(lockToken) {
+                    memoryCache.get(key)?.takeUnless { it.isRecycled }?.let { return@synchronized it }
+                    if (isTemporarilyFailed(key)) return@synchronized null
 
-                val url = "https://tile.openstreetmap.org/$z/$wrappedX/$y.png"
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "YolDostu/1.0 (Android; +https://github.com/tete1071/Tete-Store)")
-                    .header("Accept", "image/png,image/*;q=0.9")
-                    .build()
+                    val url = "https://tile.openstreetmap.org/$z/$wrappedX/$y.png"
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "YolDostu/1.0 (Android; +https://github.com/tete1071/Tete-Store)")
+                        .header("Accept", "image/png,image/*;q=0.9")
+                        .build()
 
-                val bytes = runCatching {
-                    client.newCall(request).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        resp.body?.bytes()
+                    val bytes = runCatching {
+                        client.newCall(request).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use null
+                            resp.body?.bytes()
+                        }
+                    }.getOrNull()
+
+                    if (bytes == null || bytes.isEmpty()) {
+                        failedKeys[key] = System.currentTimeMillis()
+                        return@synchronized null
                     }
-                }.getOrNull()
 
-                if (bytes == null || bytes.isEmpty()) {
-                    failedKeys[key] = System.currentTimeMillis()
-                    return@withContext null
-                }
+                    val bmp = runCatching {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull() ?: return@synchronized null
 
-                val bmp = runCatching {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull() ?: return@withContext null
-
-                failedKeys.remove(key)
-                runCatching {
-                    cacheFile.parentFile?.mkdirs()
-                    cacheFile.writeBytes(bytes)
-                    diskTileCount += 1
-                    if (diskTileCount % 50 == 0) {
-                        trimDiskCacheIfNeeded(cacheDir)
+                    failedKeys.remove(key)
+                    runCatching {
+                        cacheFile.parentFile?.mkdirs()
+                        cacheFile.writeBytes(bytes)
+                        diskTileCount += 1
+                        if (diskTileCount % 50 == 0) {
+                            trimDiskCacheIfNeeded(cacheDir)
+                        }
                     }
+                    memoryCache.put(key, bmp)
+                    bmp
                 }
-                memoryCache.put(key, bmp)
-                bmp
+            }.also {
+                inFlightKeys.remove(key)
             }
         }
     }

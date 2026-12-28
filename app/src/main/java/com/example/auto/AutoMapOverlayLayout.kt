@@ -47,9 +47,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,38 +163,67 @@ fun AutoMapOverlayHomeLayout(
     }
 
     val liveSpeed = telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh
+    val goldHex = remember(gold) { String.format(Locale.US, "#%06X", 0xFFFFFF and gold.toArgb()) }
+    var useFallbackMap by remember { mutableStateOf(false) }
+    var is3DMapReady by remember { mutableStateOf(false) }
+    var recenterTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(useFallbackMap, is3DMapReady) {
+        if (!useFallbackMap && !is3DMapReady) {
+            delay(8_000L)
+            if (!is3DMapReady) {
+                useFallbackMap = true
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0908))
+            .background(Color(0xFF182030))
             .testTag("auto_map_overlay_layout")
     ) {
         val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.42f).coerceIn(128f, 174f).dp
-        val leftOverlayMaxWidth = (maxWidth * 0.42f).coerceIn(220.dp, 380.dp)
+        val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
-        // Layer 1: Full-bleed live interactive map
-        RoutePathCanvas(
-            points = telemetry.livePoints,
-            tileStyle = tileStyle,
-            interactive = true,
-            speedLimitKmh = telemetry.speedLimitKmh,
-            currentLat = telemetry.lastLatitude,
-            currentLon = telemetry.lastLongitude,
-            bearingDegrees = telemetry.bearingDegrees,
-            headingUp = headingUp,
-            onToggleHeadingUp = null,
-            onToggleFullscreen = null,
-            isFullscreen = true,
-            pois = pois,
-            routePins = pins,
-            navigationRoute = navState.activeRoute?.points.orEmpty(),
-            showTrafficLayer = trafficEnabled,
-            tomtomApiKey = tomtomApiKey,
-            showOverlays = false,
-            modifier = Modifier.fillMaxSize()
-        )
+        // Layer 1: Full-bleed 3D OpenFreeMap night navigation view (automatic fallback to fixed RoutePathCanvas)
+        if (!useFallbackMap) {
+            AutoOpenFreeMap3DView(
+                currentLat = telemetry.lastLatitude,
+                currentLon = telemetry.lastLongitude,
+                bearingDegrees = telemetry.bearingDegrees,
+                headingUp = headingUp,
+                navigationRoute = navState.activeRoute?.points.orEmpty(),
+                accentHex = goldHex,
+                recenterTick = recenterTick,
+                onMapReady = { is3DMapReady = true },
+                onMapError = { useFallbackMap = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (useFallbackMap || !is3DMapReady) {
+            RoutePathCanvas(
+                points = telemetry.livePoints,
+                tileStyle = tileStyle,
+                interactive = true,
+                speedLimitKmh = telemetry.speedLimitKmh,
+                currentLat = telemetry.lastLatitude,
+                currentLon = telemetry.lastLongitude,
+                bearingDegrees = telemetry.bearingDegrees,
+                headingUp = headingUp,
+                onToggleHeadingUp = null,
+                onToggleFullscreen = null,
+                isFullscreen = true,
+                pois = pois,
+                routePins = pins,
+                navigationRoute = navState.activeRoute?.points.orEmpty(),
+                showTrafficLayer = trafficEnabled,
+                tomtomApiKey = tomtomApiKey,
+                showOverlays = false,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Layer 2: Seamless frosted-obsidian horizontal scrim on left + whisper-thin top vignette
         Box(
@@ -200,10 +232,10 @@ fun AutoMapOverlayHomeLayout(
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.00f to Color(0xFF090807).copy(alpha = 0.88f),
-                            0.28f to Color(0xFF0C0A08).copy(alpha = 0.62f),
-                            0.46f to Color(0xFF0C0A08).copy(alpha = 0.24f),
-                            0.62f to Color.Transparent
+                            0.00f to Color(0xFF0A0908).copy(alpha = 0.84f),
+                            0.24f to Color(0xFF0C0B0A).copy(alpha = 0.50f),
+                            0.40f to Color(0xFF0C0B0A).copy(alpha = 0.16f),
+                            0.54f to Color.Transparent
                         )
                     )
                 )
@@ -294,7 +326,10 @@ fun AutoMapOverlayHomeLayout(
                 modifier = Modifier.padding(start = 8.dp)
             ) {
                 Surface(
-                    onClick = { actions?.onToggleHeadingUp() },
+                    onClick = {
+                        recenterTick += 1
+                        actions?.onToggleHeadingUp()
+                    },
                     shape = CircleShape,
                     color = Color(0xFF1A1613).copy(alpha = 0.78f),
                     border = BorderStroke(1.dp, if (headingUp) gold.copy(alpha = 0.60f) else gold.copy(alpha = 0.24f)),
