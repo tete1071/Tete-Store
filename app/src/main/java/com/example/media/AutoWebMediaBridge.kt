@@ -27,7 +27,16 @@ data class WebMediaState(
     val isPlaying: Boolean = false,
     val hasLoadedSession: Boolean = false,
     val title: String = "",
-    val url: String = ""
+    val url: String = "",
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
+data class PollMediaDetails(
+    val isPlaying: Boolean,
+    val title: String,
+    val positionMs: Long,
+    val durationMs: Long
 )
 
 /**
@@ -115,7 +124,9 @@ object AutoWebMediaBridge {
         isPlaying: Boolean,
         title: String,
         url: String,
-        hasLoadedSession: Boolean = true
+        hasLoadedSession: Boolean = true,
+        positionMs: Long = -1L,
+        durationMs: Long = -1L
     ) {
         val prev = _state.value
         val cleanedTitle = title.trim()
@@ -130,13 +141,18 @@ object AutoWebMediaBridge {
             _pauseRadioRequests.tryEmit(Unit)
         }
 
+        val nextPos = if (positionMs >= 0L) positionMs else prev.positionMs
+        val nextDur = if (durationMs >= 0L) durationMs else prev.durationMs
+
         val updated = prev.copy(
             target = nextTarget,
             isMusic = isMusic,
             isPlaying = isPlaying,
             hasLoadedSession = hasLoadedSession,
             title = if (cleanedTitle.isNotBlank()) cleanedTitle else prev.title,
-            url = url.ifBlank { prev.url }
+            url = url.ifBlank { prev.url },
+            positionMs = nextPos,
+            durationMs = nextDur
         )
         if (updated != prev) {
             _state.value = updated
@@ -203,9 +219,23 @@ object AutoWebMediaJs {
         (function() {
             try {
                 var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
-                var playing = media.some(function(el) {
+                var activeEl = media.find(function(el) {
                     return !el.paused && !el.ended && el.readyState >= 2;
                 });
+                var playing = !!activeEl;
+                var refEl = activeEl || media.find(function(el) {
+                    return isFinite(el.duration) && el.duration > 1;
+                }) || media[0] || null;
+                var posSec = 0;
+                var durSec = 0;
+                if (refEl) {
+                    if (isFinite(refEl.currentTime) && refEl.currentTime > 0) {
+                        posSec = Math.floor(refEl.currentTime);
+                    }
+                    if (isFinite(refEl.duration) && refEl.duration > 0) {
+                        durSec = Math.floor(refEl.duration);
+                    }
+                }
                 var titleEl = document.querySelector(
                     'ytmusic-player-bar .title, ' +
                     '.slim-video-information-title, ' +
@@ -219,9 +249,9 @@ object AutoWebMediaJs {
                         .replace(/\s*-\s*YouTube\s*$/i, '')
                         .trim();
                 }
-                return (playing ? '1' : '0') + '|' + title;
+                return (playing ? '1' : '0') + '|' + posSec + '|' + durSec + '|' + title;
             } catch (e) {
-                return '0|';
+                return '0|0|0|';
             }
         })();
     """
@@ -949,9 +979,10 @@ object AutoWebMediaJs {
     }
 
     /**
-     * Parses raw JS evaluateJavascript return string (e.g. "\"1|Song Name\"") into (isPlaying, title).
+     * Parses raw JS evaluateJavascript return string (e.g. "\"1|180|342|Song Name\"") into [PollMediaDetails].
+     * Supports both the extended 4-part format and legacy 2-part "\"1|Song Name\"" format.
      */
-    fun parsePollResult(rawResult: String?): Pair<Boolean, String>? {
+    fun parsePollDetails(rawResult: String?): PollMediaDetails? {
         if (rawResult.isNullOrBlank() || rawResult == "null") return null
         val unquoted = rawResult
             .removeSurrounding("\"")
@@ -961,10 +992,38 @@ object AutoWebMediaJs {
             .replace("\\u003E", ">")
             .replace("\\/", "/")
             .replace("\\\\", "\\")
-        val sep = unquoted.indexOf('|')
-        if (sep < 0) return null
-        val playing = unquoted.substring(0, sep) == "1"
-        val title = unquoted.substring(sep + 1).trim()
-        return playing to title
+        val sep1 = unquoted.indexOf('|')
+        if (sep1 < 0) return null
+        val playing = unquoted.substring(0, sep1) == "1"
+        val rest = unquoted.substring(sep1 + 1)
+        val sep2 = rest.indexOf('|')
+        val sep3 = if (sep2 >= 0) rest.indexOf('|', sep2 + 1) else -1
+        if (sep2 >= 0 && sep3 >= 0) {
+            val posSec = rest.substring(0, sep2).toLongOrNull()
+            val durSec = rest.substring(sep2 + 1, sep3).toLongOrNull()
+            if (posSec != null && durSec != null) {
+                val title = rest.substring(sep3 + 1).trim()
+                return PollMediaDetails(
+                    isPlaying = playing,
+                    title = title,
+                    positionMs = posSec.coerceAtLeast(0L) * 1000L,
+                    durationMs = durSec.coerceAtLeast(0L) * 1000L
+                )
+            }
+        }
+        return PollMediaDetails(
+            isPlaying = playing,
+            title = rest.trim(),
+            positionMs = -1L,
+            durationMs = -1L
+        )
+    }
+
+    /**
+     * Parses raw JS evaluateJavascript return string into (isPlaying, title).
+     */
+    fun parsePollResult(rawResult: String?): Pair<Boolean, String>? {
+        val details = parsePollDetails(rawResult) ?: return null
+        return details.isPlaying to details.title
     }
 }

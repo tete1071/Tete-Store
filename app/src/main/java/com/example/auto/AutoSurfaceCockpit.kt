@@ -362,7 +362,9 @@ fun AutoSurfaceCockpit(
                 (userPrefs.autoRightPanelMode == AutoRightPanelMode.YOUTUBE ||
                     userPrefs.autoRightPanelMode == AutoRightPanelMode.YT_MUSIC)))) ||
         surfaceState.activeTabId == AutoDashboardScreen.TAB_APPS
-    val isFullScreenChrome = isFullScreenTvOrMap || isBrowserFullscreen || isHtmlVideoFullscreen
+    val isFullScreenMapOverlay = surfaceState.activeTabId == AutoDashboardScreen.TAB_SPEED &&
+        userPrefs.autoHomeLayout == AutoHomeLayout.MAP_OVERLAY
+    val isFullScreenChrome = isFullScreenTvOrMap || isBrowserFullscreen || isHtmlVideoFullscreen || isFullScreenMapOverlay
 
     val anyBlockingOverlay = isFullScreenTvOrMap ||
         surfaceState.showStyleDialog ||
@@ -676,6 +678,23 @@ fun AutoSurfaceCockpit(
                                 rightPanelMode = userPrefs.autoRightPanelMode,
                                 rightPanelOverride = surfaceState.rightPanelOverride,
                                 scrollEvents = scrollEvents,
+                                pois = pois,
+                                pins = pins,
+                                navState = navState,
+                                trafficEnabled = userPrefs.trafficLayerEnabled,
+                                tomtomApiKey = userPrefs.tomtomApiKey,
+                                actions = actions,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        AutoHomeLayout.MAP_OVERLAY -> {
+                            AutoMapOverlayHomeLayout(
+                                telemetry = telemetry,
+                                activeStation = activeStation,
+                                isRadioPlaying = surfaceState.isRadioPlaying,
+                                webMediaState = webMediaState,
+                                tileStyle = userPrefs.mapTileStyle,
+                                headingUp = surfaceState.headingUp,
                                 pois = pois,
                                 pins = pins,
                                 navState = navState,

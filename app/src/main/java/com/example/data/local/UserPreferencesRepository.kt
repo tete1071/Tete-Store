@@ -69,7 +69,8 @@ enum class AutoHomeLayout(val label: String, val description: String) {
     CLASSIC_SPLIT("Klasik Kokpit", "Sol kadran, sağda bilgi kartları ve harita/medya"),
     MEDIA_FIRST("Multimedya Odaklı", "Geniş YouTube / YT Music / Radyo sahnesi ve yan hız paneli"),
     TILE_LAUNCHER("Kartlı Ana Ekran", "Hız, harita, medya ve TV için büyük renkli kart menüsü"),
-    MINIMAL_CLUSTER("Sade Gösterge", "Ortada büyük kadran, yanlarda özet bilgiler ve alt medya çubuğu")
+    MINIMAL_CLUSTER("Sade Gösterge", "Ortada büyük kadran, yanlarda özet bilgiler ve alt medya çubuğu"),
+    MAP_OVERLAY("Harita + Medya", "Tam ekran harita, sol üst Nereye?, solda çalan şarkı ve sağ altta hız göstergesi")
 }
 
 enum class SpeedometerStyle(val label: String, val description: String) {

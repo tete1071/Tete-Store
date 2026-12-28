@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -1608,6 +1609,7 @@ fun AutoStyleCustomizerDialog(
                             AutoHomeLayout.MEDIA_FIRST -> Icons.Rounded.PlayCircle
                             AutoHomeLayout.TILE_LAUNCHER -> Icons.Rounded.GridView
                             AutoHomeLayout.MINIMAL_CLUSTER -> Icons.Rounded.Dashboard
+                            AutoHomeLayout.MAP_OVERLAY -> Icons.Rounded.Map
                         }
                         Surface(
                             onClick = { onSelectHomeLayout(layout) },

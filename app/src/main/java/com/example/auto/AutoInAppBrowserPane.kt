@@ -632,18 +632,19 @@ fun AutoPersistentBrowserOverlay(
                     view.evaluateJavascript(AutoWebMediaJs.INPUT_TRACKER_BIND, null)
                 }
                 view.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
-                    val parsed = AutoWebMediaJs.parsePollResult(raw) ?: return@evaluateJavascript
-                    val (playing, detectedTitle) = parsed
-                    val effectiveTitle = detectedTitle.ifBlank { pageTitle }
-                    if (detectedTitle.isNotBlank() && detectedTitle != pageTitle) {
-                        pageTitle = detectedTitle
+                    val parsed = AutoWebMediaJs.parsePollDetails(raw) ?: return@evaluateJavascript
+                    val effectiveTitle = parsed.title.ifBlank { pageTitle }
+                    if (parsed.title.isNotBlank() && parsed.title != pageTitle) {
+                        pageTitle = parsed.title
                     }
                     AutoWebMediaBridge.updateWebStatus(
                         isMusic = activeIsMusic,
-                        isPlaying = playing,
+                        isPlaying = parsed.isPlaying,
                         title = effectiveTitle,
                         url = currentUrl.ifBlank { homeUrl },
-                        hasLoadedSession = true
+                        hasLoadedSession = true,
+                        positionMs = parsed.positionMs,
+                        durationMs = parsed.durationMs
                     )
                 }
             }

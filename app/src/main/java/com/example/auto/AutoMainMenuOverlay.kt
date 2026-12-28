@@ -897,12 +897,14 @@ private fun AppearanceMenuGrid(
                     AutoHomeLayout.MEDIA_FIRST -> "Multimedya"
                     AutoHomeLayout.TILE_LAUNCHER -> "Kartlı Menü"
                     AutoHomeLayout.MINIMAL_CLUSTER -> "Sade Gösterge"
+                    AutoHomeLayout.MAP_OVERLAY -> "Harita + Medya"
                 }
                 val icon = when (layout) {
                     AutoHomeLayout.CLASSIC_SPLIT -> Icons.Rounded.ViewQuilt
                     AutoHomeLayout.MEDIA_FIRST -> Icons.Rounded.PlayCircle
                     AutoHomeLayout.TILE_LAUNCHER -> Icons.Rounded.GridView
                     AutoHomeLayout.MINIMAL_CLUSTER -> Icons.Rounded.Dashboard
+                    AutoHomeLayout.MAP_OVERLAY -> Icons.Rounded.Map
                 }
                 MenuBigCard(
                     title = shortLabel,

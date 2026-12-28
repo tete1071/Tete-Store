@@ -93,7 +93,7 @@ service cloud.firestore {
         isValidOptionalBool(data, 'autoResumeRadio') &&
         isValidOptionalInt(data, 'breakReminderMinutes', 15, 240) &&
         (!('autoWallpaperStyle' in data) || data.autoWallpaperStyle in ['BRONZE_AURA', 'NONE', 'CARBON_CYAN', 'SPORT_CRIMSON', 'NIGHT_AURORA']) &&
-        (!('autoHomeLayout' in data) || data.autoHomeLayout in ['CLASSIC_SPLIT', 'MEDIA_FIRST', 'TILE_LAUNCHER', 'MINIMAL_CLUSTER']) &&
+        (!('autoHomeLayout' in data) || data.autoHomeLayout in ['CLASSIC_SPLIT', 'MEDIA_FIRST', 'TILE_LAUNCHER', 'MINIMAL_CLUSTER', 'MAP_OVERLAY']) &&
         isValidOptionalBool(data, 'bronzeLuxeMigratedV2') &&
         isValidOptionalString(data, 'carBrandBadge', 32) &&
         isValidOptionalString(data, 'carModelLabel', 60) &&
