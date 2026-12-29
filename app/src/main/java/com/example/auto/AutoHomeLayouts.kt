@@ -961,7 +961,7 @@ fun AutoTileLauncherHomeLayout(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BronzeDigitalSpeedHeroCard(
-                speedKmh = telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh,
+                speedKmh = telemetry.currentSpeedKmh,
                 speedLimitKmh = telemetry.speedLimitKmh,
                 isTracking = telemetry.isTracking,
                 isCarHardwareSpeed = telemetry.carHardwareSpeedKmh != null,

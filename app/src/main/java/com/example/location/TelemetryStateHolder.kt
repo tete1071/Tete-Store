@@ -62,14 +62,17 @@ class TelemetryStateHolder(
     private var lastRecordedLocation: Location? = null
     private var lastLocationTimeMillis: Long = 0L
     private var lastFixElapsedMillis: Long = 0L
+    private var lastAnyFixElapsedMillis: Long = 0L
     private var lastGoodLocation: Location? = null
     private var smoothedGpsSpeedKmh: Float = 0f
+    private var lastGpsSpeedKmh: Float = 0f
     private var pendingGpsSpikeSpeedKmh: Float = -1f
     private var pendingGpsSpikeCount: Int = 0
     private var smoothedCarSpeedKmh: Float? = null
     private var pendingCarSpikeSpeedKmh: Float = -1f
     private var pendingCarSpikeCount: Int = 0
     private var lastCarSpeedElapsedMs: Long = 0L
+    private var carZeroWhileMovingCount: Int = 0
     private var smoothedBearingDeg: Float? = null
     private var startAddressLabel: String? = null
     private var startLat: Double? = null
@@ -331,35 +334,52 @@ class TelemetryStateHolder(
             0.0
         }
 
+        // Deduplicate exact same fix delivered by both TripTrackingService and AutoDriveSession
+        if (lastAnyFixElapsedMillis > 0L && kotlin.math.abs(fixElapsedMs - lastAnyFixElapsedMillis) <= 50L) {
+            return
+        }
         // Reject stale fixes out-of-order (from batched delivery)
         if (lastFixElapsedMillis > 0L && fixElapsedMs < lastFixElapsedMillis - 200L) {
             return
         }
+        lastAnyFixElapsedMillis = fixElapsedMs
 
         val accuracyVal = if (location.hasAccuracy()) location.accuracy else Float.MAX_VALUE
         val hasReliableAccuracy = !location.hasAccuracy() || accuracyVal <= MAX_ACCEPTABLE_ACCURACY_M
+        val hasSpeedUsableAccuracy = !location.hasAccuracy() || accuracyVal <= MAX_DOPPLER_POS_ACCURACY_M
         val jumpFromGoodMeters = if (prevGood != null) prevGood.distanceTo(location).toDouble() else 0.0
         val rawSegmentMeters = if (prevLoc != null) prevLoc.distanceTo(location).toDouble() else 0.0
 
+        // Expire stale car hardware speed (> 4s since last sample) so speedometer falls back to live GPS
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val isCarSpeedFresh = smoothedCarSpeedKmh != null && lastCarSpeedElapsedMs > 0L &&
+            (nowElapsed - lastCarSpeedElapsedMs) <= CAR_SPEED_STALE_MS
+        val rawHardwareSpeed = if (isCarSpeedFresh) smoothedCarSpeedKmh else null
+        if (!isCarSpeedFresh && _state.value.carHardwareSpeedKmh != null) {
+            smoothedCarSpeedKmh = null
+            carZeroWhileMovingCount = 0
+            _state.update { it.copy(carHardwareSpeedKmh = null) }
+        }
+
         // Reject impossible GPS teleport jumps (> 55 m/s ≈ 198 km/h unless hardware speed confirms it)
-        val hardwareSpeed = _state.value.carHardwareSpeedKmh
         val isTeleportJump = prevGood != null && dtSec in 0.1..15.0 && run {
             val impliedMps = jumpFromGoodMeters / dtSec
-            val maxAllowedMps = if (hardwareSpeed != null && hardwareSpeed > 110f) {
-                (hardwareSpeed / 3.6) * 1.45 + 15.0
+            val maxAllowedMps = if (rawHardwareSpeed != null && rawHardwareSpeed > 110f) {
+                (rawHardwareSpeed / 3.6) * 1.45 + 15.0
             } else {
                 MAX_TELEPORT_SPEED_MPS
             }
-            jumpFromGoodMeters > 35.0 && impliedMps > maxAllowedMps
+            jumpFromGoodMeters > 45.0 && impliedMps > maxAllowedMps
         }
 
         val acceptPosition = hasReliableAccuracy && !isTeleportJump
 
-        val hasReliableSpeed = acceptPosition && location.hasSpeed() && location.speed.isFinite() && location.speed >= 0f &&
+        // Doppler speed (location.speed) stays accurate even during brief urban position drift (±45–65m)
+        val hasReliableSpeed = hasSpeedUsableAccuracy && !isTeleportJump &&
+            location.hasSpeed() && location.speed.isFinite() && location.speed >= 0f &&
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= MAX_SPEED_ACCURACY_MPS)
 
         val candidateGpsSpeedKmh: Float? = when {
-            !acceptPosition -> null
             hasReliableSpeed -> {
                 val s = location.speed * 3.6f
                 when {
@@ -368,7 +388,7 @@ class TelemetryStateHolder(
                     else -> s
                 }
             }
-            dtSec >= 0.8 && rawSegmentMeters > 3.0 -> {
+            acceptPosition && dtSec >= 0.8 && rawSegmentMeters > 3.0 -> {
                 val s = ((rawSegmentMeters / dtSec) * 3.6).toFloat()
                 when {
                     s < STATIONARY_SPEED_DEADBAND_KMH -> 0f
@@ -376,7 +396,7 @@ class TelemetryStateHolder(
                     else -> s
                 }
             }
-            dtSec >= 0.8 && rawSegmentMeters <= 3.0 -> 0f
+            acceptPosition && dtSec >= 0.8 && rawSegmentMeters <= 3.0 -> 0f
             else -> null
         }
 
@@ -419,8 +439,21 @@ class TelemetryStateHolder(
             }
         }
         val gpsSpeedKmh = if (smoothedGpsSpeedKmh < STATIONARY_SPEED_DEADBAND_KMH) 0f else smoothedGpsSpeedKmh
+        lastGpsSpeedKmh = gpsSpeedKmh
 
-        // Guard against wildly inconsistent car hardware readings if needed
+        // Guard against stuck-zero car hardware speed reported by head units while vehicle is clearly moving on GPS
+        val hardwareSpeed: Float? = if (rawHardwareSpeed != null) {
+            if (rawHardwareSpeed < 1.0f && gpsSpeedKmh >= STUCK_ZERO_GPS_THRESHOLD_KMH) {
+                carZeroWhileMovingCount += 1
+                if (carZeroWhileMovingCount >= 2) null else rawHardwareSpeed
+            } else {
+                carZeroWhileMovingCount = 0
+                rawHardwareSpeed
+            }
+        } else {
+            carZeroWhileMovingCount = 0
+            null
+        }
         val effectiveSpeed = hardwareSpeed ?: gpsSpeedKmh
 
         // Smooth bearing & freeze below 8 km/h so slow traffic never spins the 3D map
@@ -702,19 +735,29 @@ class TelemetryStateHolder(
         }
         smoothedCarSpeedKmh = acceptedSpeed
 
+        // Don't let a stuck 0.0 km/h head-unit reading freeze the speedometer when GPS is clearly moving
+        val isStuckZero = acceptedSpeed < 1.0f && lastGpsSpeedKmh >= STUCK_ZERO_GPS_THRESHOLD_KMH
+        if (isStuckZero) {
+            carZeroWhileMovingCount += 1
+        } else {
+            carZeroWhileMovingCount = 0
+        }
+        val useHardwareAsDisplay = !(isStuckZero && carZeroWhileMovingCount >= 2)
+
         _state.update { state ->
-            val updatedMax = if (state.isTracking) max(state.maxSpeedKmh, acceptedSpeed) else state.maxSpeedKmh
-            if (state.speedLimitKmh > 0 && acceptedSpeed > state.speedLimitKmh + 2f) {
-                voiceAlertManager?.announceSpeedLimitExceeded(acceptedSpeed.roundToInt(), state.speedLimitKmh)
+            val displaySpeed = if (useHardwareAsDisplay) acceptedSpeed else lastGpsSpeedKmh
+            val updatedMax = if (state.isTracking) max(state.maxSpeedKmh, displaySpeed) else state.maxSpeedKmh
+            if (state.speedLimitKmh > 0 && displaySpeed > state.speedLimitKmh + 2f) {
+                voiceAlertManager?.announceSpeedLimitExceeded(displaySpeed.roundToInt(), state.speedLimitKmh)
             }
             state.copy(
-                carHardwareSpeedKmh = acceptedSpeed,
-                currentSpeedKmh = acceptedSpeed,
+                carHardwareSpeedKmh = if (useHardwareAsDisplay) acceptedSpeed else null,
+                currentSpeedKmh = displaySpeed,
                 maxSpeedKmh = updatedMax
             )
         }
-        launchTimer.onSpeedSample(acceptedSpeed)
-        recordSpeedSample(acceptedSpeed)
+        launchTimer.onSpeedSample(if (useHardwareAsDisplay) acceptedSpeed else lastGpsSpeedKmh)
+        recordSpeedSample(if (useHardwareAsDisplay) acceptedSpeed else lastGpsSpeedKmh)
     }
 
     private fun recordSpeedSample(speedKmh: Float) {
@@ -963,13 +1006,16 @@ class TelemetryStateHolder(
 
     companion object {
         private const val MAX_SPEED_HISTORY_POINTS = 60
-        private const val MAX_ACCEPTABLE_ACCURACY_M = 28f
-        private const val WEAK_SIGNAL_ACCURACY_M = 20f
+        private const val MAX_ACCEPTABLE_ACCURACY_M = 45f
+        private const val MAX_DOPPLER_POS_ACCURACY_M = 65f
+        private const val WEAK_SIGNAL_ACCURACY_M = 28f
         private const val TUNNEL_HOLD_MAX_MS = 12_000L
+        private const val CAR_SPEED_STALE_MS = 4_000L
+        private const val STUCK_ZERO_GPS_THRESHOLD_KMH = 6.0f
         private const val MAX_SPEED_ACCURACY_MPS = 4.5f
         private const val MAX_TELEPORT_SPEED_MPS = 55.0
         private const val MIN_BEARING_SPEED_KMH = 8.0f
-        private const val STATIONARY_SPEED_DEADBAND_KMH = 2.0f
+        private const val STATIONARY_SPEED_DEADBAND_KMH = 1.5f
         private const val MAX_REALISTIC_SPEED_KMH = 260f
         private const val MAX_ACCEL_KMH_PER_SEC = 18.0
         private const val SNAPSHOT_SAVE_INTERVAL_MS = 10_000L

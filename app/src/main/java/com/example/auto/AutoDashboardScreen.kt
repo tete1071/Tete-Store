@@ -1288,7 +1288,7 @@ class AutoDashboardScreen(
                 }
                 val snapshot = DrivingContextSnapshot(
                     driverName = prefs.driverName,
-                    speedKmh = (telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh).roundToInt(),
+                    speedKmh = telemetry.currentSpeedKmh.roundToInt(),
                     speedLimitKmh = telemetry.speedLimitKmh,
                     avgSpeedKmh = telemetry.avgSpeedKmh.roundToInt(),
                     distanceKm = telemetry.distanceMeters / 1000.0,

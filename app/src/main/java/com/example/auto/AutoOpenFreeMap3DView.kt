@@ -169,7 +169,7 @@ fun AutoOpenFreeMap3DView(
     LaunchedEffect(isPageLoaded, isNightTheme) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!isPageLoaded) return@LaunchedEffect
-        val bg = if (isNightTheme) "#1B2536" else "#E6EDF5"
+        val bg = if (isNightTheme) "#141317" else "#E6EDF5"
         wv.setBackgroundColor(Color.parseColor(bg))
         wv.evaluateJavascript(
             "if(window.ydSetTheme){window.ydSetTheme(${if (isNightTheme) "true" else "false"});}",
@@ -214,7 +214,7 @@ fun AutoOpenFreeMap3DView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                setBackgroundColor(Color.parseColor(if (isNightTheme) "#1B2536" else "#E6EDF5"))
+                setBackgroundColor(Color.parseColor(if (isNightTheme) "#141317" else "#E6EDF5"))
                 setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 overScrollMode = View.OVER_SCROLL_NEVER
                 isVerticalScrollBarEnabled = false
@@ -281,8 +281,8 @@ private fun buildOpenFreeMap3DHtml(
     val lonStr = String.format(Locale.US, "%.6f", initLon)
     val brgStr = String.format(Locale.US, "%.2f", initBearing)
     val nightBool = if (initNightTheme) "true" else "false"
-    val initBg = if (initNightTheme) "#1B2536" else "#E6EDF5"
-    val initHorizon = if (initNightTheme) "rgba(19, 28, 43, 0.72)" else "rgba(214, 229, 245, 0.68)"
+    val initBg = if (initNightTheme) "#141317" else "#E6EDF5"
+    val initHorizon = if (initNightTheme) "rgba(14, 13, 16, 0.72)" else "rgba(214, 229, 245, 0.68)"
     return """
 <!DOCTYPE html>
 <html>
@@ -302,28 +302,30 @@ private fun buildOpenFreeMap3DHtml(
     background: linear-gradient(180deg, $initHorizon 0%, rgba(0,0,0,0) 100%);
     transition: background 0.45s ease;
   }
-  .maplibregl-ctrl-logo, .maplibregl-ctrl-compass, .maplibregl-ctrl-zoom {
+  .maplibregl-ctrl-logo, .maplibregl-ctrl-compass, .maplibregl-ctrl-zoom, .maplibregl-ctrl-attrib-button {
     display: none !important;
   }
-  .maplibregl-ctrl-bottom-right {
-    right: 50% !important;
-    transform: translateX(50%) !important;
-    bottom: 2px !important;
-    display: flex !important;
-    justify-content: center !important;
-    pointer-events: auto !important;
+  .maplibregl-ctrl-top-right {
+    top: 4px !important;
+    right: 10px !important;
     z-index: 3 !important;
   }
   .maplibregl-ctrl-attrib {
-    background: rgba(12, 16, 24, 0.42) !important;
-    color: rgba(255, 255, 255, 0.58) !important;
-    font-size: 8.5px !important;
-    padding: 1px 7px !important;
-    border-radius: 6px !important;
-    margin: 2px 0 !important;
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.46) !important;
+    font-size: 9px !important;
+    padding: 0 4px !important;
+    margin: 0 !important;
+    box-shadow: none !important;
     white-space: nowrap !important;
   }
-  .maplibregl-ctrl-attrib a { color: rgba(255,255,255,0.68) !important; text-decoration: none; }
+  .maplibregl-ctrl-attrib a { color: rgba(255,255,255,0.52) !important; text-decoration: none; }
+  .maplibregl-ctrl-attrib.maplibregl-compact {
+    min-height: 0 !important; padding: 0 !important; border-radius: 0 !important;
+  }
+  .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner {
+    display: block !important;
+  }
   .yd-vehicle-wrap {
     width: 60px; height: 60px;
     display: flex; align-items: center; justify-content: center;
@@ -397,13 +399,14 @@ private fun buildOpenFreeMap3DHtml(
         pitch: 50,
         bearing: currentHeading,
         antialias: true,
-        attributionControl: true,
+        attributionControl: false,
         maxPitch: 60,
         minZoom: 4,
         maxZoom: 19.5
       });
 
-      map.setPadding({ left: 190, top: 44, right: 150, bottom: 28 });
+      map.addControl(new maplibregl.AttributionControl({ compact: false }), 'top-right');
+      map.setPadding({ left: 195, top: 68, right: 155, bottom: 26 });
       var hasSnappedToRealFix = false;
       var lastLat = $latStr;
       var lastLon = $lonStr;
@@ -441,7 +444,7 @@ private fun buildOpenFreeMap3DHtml(
         var h = document.getElementById('yd-horizon');
         if (h) {
           h.style.background = night
-            ? 'linear-gradient(180deg, rgba(19, 28, 43, 0.72) 0%, rgba(19, 28, 43, 0) 100%)'
+            ? 'linear-gradient(180deg, rgba(14, 13, 16, 0.72) 0%, rgba(14, 13, 16, 0) 100%)'
             : 'linear-gradient(180deg, rgba(214, 229, 245, 0.68) 0%, rgba(214, 229, 245, 0) 100%)';
         }
       }
@@ -450,16 +453,16 @@ private fun buildOpenFreeMap3DHtml(
         var style = map.getStyle();
         if (!style || !style.layers) return;
 
-        document.documentElement.style.background = night ? '#1B2536' : '#E6EDF5';
-        document.body.style.background = night ? '#1B2536' : '#E6EDF5';
+        document.documentElement.style.background = night ? '#141317' : '#E6EDF5';
+        document.body.style.background = night ? '#141317' : '#E6EDF5';
         updateHorizon(night);
 
         try {
           map.setLight({
             anchor: 'viewport',
-            color: night ? '#dbeafe' : '#fffaf0',
-            intensity: night ? 0.52 : 0.42,
-            position: night ? [1.2, 200, 38] : [1.35, 165, 48]
+            color: night ? '#f2ece4' : '#fffaf0',
+            intensity: night ? 0.48 : 0.42,
+            position: night ? [1.25, 200, 40] : [1.35, 165, 48]
           });
         } catch(e) {}
 
@@ -483,78 +486,74 @@ private fun buildOpenFreeMap3DHtml(
               map.setPaintProperty(lyr.id, 'fill-extrusion-vertical-gradient', true);
               map.setPaintProperty(lyr.id, 'fill-extrusion-color', night ? [
                 'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
-                0, '#29384D', 18, '#3B4F6B', 55, '#526C90'
+                0, '#1F2026', 18, '#2C2E37', 55, '#3C3F4B'
               ] : [
                 'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
                 0, '#E3E8F0', 20, '#D0D9E6', 60, '#B8C5D6'
               ]);
-              map.setPaintProperty(lyr.id, 'fill-extrusion-opacity', night ? 0.90 : 0.84);
+              map.setPaintProperty(lyr.id, 'fill-extrusion-opacity', night ? 0.92 : 0.84);
             }
 
             if (night) {
-              // Authentic Google Maps Night Navigation palette on top of Fiord
+              // Sleek obsidian-espresso night palette matching luxury bronze cockpit
               if (tp === 'background') {
-                map.setPaintProperty(lyr.id, 'background-color', '#1B2536');
+                map.setPaintProperty(lyr.id, 'background-color', '#141317');
               } else if (tp === 'fill' && (id.indexOf('park') >= 0 || id.indexOf('grass') >= 0 || id.indexOf('wood') >= 0 || id.indexOf('forest') >= 0 || id.indexOf('garden') >= 0 || id.indexOf('green') >= 0 || id.indexOf('pitch') >= 0 || id.indexOf('meadow') >= 0 || id.indexOf('scrub') >= 0)) {
-                map.setPaintProperty(lyr.id, 'fill-color', '#1E4B3B');
-                map.setPaintProperty(lyr.id, 'fill-opacity', 0.88);
+                map.setPaintProperty(lyr.id, 'fill-color', '#142B1A');
+                map.setPaintProperty(lyr.id, 'fill-opacity', 0.90);
               } else if (tp === 'fill' && (id.indexOf('water') >= 0 || id.indexOf('ocean') >= 0 || id.indexOf('lake') >= 0 || id.indexOf('river') >= 0)) {
-                map.setPaintProperty(lyr.id, 'fill-color', '#0E3A63');
+                map.setPaintProperty(lyr.id, 'fill-color', '#0E2438');
               } else if (tp === 'line' && id.indexOf('waterway') >= 0) {
-                map.setPaintProperty(lyr.id, 'line-color', '#175085');
+                map.setPaintProperty(lyr.id, 'line-color', '#143350');
               } else if (tp === 'fill' && (id.indexOf('hospital') >= 0 || id.indexOf('school') >= 0 || id.indexOf('university') >= 0 || id.indexOf('college') >= 0)) {
-                map.setPaintProperty(lyr.id, 'fill-color', '#26364D');
+                map.setPaintProperty(lyr.id, 'fill-color', '#1D1D24');
                 map.setPaintProperty(lyr.id, 'fill-opacity', 0.82);
               } else if (tp === 'fill' && (id.indexOf('residential') >= 0 || id.indexOf('commercial') >= 0 || id.indexOf('industrial') >= 0 || id.indexOf('retail') >= 0 || id.indexOf('landuse') >= 0 || id.indexOf('landcover') >= 0)) {
-                map.setPaintProperty(lyr.id, 'fill-color', '#212D40');
+                map.setPaintProperty(lyr.id, 'fill-color', '#18181D');
                 map.setPaintProperty(lyr.id, 'fill-opacity', 0.72);
               } else if (tp === 'fill' && id.indexOf('building') >= 0) {
-                map.setPaintProperty(lyr.id, 'fill-color', '#2B3A50');
-                map.setPaintProperty(lyr.id, 'fill-outline-color', '#3F5370');
-                map.setPaintProperty(lyr.id, 'fill-opacity', 0.82);
+                map.setPaintProperty(lyr.id, 'fill-color', '#21222A');
+                map.setPaintProperty(lyr.id, 'fill-outline-color', '#323541');
+                map.setPaintProperty(lyr.id, 'fill-opacity', 0.86);
               } else if (tp === 'line' && (id.indexOf('road') >= 0 || id.indexOf('highway') >= 0 || id.indexOf('street') >= 0 || id.indexOf('bridge') >= 0 || id.indexOf('tunnel') >= 0 || id.indexOf('transportation') >= 0 || id.indexOf('path') >= 0 || id.indexOf('pedestrian') >= 0 || id.indexOf('service') >= 0 || id.indexOf('track') >= 0)) {
                 if (id.indexOf('rail') >= 0 || id.indexOf('ferry') >= 0 || id.indexOf('aeroway') >= 0) {
                   // leave rail/ferry/aero untouched
                 } else if (id.indexOf('casing') >= 0 || id.indexOf('outline') >= 0) {
-                  if (id.indexOf('motorway') >= 0 || id.indexOf('trunk') >= 0) {
-                    map.setPaintProperty(lyr.id, 'line-color', '#3A2B18');
-                  } else {
-                    map.setPaintProperty(lyr.id, 'line-color', '#121B28');
-                  }
+                  map.setPaintProperty(lyr.id, 'line-color', '#0D0E12');
                 } else if (id.indexOf('motorway') >= 0 || id.indexOf('trunk') >= 0) {
-                  map.setPaintProperty(lyr.id, 'line-color', '#D49E52');
+                  map.setPaintProperty(lyr.id, 'line-color', '#B88B52');
                 } else if (id.indexOf('primary') >= 0) {
-                  map.setPaintProperty(lyr.id, 'line-color', '#6B88AE');
+                  map.setPaintProperty(lyr.id, 'line-color', '#5B6578');
                 } else if (id.indexOf('secondary') >= 0 || id.indexOf('tertiary') >= 0) {
-                  map.setPaintProperty(lyr.id, 'line-color', '#4E6787');
+                  map.setPaintProperty(lyr.id, 'line-color', '#475061');
                 } else if (id.indexOf('path') >= 0 || id.indexOf('footway') >= 0 || id.indexOf('steps') >= 0 || id.indexOf('track') >= 0 || id.indexOf('pedestrian') >= 0) {
-                  map.setPaintProperty(lyr.id, 'line-color', '#2F4158');
+                  map.setPaintProperty(lyr.id, 'line-color', '#2A2D36');
                 } else {
-                  map.setPaintProperty(lyr.id, 'line-color', '#3B4F6B');
+                  map.setPaintProperty(lyr.id, 'line-color', '#3A404E');
                 }
               }
             }
 
-            // Crisp Turkish street & place labels for both Night (Fiord) and Day (Liberty)
+            // Crisp Turkish street & place labels for both Night and Day
             if (tp === 'symbol' && lyr.layout && lyr.layout['text-field']) {
               var isRoadName = id.indexOf('highway') >= 0 || id.indexOf('road') >= 0 || id.indexOf('street') >= 0 || id.indexOf('transportation') >= 0;
               var isPoi = id.indexOf('poi') >= 0 || id.indexOf('amenity') >= 0 || id.indexOf('shop') >= 0;
               var isWater = id.indexOf('water') >= 0;
               if (night) {
                 if (isWater) {
-                  map.setPaintProperty(lyr.id, 'text-color', '#7DBDF5');
+                  map.setPaintProperty(lyr.id, 'text-color', '#6DA3D6');
                 } else if (isRoadName) {
-                  map.setPaintProperty(lyr.id, 'text-color', '#F4F8FF');
-                  map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(13, 20, 32, 0.96)');
-                  map.setPaintProperty(lyr.id, 'text-halo-width', 2.4);
+                  map.setPaintProperty(lyr.id, 'text-color', '#E5E8EE');
+                  map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(13, 13, 16, 0.96)');
+                  map.setPaintProperty(lyr.id, 'text-halo-width', 2.2);
                 } else if (isPoi) {
-                  map.setPaintProperty(lyr.id, 'text-color', '#DCE8F7');
-                  map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(13, 20, 32, 0.92)');
-                  map.setPaintProperty(lyr.id, 'text-halo-width', 1.8);
+                  map.setPaintProperty(lyr.id, 'text-color', '#C7CBD4');
+                  map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(13, 13, 16, 0.90)');
+                  map.setPaintProperty(lyr.id, 'text-halo-width', 1.6);
                 } else {
-                  map.setPaintProperty(lyr.id, 'text-color', '#F2D0A4');
-                  map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(13, 20, 32, 0.94)');
-                  map.setPaintProperty(lyr.id, 'text-halo-width', 2.0);
+                  map.setPaintProperty(lyr.id, 'text-color', '#E3CAA6');
+                  map.setPaintProperty(lyr.id, 'text-halo-color', 'rgba(13, 13, 16, 0.92)');
+                  map.setPaintProperty(lyr.id, 'text-halo-width', 1.8);
                 }
               } else {
                 if (isRoadName) {
@@ -602,14 +601,14 @@ private fun buildOpenFreeMap3DHtml(
                 'fill-extrusion-vertical-gradient': true,
                 'fill-extrusion-color': night ? [
                   'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
-                  0, '#29384D', 18, '#3B4F6B', 55, '#526C90'
+                  0, '#1F2026', 18, '#2C2E37', 55, '#3C3F4B'
                 ] : [
                   'interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 10],
                   0, '#E3E8F0', 20, '#D0D9E6', 60, '#B8C5D6'
                 ],
                 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.4, ['coalesce', ['get', 'render_height'], 10]],
                 'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.4, ['coalesce', ['get', 'render_min_height'], 0]],
-                'fill-extrusion-opacity': night ? 0.90 : 0.84
+                'fill-extrusion-opacity': night ? 0.92 : 0.84
               }
             }, labelLayerId || undefined);
           }

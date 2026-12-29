@@ -1,5 +1,7 @@
 package com.example.auto
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -41,6 +43,12 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.R
 import com.example.YolDostuApplication
 import com.example.ui.theme.YolDostuTheme
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -75,6 +83,8 @@ class AutoDriveSession(
     val scrollEvents = MutableSharedFlow<Float>(extraBufferCapacity = 32)
 
     private var speedListener: OnCarDataAvailableListener<Speed>? = null
+    private var fusedLocationClient: FusedLocationProviderClient? = null
+    private var sessionLocationCallback: LocationCallback? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var composeViewRef: ComposeView? = null
@@ -361,9 +371,55 @@ class AutoDriveSession(
                 carInfo.addSpeedListener(ContextCompat.getMainExecutor(carContext), listener)
             }
         }
+        startSessionLocationUpdates()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startSessionLocationUpdates() {
+        if (sessionLocationCallback != null) return
+        val hasFine = ContextCompat.checkSelfPermission(
+            carContext,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            carContext,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
+
+        runCatching {
+            val client = fusedLocationClient ?: LocationServices.getFusedLocationProviderClient(carContext).also {
+                fusedLocationClient = it
+            }
+            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+                .setMinUpdateIntervalMillis(500L)
+                .setMaxUpdateDelayMillis(1000L)
+                .setMinUpdateDistanceMeters(0f)
+                .setWaitForAccurateLocation(false)
+                .build()
+            val callback = object : LocationCallback() {
+                override fun onLocationResult(result: LocationResult) {
+                    result.locations.forEach { loc ->
+                        app.telemetryHolder.onLocationUpdate(loc)
+                    }
+                }
+            }
+            sessionLocationCallback = callback
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        }.onFailure { error ->
+            sessionLocationCallback = null
+            Log.w(TAG, "Failed to start Android Auto session GPS updates", error)
+        }
+    }
+
+    private fun stopSessionLocationUpdates() {
+        val cb = sessionLocationCallback ?: return
+        runCatching { fusedLocationClient?.removeLocationUpdates(cb) }
+        sessionLocationCallback = null
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        stopSessionLocationUpdates()
         speedListener?.let { listener ->
             runCatching {
                 carContext.getCarService(CarHardwareManager::class.java)

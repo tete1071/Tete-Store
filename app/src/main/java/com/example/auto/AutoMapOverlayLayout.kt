@@ -214,7 +214,7 @@ fun AutoMapOverlayHomeLayout(
     }
 
     val mediaSourceLabel = when {
-        useWebMedia && webMediaState.isMusic -> "YT MUSIC"
+        useWebMedia && webMediaState.isMusic -> "MÜZİK"
         useWebMedia -> "YOUTUBE"
         else -> activeStation?.category?.ifBlank { "RADYO" }?.uppercase() ?: "RADYO"
     }
@@ -243,7 +243,7 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
-    val liveSpeed = telemetry.carHardwareSpeedKmh ?: telemetry.currentSpeedKmh
+    val liveSpeed = telemetry.currentSpeedKmh
     val goldHex = remember(gold) { String.format(Locale.US, "#%06X", 0xFFFFFF and gold.toArgb()) }
     val hasGoogleMapsKey = remember { isGoogleMapsKeyConfigured() }
     var googleMapFailed by remember { mutableStateOf(false) }
@@ -299,7 +299,7 @@ fun AutoMapOverlayHomeLayout(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(if (isNightTheme) Color(0xFF1B2536) else Color(0xFFE6EDF5))
+            .background(if (isNightTheme) Color(0xFF141317) else Color(0xFFE6EDF5))
             .testTag("auto_map_overlay_layout")
     ) {
         val gaugeDiameter = (minOf(maxWidth.value, maxHeight.value) * 0.68f).coerceIn(205f, 276f).dp
@@ -388,17 +388,17 @@ fun AutoMapOverlayHomeLayout(
             }
         }
 
-        // Layer 2b: Seamless frosted-obsidian horizontal scrim on left + whisper-thin top vignette
+        // Layer 2b: Seamless warm obsidian-espresso horizontal scrim on left + whisper-thin top vignette
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.00f to Color(0xFF0A0908).copy(alpha = if (isNightTheme) 0.86f else 0.78f),
-                            0.24f to Color(0xFF0C0B0A).copy(alpha = if (isNightTheme) 0.54f else 0.44f),
-                            0.41f to Color(0xFF0C0B0A).copy(alpha = 0.16f),
-                            0.55f to Color.Transparent
+                            0.00f to Color(0xFF0E0C0B).copy(alpha = if (isNightTheme) 0.90f else 0.78f),
+                            0.24f to Color(0xFF110F0E).copy(alpha = if (isNightTheme) 0.62f else 0.44f),
+                            0.42f to Color(0xFF12100F).copy(alpha = 0.22f),
+                            0.58f to Color.Transparent
                         )
                     )
                 )
@@ -471,38 +471,26 @@ fun AutoMapOverlayHomeLayout(
                     }
                 }
 
-                // Auto-hiding left menu toggle button
+                // Minimal icon-only auto-hiding menu toggle button
                 Surface(
                     onClick = {
                         menuExpanded = !menuExpanded
                         menuInteractionTick++
                     },
                     shape = CircleShape,
-                    color = if (menuExpanded) gold.copy(alpha = 0.22f) else Color(0xFF1A1613).copy(alpha = 0.82f),
-                    border = BorderStroke(1.dp, if (menuExpanded) gold.copy(alpha = 0.72f) else gold.copy(alpha = 0.32f)),
+                    color = if (menuExpanded) gold.copy(alpha = 0.22f) else Color(0xFF1A1613).copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, if (menuExpanded) gold.copy(alpha = 0.72f) else gold.copy(alpha = 0.28f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier
-                        .height(48.dp)
+                        .size(48.dp)
                         .testTag("auto_map_overlay_menu_toggle")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (menuExpanded) Icons.Rounded.Close else Icons.Rounded.Menu,
                             contentDescription = if (menuExpanded) "Menüyü kapat" else "Ana menüyü aç",
-                            tint = if (menuExpanded) gold else BronzeWarmWhite,
+                            tint = if (menuExpanded) gold else BronzeWarmWhite.copy(alpha = 0.90f),
                             modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Menü",
-                            fontFamily = DisplayFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = BronzeWarmWhite,
-                            maxLines = 1
                         )
                     }
                 }
@@ -775,64 +763,18 @@ fun AutoMapOverlayHomeLayout(
             }
         }
 
-        // Layer 4: Left floating semi-transparent Now-Playing overlay with Radyo / YT Müzik / YouTube tabs & seek bar
+        // Layer 4: Minimal floating left Now-Playing overlay (source selector lives in auto-hiding menu)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .widthIn(max = leftOverlayMaxWidth)
                 .padding(
-                    start = 22.dp,
+                    start = 24.dp,
                     end = 16.dp,
-                    bottom = if (isCompactHeight) 16.dp else 24.dp
+                    bottom = if (isCompactHeight) 18.dp else 26.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 10.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OverlayMediaSourcePill(
-                    label = "Radyo",
-                    active = !useWebMedia,
-                    activeColor = gold,
-                    testTag = "auto_map_overlay_source_radio",
-                    onClick = {
-                        if (useWebMedia) {
-                            AutoWebMediaBridge.stopAndHandOffToRadio()
-                            actions?.onToggleRadioPlayPause()
-                        } else {
-                            actions?.onSelectTab(AutoDashboardScreen.TAB_RADIO)
-                        }
-                    }
-                )
-                OverlayMediaSourcePill(
-                    label = "YT Müzik",
-                    active = useWebMedia && webMediaState.isMusic,
-                    activeColor = Color(0xFFFF5A5F),
-                    testTag = "auto_map_overlay_source_ytmusic",
-                    onClick = {
-                        if (webMediaState.hasLoadedSession && webMediaState.isMusic && (!useWebMedia || !webMediaState.isPlaying)) {
-                            AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
-                        } else {
-                            actions?.onOpenBrowserFullscreen(true)
-                        }
-                    }
-                )
-                OverlayMediaSourcePill(
-                    label = "YouTube",
-                    active = useWebMedia && !webMediaState.isMusic,
-                    activeColor = Color(0xFFFF4D4F),
-                    testTag = "auto_map_overlay_source_youtube",
-                    onClick = {
-                        if (webMediaState.hasLoadedSession && !webMediaState.isMusic && (!useWebMedia || !webMediaState.isPlaying)) {
-                            AutoWebMediaBridge.executeAction(WebMediaAction.PLAY)
-                        } else {
-                            actions?.onOpenBrowserFullscreen(false)
-                        }
-                    }
-                )
-            }
-
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
@@ -849,10 +791,10 @@ fun AutoMapOverlayHomeLayout(
             ) {
                 Text(
                     text = mediaSourceLabel,
-                    fontFamily = MonoFontFamily,
+                    fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = BronzeWarmWhite.copy(alpha = 0.78f),
+                    fontSize = 11.sp,
+                    color = gold.copy(alpha = 0.92f),
                     letterSpacing = 1.6.sp,
                     maxLines = 1
                 )
@@ -861,8 +803,8 @@ fun AutoMapOverlayHomeLayout(
                     text = mediaTitle,
                     fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (isCompactHeight) 22.sp else 26.sp,
-                    lineHeight = if (isCompactHeight) 26.sp else 30.sp,
+                    fontSize = if (isCompactHeight) 22.sp else 27.sp,
+                    lineHeight = if (isCompactHeight) 26.sp else 31.sp,
                     color = BronzeWarmWhite,
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
@@ -876,7 +818,7 @@ fun AutoMapOverlayHomeLayout(
                     val dotColor by animateColorAsState(
                         targetValue = when {
                             isMediaPlaying && useWebMedia -> Color(0xFFFF5A5F)
-                            isMediaPlaying -> accents.emerald
+                            isMediaPlaying -> Color(0xFFFF5A5F)
                             else -> Color(0xFF9C938B)
                         },
                         animationSpec = tween(220),
@@ -884,19 +826,17 @@ fun AutoMapOverlayHomeLayout(
                     )
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(dotColor)
                     )
                     Text(
                         text = statusText,
-                        fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = if (isMediaPlaying && useWebMedia) Color(0xFFFF6E73)
-                        else if (isMediaPlaying) accents.emerald
-                        else BronzeMutedText,
-                        letterSpacing = 1.2.sp,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = if (isMediaPlaying) Color(0xFFFF6E73) else BronzeMutedText,
+                        letterSpacing = 1.3.sp,
                         maxLines = 1
                     )
                 }
@@ -990,16 +930,14 @@ fun AutoMapOverlayHomeLayout(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (telemetry.isTunnelHold || telemetry.isGpsSignalWeak || telemetry.accuracyMeters != null) {
+            if (telemetry.isTunnelHold || telemetry.isGpsSignalWeak) {
                 val badgeColor = when {
                     telemetry.isTunnelHold -> Color(0xFFF59E0B)
-                    telemetry.isGpsSignalWeak -> coralAlert
-                    else -> accents.emerald
+                    else -> coralAlert
                 }
                 val badgeText = when {
                     telemetry.isTunnelHold -> "Tünel Modu"
-                    telemetry.isGpsSignalWeak -> "GPS Zayıf"
-                    else -> "GPS ±${(telemetry.accuracyMeters ?: 0f).roundToInt()}m"
+                    else -> "GPS Zayıf"
                 }
                 Surface(
                     shape = CircleShape,
@@ -1066,26 +1004,14 @@ private fun MapOverlayMediaProgressBar(
     )
     val shownPosMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
 
-    Row(
+    Column(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
-            text = formatShortTimeMs(shownPosMs),
-            style = TextStyle(
-                fontFamily = MonoFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp,
-                color = BronzeWarmWhite.copy(alpha = 0.85f),
-                fontFeatureSettings = "tnum"
-            ),
-            maxLines = 1
-        )
         Box(
             modifier = Modifier
-                .weight(1f)
-                .height(32.dp)
+                .fillMaxWidth()
+                .height(28.dp)
                 .testTag("auto_map_overlay_seek_bar")
                 .pointerInput(safeDuration) {
                     detectTapGestures { offset ->
@@ -1122,10 +1048,10 @@ private fun MapOverlayMediaProgressBar(
                 val y = size.height * 0.5f
                 val xEnd = size.width * animatedProgress
                 drawLine(
-                    color = BronzeWarmWhite.copy(alpha = 0.24f),
+                    color = BronzeWarmWhite.copy(alpha = 0.22f),
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
-                    strokeWidth = 4f,
+                    strokeWidth = 3.2f,
                     cap = StrokeCap.Round
                 )
                 if (xEnd > 0.5f) {
@@ -1133,33 +1059,50 @@ private fun MapOverlayMediaProgressBar(
                         brush = Brush.horizontalGradient(listOf(BronzeCopper, accent, BronzeGoldSoft)),
                         start = Offset(0f, y),
                         end = Offset(xEnd, y),
-                        strokeWidth = 4.6f,
+                        strokeWidth = 3.8f,
                         cap = StrokeCap.Round
                     )
                 }
                 drawCircle(
-                    color = accent.copy(alpha = if (isDragging) 0.55f else 0.34f),
-                    radius = if (isDragging) 12f else 9f,
+                    color = accent.copy(alpha = if (isDragging) 0.52f else 0.30f),
+                    radius = if (isDragging) 11f else 8f,
                     center = Offset(xEnd, y)
                 )
                 drawCircle(
-                    color = BronzeWarmWhite,
-                    radius = if (isDragging) 6.5f else 5f,
+                    color = BronzeGoldSoft,
+                    radius = if (isDragging) 6f else 4.8f,
                     center = Offset(xEnd, y)
                 )
             }
         }
-        Text(
-            text = formatShortTimeMs(durationMs),
-            style = TextStyle(
-                fontFamily = MonoFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp,
-                color = BronzeWarmWhite.copy(alpha = 0.65f),
-                fontFeatureSettings = "tnum"
-            ),
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatShortTimeMs(shownPosMs),
+                style = TextStyle(
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp,
+                    color = BronzeWarmWhite.copy(alpha = 0.80f),
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = formatShortTimeMs(durationMs),
+                style = TextStyle(
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp,
+                    color = BronzeWarmWhite.copy(alpha = 0.62f),
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1
+            )
+        }
     }
 }
 
