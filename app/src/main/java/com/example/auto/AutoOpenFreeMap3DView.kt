@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -225,7 +227,7 @@ fun AutoOpenFreeMap3DView(
                     databaseEnabled = true
                     loadWithOverviewMode = true
                     useWideViewPort = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     cacheMode = WebSettings.LOAD_DEFAULT
                     allowFileAccess = false
                 }
@@ -253,8 +255,25 @@ fun AutoOpenFreeMap3DView(
                         error: WebResourceError?
                     ) {
                         if (request?.isForMainFrame == true) {
+                            Log.w("AutoOpenFreeMap3D", "Main-frame error: ${error?.description}")
                             mainHandler.post(onMapError)
                         }
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: RenderProcessGoneDetail?
+                    ): Boolean {
+                        Log.e("AutoOpenFreeMap3D", "Map renderer crashed (didCrash=${detail?.didCrash()})")
+                        runCatching {
+                            view?.removeJavascriptInterface("YolDostuMap")
+                            view?.destroy()
+                        }
+                        if (webViewRef === view) {
+                            webViewRef = null
+                        }
+                        mainHandler.post(onMapError)
+                        return true
                     }
                 }
                 webViewRef = this

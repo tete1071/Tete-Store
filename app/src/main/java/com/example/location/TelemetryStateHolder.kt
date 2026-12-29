@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.local.TrackPointEntity
 import com.example.data.local.TripEntity
@@ -77,6 +78,9 @@ class TelemetryStateHolder(
     private var startAddressLabel: String? = null
     private var startLat: Double? = null
     private var startLon: Double? = null
+    @Volatile
+    private var manualSpeedLimitKmh: Int = 90
+    private var liveMovingSecondsAccum: Long = 0L
 
     @Volatile
     private var isStartingTrip: Boolean = false
@@ -105,7 +109,10 @@ class TelemetryStateHolder(
                     voiceAlertManager?.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
                     voiceAlertManager?.isWittyModeEnabled = prefs.wittyVoiceEnabled
                     voiceAlertManager?.driverName = prefs.driverName
-                    _state.update { it.copy(speedLimitKmh = prefs.speedLimitKmh) }
+                    manualSpeedLimitKmh = prefs.speedLimitKmh
+                    _state.update { current ->
+                        current.copy(speedLimitKmh = current.autoDetectedSpeedLimitKmh ?: prefs.speedLimitKmh)
+                    }
                     launchTimer.syncBest(prefs.bestZeroToHundredSec)
                 }
             }
@@ -133,12 +140,14 @@ class TelemetryStateHolder(
         val serviceStarted = try {
             ContextCompat.startForegroundService(context, intent)
             true
-        } catch (_: Throwable) {
+        } catch (err: Throwable) {
+            Log.w("TelemetryStateHolder", "startForegroundService for TripTrackingService blocked", err)
             false
         }
         if (!serviceStarted) return
 
         isStartingTrip = true
+        liveMovingSecondsAccum = 0L
         isAutoStartedTrip = isAutoTriggered
         manualStopWhileAutoConnected = false
 
@@ -536,7 +545,7 @@ class TelemetryStateHolder(
         val addedMeters = if (acceptDistance) rawSegmentMeters else 0.0
         val newDistance = current.distanceMeters + addedMeters
         val elapsed = max(1L, (now - tripStartMillis) / 1000L)
-        val newAvg = ((newDistance / elapsed) * 3.6).toFloat()
+        val newAvg = computeAverageSpeedKmh(newDistance, elapsed, liveMovingSecondsAccum)
         val newMax = if (acceptPosition || hardwareSpeed != null) {
             max(current.maxSpeedKmh, effectiveSpeed)
         } else {
@@ -820,10 +829,11 @@ class TelemetryStateHolder(
         val cleanName = roadName?.trim()?.takeIf { it.isNotBlank() }
         val validLimit = maxSpeedKmh?.takeIf { it in 20..180 }
         _state.update { current ->
-            val nextLimit = validLimit ?: current.speedLimitKmh
+            // Restore the driver's manual speed limit when entering a road with no maxspeed tag
+            val nextLimit = validLimit ?: manualSpeedLimitKmh
             current.copy(
                 currentRoadName = cleanName ?: current.currentRoadName,
-                autoDetectedSpeedLimitKmh = validLimit ?: current.autoDetectedSpeedLimitKmh,
+                autoDetectedSpeedLimitKmh = validLimit,
                 speedLimitKmh = nextLimit
             )
         }
@@ -831,7 +841,8 @@ class TelemetryStateHolder(
 
     fun setSpeedLimit(limitKmh: Int) {
         val safe = limitKmh.coerceIn(0, 200)
-        _state.update { it.copy(speedLimitKmh = safe) }
+        manualSpeedLimitKmh = safe
+        _state.update { it.copy(speedLimitKmh = safe, autoDetectedSpeedLimitKmh = null) }
         scope.launch {
             userPreferencesRepository?.setSpeedLimitKmh(safe)
         }
@@ -843,7 +854,8 @@ class TelemetryStateHolder(
         _state.update { current ->
             val idx = presets.indexOf(current.speedLimitKmh)
             nextValue = presets[(idx + 1) % presets.size]
-            current.copy(speedLimitKmh = nextValue)
+            manualSpeedLimitKmh = nextValue
+            current.copy(speedLimitKmh = nextValue, autoDetectedSpeedLimitKmh = null)
         }
         scope.launch {
             userPreferencesRepository?.setSpeedLimitKmh(nextValue)
@@ -887,7 +899,10 @@ class TelemetryStateHolder(
                 val thresholdMinutes = latestPrefs.breakReminderMinutes.coerceAtLeast(15)
 
                 _state.update { state ->
-                    val avg = if (elapsed > 0) ((state.distanceMeters / elapsed) * 3.6).toFloat() else 0f
+                    if (state.currentSpeedKmh >= 2f) {
+                        liveMovingSecondsAccum += 1L
+                    }
+                    val avg = computeAverageSpeedKmh(state.distanceMeters, elapsed, liveMovingSecondsAccum)
                     var contSec = state.continuousDrivingSeconds
                     var triggered = state.breakReminderTriggered
 
@@ -1033,6 +1048,17 @@ class TelemetryStateHolder(
         fun computeSlopePercent(altDeltaMeters: Double, segmentDistanceMeters: Double): Float? {
             if (segmentDistanceMeters < 15.0) return null
             return ((altDeltaMeters / segmentDistanceMeters) * 100.0).toFloat().coerceIn(-35f, 35f)
+        }
+
+        fun computeAverageSpeedKmh(
+            distanceMeters: Double,
+            elapsedSeconds: Long,
+            movingSeconds: Long
+        ): Float {
+            if (distanceMeters <= 0.0) return 0f
+            val divisor = if (movingSeconds >= 5L) movingSeconds else elapsedSeconds
+            if (divisor <= 0L) return 0f
+            return ((distanceMeters / divisor) * 3.6).toFloat()
         }
     }
 }

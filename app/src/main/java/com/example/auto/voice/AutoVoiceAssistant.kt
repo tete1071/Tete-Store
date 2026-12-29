@@ -10,6 +10,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,8 @@ class AutoVoiceAssistant(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var autoDismissRunnable: Runnable? = null
+    private var busyRetryAttempted: Boolean = false
+    private var retryRunnable: Runnable? = null
 
     private val _state = MutableStateFlow(AutoVoiceUiState())
     val state: StateFlow<AutoVoiceUiState> = _state.asStateFlow()
@@ -82,10 +85,14 @@ class AutoVoiceAssistant(
                 return@post
             }
 
+            busyRetryAttempted = false
+            cancelPendingRetry()
             onPrepareAudioForListening()
             destroyRecognizerLocked()
 
-            val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
+            val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }
+                .onFailure { err -> Log.w("AutoVoiceAssistant", "createSpeechRecognizer failed", err) }
+                .getOrNull()
             if (sr == null) {
                 onRestoreAudioIfNeeded()
                 _state.value = AutoVoiceUiState(
@@ -199,7 +206,13 @@ class AutoVoiceAssistant(
         recognizer = null
     }
 
+    private fun cancelPendingRetry() {
+        retryRunnable?.let { mainHandler.removeCallbacks(it) }
+        retryRunnable = null
+    }
+
     private fun cancelPendingDismiss() {
+        cancelPendingRetry()
         autoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         autoDismissRunnable = null
     }
@@ -243,6 +256,18 @@ class AutoVoiceAssistant(
 
         override fun onError(error: Int) {
             destroyRecognizerLocked()
+            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetryAttempted) {
+                busyRetryAttempted = true
+                Log.w("AutoVoiceAssistant", "SpeechRecognizer busy; retrying once in 350ms")
+                val r = Runnable {
+                    retryRunnable = null
+                    startListening()
+                }
+                retryRunnable = r
+                mainHandler.postDelayed(r, 350L)
+                return
+            }
+            Log.w("AutoVoiceAssistant", "SpeechRecognizer error code=$error")
             onRestoreAudioIfNeeded()
             val message = when (error) {
                 SpeechRecognizer.ERROR_AUDIO -> "Ses kaydı alınamadı."

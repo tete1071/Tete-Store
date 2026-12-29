@@ -643,6 +643,13 @@ class AutoMediaLibraryService : MediaLibraryService() {
                     window: Window,
                     defaultPositionProjectionUs: Long
                 ): Window {
+                    val hasDuration = state.durationMs > 0L
+                    val durUs = if (hasDuration) state.durationMs * 1000L else C.TIME_UNSET
+                    val posUs = if (hasDuration) {
+                        state.positionMs.coerceIn(0L, state.durationMs) * 1000L
+                    } else {
+                        0L
+                    }
                     return window.set(
                         /* uid = */ "yoldostu_web_window_$windowIndex",
                         /* mediaItem = */ currentItem,
@@ -650,25 +657,26 @@ class AutoMediaLibraryService : MediaLibraryService() {
                         /* presentationStartTimeMs = */ C.TIME_UNSET,
                         /* windowStartTimeMs = */ C.TIME_UNSET,
                         /* elapsedRealtimeEpochOffsetMs = */ C.TIME_UNSET,
-                        /* isSeekable = */ false,
-                        /* isDynamic = */ true,
+                        /* isSeekable = */ hasDuration,
+                        /* isDynamic = */ !hasDuration,
                         /* liveConfiguration = */ null,
-                        /* defaultPositionUs = */ 0L,
-                        /* durationUs = */ C.TIME_UNSET,
+                        /* defaultPositionUs = */ posUs,
+                        /* durationUs = */ durUs,
                         /* firstPeriodIndex = */ windowIndex,
                         /* lastPeriodIndex = */ windowIndex,
-                        /* positionInFirstPeriodUs = */ 0L
+                        /* positionInFirstPeriodUs = */ posUs
                     )
                 }
 
                 override fun getPeriodCount(): Int = 3
 
                 override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period {
+                    val durUs = if (state.durationMs > 0L) state.durationMs * 1000L else C.TIME_UNSET
                     return period.set(
                         /* id = */ if (setIds) "yoldostu_web_period_$periodIndex" else null,
                         /* uid = */ if (setIds) "yoldostu_web_period_uid_$periodIndex" else null,
                         /* windowIndex = */ periodIndex,
-                        /* durationUs = */ C.TIME_UNSET,
+                        /* durationUs = */ durUs,
                         /* positionInWindowUs = */ 0L
                     )
                 }
@@ -859,7 +867,7 @@ class AutoMediaLibraryService : MediaLibraryService() {
         }
         serviceScope.launch {
             app.voiceAlertManager.duckingActive.collect { ducked ->
-                exoPlayer.volume = if (ducked) 0f else 1f
+                exoPlayer.volume = if (ducked) 0.22f else 1f
                 AutoWebMediaBridge.setAssistantDucked(ducked)
             }
         }

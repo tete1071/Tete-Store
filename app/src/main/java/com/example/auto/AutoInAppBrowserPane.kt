@@ -7,10 +7,13 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -644,11 +647,16 @@ fun AutoPersistentBrowserOverlay(
         }
     }
 
-    // Lightweight JS playback state & track title poll (works both visible & parked in background!)
+    // Adaptive JS playback poll: fast when visible, relaxed while parked to save battery/CPU
     LaunchedEffect(webViewRef, activeIsMusic, panelZoom, compact, isVisible) {
         val view = webViewRef ?: return@LaunchedEffect
         while (true) {
-            delay(1_200L)
+            val pollDelayMs = when {
+                isVisible -> 1_200L
+                AutoWebMediaBridge.state.value.isPlaying -> 3_500L
+                else -> 10_000L
+            }
+            delay(pollDelayMs)
             runCatching {
                 if (isVisible) {
                     view.evaluateJavascript(
@@ -1523,6 +1531,53 @@ fun AutoPersistentBrowserOverlay(
                                                 return true
                                             }
                                             return !isAllowedBrowserUrl(uri)
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                val errCode = error?.errorCode ?: 0
+                                                Log.w(
+                                                    "AutoInAppBrowser",
+                                                    "Main-frame load error ($errCode): ${error?.description}"
+                                                )
+                                                val failingUrl = request.url?.toString()
+                                                if (!failingUrl.isNullOrBlank() &&
+                                                    (errCode == WebViewClient.ERROR_HOST_LOOKUP ||
+                                                        errCode == WebViewClient.ERROR_CONNECT ||
+                                                        errCode == WebViewClient.ERROR_TIMEOUT)
+                                                ) {
+                                                    view?.postDelayed({
+                                                        if (webViewRef === view && view.url == failingUrl) {
+                                                            runCatching { view.reload() }
+                                                        }
+                                                    }, 3_000L)
+                                                }
+                                            }
+                                        }
+
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            Log.e(
+                                                "AutoInAppBrowser",
+                                                "WebView renderer gone (didCrash=${detail?.didCrash()}); recovering"
+                                            )
+                                            runCatching {
+                                                view?.removeJavascriptInterface("YolDostuKeyboard")
+                                                view?.destroy()
+                                            }
+                                            if (webViewRef === view) {
+                                                webViewRef = null
+                                            }
+                                            customFullscreenView = null
+                                            customFullscreenCallback = null
+                                            initFailed = true
+                                            return true
                                         }
                                     }
                                     onResume()

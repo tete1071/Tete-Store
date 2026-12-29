@@ -9,8 +9,10 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -224,6 +226,7 @@ fun YouTubeMediaScreen(
     onConfirmPassenger: () -> Unit,
     onBack: () -> Unit,
     initialMode: MediaHubMode = MediaHubMode.YOUTUBE,
+    initialQuery: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -253,10 +256,26 @@ fun YouTubeMediaScreen(
     }
 
     var activeMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchQuery by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     var appFilterQuery by rememberSaveable { mutableStateOf("") }
-    var youtubeUrl by rememberSaveable { mutableStateOf("https://m.youtube.com") }
-    var ytMusicUrl by rememberSaveable { mutableStateOf("https://music.youtube.com") }
+    var youtubeUrl by rememberSaveable(initialMode, initialQuery) {
+        mutableStateOf(
+            if (initialMode == MediaHubMode.YOUTUBE && initialQuery.isNotBlank()) {
+                "https://m.youtube.com/results?search_query=${Uri.encode(initialQuery.trim())}"
+            } else {
+                "https://m.youtube.com"
+            }
+        )
+    }
+    var ytMusicUrl by rememberSaveable(initialMode, initialQuery) {
+        mutableStateOf(
+            if (initialMode == MediaHubMode.YT_MUSIC && initialQuery.isNotBlank()) {
+                "https://music.youtube.com/search?q=${Uri.encode(initialQuery.trim())}"
+            } else {
+                "https://music.youtube.com"
+            }
+        )
+    }
     var desktopModeForMusic by rememberSaveable { mutableStateOf(true) }
     var desktopModeForVideo by rememberSaveable { mutableStateOf(false) }
     var loadProgress by remember { mutableIntStateOf(100) }
@@ -779,6 +798,16 @@ fun StrictInAppYouTubeWebView(
                             // Keep all HTTPS navigation strictly inside YolDostu's WebView.
                             return false
                         }
+                        return true
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: RenderProcessGoneDetail?
+                    ): Boolean {
+                        Log.e("YouTubeMediaScreen", "WebView renderer gone (didCrash=${detail?.didCrash()})")
+                        runCatching { view?.destroy() }
+                        onWebViewUnavailable()
                         return true
                     }
                 }

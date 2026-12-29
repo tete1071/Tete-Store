@@ -342,7 +342,9 @@ class AutoDriveSession(
             }
         }
         acquireSessionWakeLockSafe()
-        app.telemetryHolder.updateAutoConnection(true)
+        if (!connectionObserverRegistered) {
+            app.telemetryHolder.updateAutoConnection(true)
+        }
         app.telemetryHolder.ensureAutoTripStarted()
 
         if (carContext.carAppApiLevel >= 3 &&
@@ -369,6 +371,8 @@ class AutoDriveSession(
                 }
                 speedListener = listener
                 carInfo.addSpeedListener(ContextCompat.getMainExecutor(carContext), listener)
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to register CAR_SPEED hardware listener", error)
             }
         }
         startSessionLocationUpdates()
@@ -415,6 +419,7 @@ class AutoDriveSession(
     private fun stopSessionLocationUpdates() {
         val cb = sessionLocationCallback ?: return
         runCatching { fusedLocationClient?.removeLocationUpdates(cb) }
+            .onFailure { error -> Log.w(TAG, "Failed to stop session GPS updates", error) }
         sessionLocationCallback = null
     }
 
@@ -425,10 +430,16 @@ class AutoDriveSession(
                 carContext.getCarService(CarHardwareManager::class.java)
                     .carInfo
                     .removeSpeedListener(listener)
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to remove CAR_SPEED hardware listener", error)
             }
             speedListener = null
         }
         app.telemetryHolder.updateCarHardwareSpeed(null)
+        if (!connectionObserverRegistered) {
+            app.telemetryHolder.updateAutoConnection(false)
+        }
+        releaseSessionWakeLockSafe()
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
@@ -451,6 +462,8 @@ class AutoDriveSession(
             if (sessionWakeLock?.isHeld == false) {
                 sessionWakeLock?.acquire(MAX_SESSION_WAKE_LOCK_MS)
             }
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to acquire session WakeLock", error)
         }
     }
 
@@ -459,6 +472,8 @@ class AutoDriveSession(
             if (sessionWakeLock?.isHeld == true) {
                 sessionWakeLock?.release()
             }
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to release session WakeLock", error)
         }
     }
 
@@ -466,6 +481,8 @@ class AutoDriveSession(
         if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
         runCatching {
             carContext.getCarService(ScreenManager::class.java).top.invalidate()
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to invalidate top Car screen", error)
         }
     }
 

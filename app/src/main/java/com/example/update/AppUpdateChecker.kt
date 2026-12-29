@@ -147,6 +147,7 @@ object AppUpdateChecker {
     }
 
     fun shouldRunAutoCheck(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isInstalledFromPlayStore(context)) return false
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val last = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
         return nowMs - last >= AUTO_CHECK_INTERVAL_MS
@@ -185,6 +186,7 @@ object AppUpdateChecker {
     }
 
     fun maybeShowUpdateNotification(context: Context, info: ReleaseUpdateInfo) {
+        if (isInstalledFromPlayStore(context)) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getString(KEY_LAST_NOTIFIED_VERSION, null) == info.latestVersion) return
 
@@ -247,7 +249,7 @@ object AppUpdateChecker {
         }
     }
 
-    private fun isNewerVersion(remote: String, current: String): Boolean {
+    fun isNewerVersion(remote: String, current: String): Boolean {
         val remoteParts = remote.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
         val currentParts = current.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
         if (remoteParts.isEmpty()) return false

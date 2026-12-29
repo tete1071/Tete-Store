@@ -116,17 +116,6 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         enableEdgeToEdge()
 
-        val app = application as YolDostuApplication
-        if (YolDostuApplication.hasCarConnectionProvider(this)) {
-            runCatching {
-                CarConnection(this).type.observe(this) { connectionType ->
-                    app.telemetryHolder.updateAutoConnection(
-                        connectionType == CarConnection.CONNECTION_TYPE_PROJECTION
-                    )
-                }
-            }
-        }
-
         setContent {
             val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
             YolDostuTheme(darkTheme = true, themePreset = prefs.themePreset) {
@@ -178,6 +167,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     val currentRoute = backStackEntry?.destination?.route
     var isAppFullscreen by rememberSaveable { mutableStateOf(false) }
     var youtubeInitialMode by rememberSaveable { mutableStateOf(MediaHubMode.YOUTUBE) }
+    var youtubeInitialQuery by rememberSaveable { mutableStateOf("") }
 
     val hideChrome = isAppFullscreen || currentRoute in SECONDARY_ROUTES
 
@@ -318,8 +308,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
     var pendingStartVoiceAfterPerm by remember { mutableStateOf(false) }
     var pendingVoiceGeminiTranscript by remember { mutableStateOf<String?>(null) }
 
-    fun openMediaHub(mode: MediaHubMode) {
+    fun openMediaHub(mode: MediaHubMode, query: String = "") {
         youtubeInitialMode = mode
+        youtubeInitialQuery = query.trim()
         isAppFullscreen = false
         navController.navigate(ROUTE_YOUTUBE_MEDIA)
     }
@@ -339,8 +330,9 @@ private fun YolDostuApp(viewModel: MainViewModel) {
         AutoVoiceAssistant(
             context = context,
             onPrepareAudioForListening = {
-                wasRadioPlayingBeforePhoneVoice = isRadioPlaying
-                if (isRadioPlaying) {
+                val radioActive = viewModel.isRadioPlaying.value
+                wasRadioPlayingBeforePhoneVoice = radioActive
+                if (radioActive) {
                     viewModel.toggleRadioPlayPause()
                 }
             },
@@ -363,19 +355,23 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                     radioStations = viewModel.radioStations.value,
                     tvChannels = viewModel.tvChannels.value
                 )
+                var keepsRadioPaused = false
                 val feedback = when (cmd) {
                     is AutoVoiceCommand.PlayRadioStation -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
                         viewModel.playRadioStation(cmd.station)
                         navigateTab(ROUTE_RADIO)
                         "${cmd.station.name} açılıyor."
                     }
                     is AutoVoiceCommand.StepRadio -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
                         viewModel.playAdjacentRadio(viewModel.radioStations.value, cmd.step)
                         if (cmd.step > 0) "Sonraki radyo." else "Önceki radyo."
                     }
                     is AutoVoiceCommand.OpenTvChannel -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
                         viewModel.selectChannel(cmd.channel)
                         navigateTab(ROUTE_TV)
@@ -389,38 +385,69 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                         navigateTab(ROUTE_DRIVE)
                         "TV kapatıldı."
                     }
-                    AutoVoiceCommand.OpenYouTube, is AutoVoiceCommand.SearchYouTube -> {
+                    AutoVoiceCommand.OpenYouTube -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
                         openMediaHub(MediaHubMode.YOUTUBE)
                         "YouTube açılıyor."
                     }
-                    AutoVoiceCommand.OpenYouTubeMusic, is AutoVoiceCommand.SearchYouTubeMusic -> {
+                    is AutoVoiceCommand.SearchYouTube -> {
+                        keepsRadioPaused = true
+                        wasRadioPlayingBeforePhoneVoice = false
+                        openMediaHub(MediaHubMode.YOUTUBE, cmd.query)
+                        "YouTube'da ${cmd.query} aranıyor."
+                    }
+                    AutoVoiceCommand.OpenYouTubeMusic -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
                         openMediaHub(MediaHubMode.YT_MUSIC)
                         "Müzik açılıyor."
                     }
-                    AutoVoiceCommand.StopMedia -> {
+                    is AutoVoiceCommand.SearchYouTubeMusic -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
+                        openMediaHub(MediaHubMode.YT_MUSIC, cmd.query)
+                        "Müzikte ${cmd.query} aranıyor."
+                    }
+                    AutoVoiceCommand.StopMedia -> {
+                        keepsRadioPaused = true
+                        wasRadioPlayingBeforePhoneVoice = false
+                        if (com.example.media.AutoWebMediaBridge.isWebActive) {
+                            com.example.media.AutoWebMediaBridge.executeAction(com.example.media.WebMediaAction.PAUSE)
+                        }
                         if (viewModel.isRadioPlaying.value) {
                             viewModel.toggleRadioPlayPause()
                         }
                         "Müzik durduruldu."
                     }
                     AutoVoiceCommand.ResumeMedia -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
-                        if (!viewModel.isRadioPlaying.value) {
+                        if (com.example.media.AutoWebMediaBridge.isWebActive) {
+                            com.example.media.AutoWebMediaBridge.executeAction(com.example.media.WebMediaAction.PLAY)
+                        } else if (!viewModel.isRadioPlaying.value) {
                             viewModel.toggleRadioPlayPause()
                         }
                         "Müzik devam ediyor."
                     }
                     AutoVoiceCommand.NextMedia -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
-                        viewModel.playAdjacentRadio(viewModel.radioStations.value, 1)
+                        if (com.example.media.AutoWebMediaBridge.isWebActive) {
+                            com.example.media.AutoWebMediaBridge.executeAction(com.example.media.WebMediaAction.NEXT)
+                        } else {
+                            viewModel.playAdjacentRadio(viewModel.radioStations.value, 1)
+                        }
                         "Sonraki parça."
                     }
                     AutoVoiceCommand.PreviousMedia -> {
+                        keepsRadioPaused = true
                         wasRadioPlayingBeforePhoneVoice = false
-                        viewModel.playAdjacentRadio(viewModel.radioStations.value, -1)
+                        if (com.example.media.AutoWebMediaBridge.isWebActive) {
+                            com.example.media.AutoWebMediaBridge.executeAction(com.example.media.WebMediaAction.PREVIOUS)
+                        } else {
+                            viewModel.playAdjacentRadio(viewModel.radioStations.value, -1)
+                        }
                         "Önceki parça."
                     }
                     AutoVoiceCommand.OpenEmergency -> {
@@ -475,6 +502,18 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                 }
                 if (cmd !is AutoVoiceCommand.StopMedia && cmd !is AutoVoiceCommand.PlayRadioStation && cmd !is AutoVoiceCommand.OpenTvChannel) {
                     app.voiceAlertManager.speakExternalRemark(feedback, flush = true)
+                }
+                if (!keepsRadioPaused && wasRadioPlayingBeforePhoneVoice) {
+                    wasRadioPlayingBeforePhoneVoice = false
+                    coroutineScope.launch {
+                        kotlinx.coroutines.delay(400L)
+                        withTimeoutOrNull(4_500L) {
+                            app.voiceAlertManager.duckingActive.first { !it }
+                        }
+                        if (!viewModel.isRadioPlaying.value) {
+                            viewModel.toggleRadioPlayPause()
+                        }
+                    }
                 }
                 feedback
             }
@@ -853,6 +892,7 @@ private fun YolDostuApp(viewModel: MainViewModel) {
                             passengerConfirmed = passengerConfirmed,
                             isFullscreen = isAppFullscreen,
                             initialMode = youtubeInitialMode,
+                            initialQuery = youtubeInitialQuery,
                             onFullscreenChange = { isAppFullscreen = it },
                             onConfirmPassenger = { viewModel.confirmPassengerOverride() },
                             onBack = {

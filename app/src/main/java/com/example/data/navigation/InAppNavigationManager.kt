@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -44,7 +45,7 @@ class InAppNavigationManager(
     private var latestTomTomKey: String = ""
     private var searchJob: Job? = null
     private var routeJob: Job? = null
-    private var lastAnnouncedKey: String? = null
+    private val announcedKeys = LinkedHashSet<String>()
     private var lastRerouteMillis: Long = 0L
 
     init {
@@ -54,13 +55,19 @@ class InAppNavigationManager(
             }
         }
         scope.launch {
-            telemetryHolder.state.collect { telemetry ->
-                val lat = telemetry.lastLatitude ?: return@collect
-                val lon = telemetry.lastLongitude ?: return@collect
-                if (_state.value.activeRoute != null) {
-                    onLocationUpdate(lat, lon)
+            telemetryHolder.state
+                .distinctUntilChanged { old, new ->
+                    old.lastLatitude == new.lastLatitude &&
+                        old.lastLongitude == new.lastLongitude &&
+                        old.accuracyMeters == new.accuracyMeters
                 }
-            }
+                .collect { telemetry ->
+                    val lat = telemetry.lastLatitude ?: return@collect
+                    val lon = telemetry.lastLongitude ?: return@collect
+                    if (_state.value.activeRoute != null) {
+                        onLocationUpdate(lat, lon, telemetry.currentSpeedKmh, telemetry.accuracyMeters)
+                    }
+                }
         }
     }
 
@@ -148,7 +155,7 @@ class InAppNavigationManager(
                 }
                 return@launch
             }
-            lastAnnouncedKey = null
+            announcedKeys.clear()
             val initialProgress = NavigationProgressCalculator.compute(route, startLat, startLon)
             _state.update {
                 it.copy(
@@ -206,7 +213,7 @@ class InAppNavigationManager(
 
     fun cancelRoute() {
         routeJob?.cancel()
-        lastAnnouncedKey = null
+        announcedKeys.clear()
         _state.update {
             it.copy(
                 activeRoute = null,
@@ -219,33 +226,44 @@ class InAppNavigationManager(
         }
     }
 
-    private fun onLocationUpdate(lat: Double, lon: Double) {
+    private fun markAnnounced(key: String): Boolean {
+        if (announcedKeys.contains(key)) return false
+        if (announcedKeys.size >= 24) {
+            val first = announcedKeys.iterator()
+            if (first.hasNext()) {
+                first.next()
+                first.remove()
+            }
+        }
+        announcedKeys.add(key)
+        return true
+    }
+
+    private fun onLocationUpdate(
+        lat: Double,
+        lon: Double,
+        speedKmh: Float = 0f,
+        accuracyMeters: Float? = null
+    ) {
         val route = _state.value.activeRoute ?: return
         val progress = NavigationProgressCalculator.compute(route, lat, lon)
         _state.update { it.copy(progress = progress) }
 
         if (progress.arrived) {
             val key = "arrived_${route.createdAtMillis}"
-            if (lastAnnouncedKey != key) {
-                lastAnnouncedKey = key
+            if (markAnnounced(key)) {
                 voiceAlertManager.speakExternalRemark("${route.destinationName} hedefine ulaştınız.")
             }
             return
         }
 
-        // Voice turn-by-turn announcements at 500m, 150m, 45m
+        // Speed-aware voice turn-by-turn announcements so highway speeds never skip a bucket
         val step = progress.nextStep
         if (step != null && step.instruction.isNotBlank()) {
-            val bucket = when {
-                progress.distanceToNextStepMeters in 350.0..560.0 -> "500"
-                progress.distanceToNextStepMeters in 100.0..200.0 -> "150"
-                progress.distanceToNextStepMeters in 0.0..55.0 -> "45"
-                else -> null
-            }
+            val bucket = pickAnnouncementBucket(progress.distanceToNextStepMeters, speedKmh)
             if (bucket != null) {
                 val key = "${step.latitude}_${step.longitude}_$bucket"
-                if (lastAnnouncedKey != key) {
-                    lastAnnouncedKey = key
+                if (markAnnounced(key)) {
                     val spoken = when (bucket) {
                         "500" -> "500 metre sonra ${step.instruction}"
                         "150" -> "150 metre sonra ${step.instruction}"
@@ -256,14 +274,33 @@ class InAppNavigationManager(
             }
         }
 
-        // Automatic reroute if off-route for real driving (>130m), with 20s cooldown
+        // Gate automatic rerouting on reliable GPS accuracy so tunnel jumps don't cancel routes
+        val accuracyReliable = accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters <= MAX_REROUTE_ACCURACY_METERS
         val now = System.currentTimeMillis()
-        if (progress.offRouteMeters > NavigationProgressCalculator.OFF_ROUTE_THRESHOLD_METERS &&
+        if (accuracyReliable &&
+            progress.offRouteMeters > NavigationProgressCalculator.OFF_ROUTE_THRESHOLD_METERS &&
             !_state.value.isRerouting &&
             now - lastRerouteMillis > 20_000L
         ) {
             lastRerouteMillis = now
             startRouteToCoords(lat, lon, route.destinationLat, route.destinationLon, route.destinationName, isReroute = true)
+        }
+    }
+
+    companion object {
+        const val MAX_REROUTE_ACCURACY_METERS = 50f
+
+        fun pickAnnouncementBucket(distanceMeters: Double, speedKmh: Float): String? {
+            if (!distanceMeters.isFinite() || distanceMeters < 0.0) return null
+            val speedMps = (speedKmh.coerceAtLeast(0f) / 3.6).coerceAtMost(45.0)
+            // Expand upper lead window by ~2.5s of travel so fast highway fixes don't skip buckets
+            val lead = speedMps * 2.5
+            return when {
+                distanceMeters <= 55.0 + (lead * 0.45) -> "45"
+                distanceMeters <= 190.0 + (lead * 0.7) -> "150"
+                distanceMeters <= 560.0 + lead -> "500"
+                else -> null
+            }
         }
     }
 }

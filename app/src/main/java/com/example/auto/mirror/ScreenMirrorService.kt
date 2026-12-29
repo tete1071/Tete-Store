@@ -10,8 +10,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -22,6 +25,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -42,6 +46,15 @@ class ScreenMirrorService : Service() {
     @Volatile
     private var isScreenLocked: Boolean = false
     private var lastFramePushMs: Long = 0L
+    private var lastCaptureW: Int = 0
+    private var lastCaptureH: Int = 0
+
+    // Double-buffered bitmap pool eliminates per-frame allocations & GC churn while keeping Compose reads safe
+    private val fullBitmapPool = arrayOfNulls<Bitmap>(2)
+    private val croppedBitmapPool = arrayOfNulls<Bitmap>(2)
+    private var poolIndex = 0
+    private val srcRect = Rect()
+    private val dstRect = Rect()
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -74,6 +87,22 @@ class ScreenMirrorService : Service() {
         registerScreenReceiverIfNeeded()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val projection = mediaProjection ?: return
+        val handler = captureHandler ?: return
+        val (capW, capH, dpi) = computeCaptureGeometry()
+        if (capW != lastCaptureW || capH != lastCaptureH) {
+            handler.post {
+                runCatching {
+                    reconfigureCaptureSurfaceLocked(projection, capW, capH, dpi, handler)
+                }.onFailure { err ->
+                    Log.w(TAG, "Failed to reconfigure ScreenMirrorService after rotation", err)
+                }
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
@@ -90,7 +119,13 @@ class ScreenMirrorService : Service() {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA)
                 }
 
-                if (!startForegroundSafe() || resultCode != Activity.RESULT_OK || resultData == null) {
+                val fgError = startForegroundSafe()
+                if (fgError != null) {
+                    holder()?.setMirrorError(fgError)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                if (resultCode != Activity.RESULT_OK || resultData == null) {
                     holder()?.setMirrorError("Ekran yakalama izni alınamadı.")
                     stopSelf()
                     return START_NOT_STICKY
@@ -116,8 +151,8 @@ class ScreenMirrorService : Service() {
         super.onDestroy()
     }
 
-    private fun startForegroundSafe(): Boolean {
-        return runCatching {
+    private fun startForegroundSafe(): String? {
+        return try {
             val notif = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(
@@ -129,8 +164,107 @@ class ScreenMirrorService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notif)
             }
-            true
-        }.getOrDefault(false)
+            null
+        } catch (err: Throwable) {
+            Log.e(TAG, "ScreenMirrorService startForeground failed", err)
+            "Ekran yansıtma servisi başlatılamadı (${err.javaClass.simpleName})."
+        }
+    }
+
+    private fun computeCaptureGeometry(): Triple<Int, Int, Int> {
+        val dm = resources.displayMetrics
+        val srcW = dm.widthPixels.coerceAtLeast(360)
+        val srcH = dm.heightPixels.coerceAtLeast(640)
+        val scale = (MAX_CAPTURE_DIMENSION.toFloat() / maxOf(srcW, srcH)).coerceAtMost(1f)
+        val capW = (srcW * scale).toInt().coerceAtLeast(240)
+        val capH = (srcH * scale).toInt().coerceAtLeast(240)
+        return Triple(capW, capH, dm.densityDpi.coerceAtLeast(160))
+    }
+
+    private fun acquireReusableBitmap(pool: Array<Bitmap?>, slot: Int, width: Int, height: Int): Bitmap {
+        val existing = pool[slot]
+        if (existing != null && !existing.isRecycled && existing.width == width && existing.height == height) {
+            return existing
+        }
+        val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        pool[slot] = created
+        return created
+    }
+
+    private fun reconfigureCaptureSurfaceLocked(
+        projection: MediaProjection,
+        capW: Int,
+        capH: Int,
+        densityDpi: Int,
+        handler: Handler
+    ) {
+        val oldReader = imageReader
+        val oldVd = virtualDisplay
+        val appHolder = holder()
+        val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
+        reader.setOnImageAvailableListener({ ir ->
+            val image = runCatching { ir.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+            try {
+                if (isScreenLocked) return@setOnImageAvailableListener
+                val now = System.currentTimeMillis()
+                if (now - lastFramePushMs < MIN_FRAME_INTERVAL_MS) {
+                    return@setOnImageAvailableListener
+                }
+                lastFramePushMs = now
+                val plane = image.planes.firstOrNull() ?: return@setOnImageAvailableListener
+                val buffer = plane.buffer
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                if (pixelStride <= 0) return@setOnImageAvailableListener
+                val rowPadding = rowStride - pixelStride * capW
+                val paddedWidth = capW + (rowPadding / pixelStride)
+                val slot = poolIndex
+                poolIndex = (poolIndex + 1) % 2
+                val fullBitmap = acquireReusableBitmap(fullBitmapPool, slot, paddedWidth, capH)
+                buffer.rewind()
+                fullBitmap.copyPixelsFromBuffer(buffer)
+                val outputBitmap = if (paddedWidth != capW) {
+                    val cropped = acquireReusableBitmap(croppedBitmapPool, slot, capW, capH)
+                    srcRect.set(0, 0, capW, capH)
+                    dstRect.set(0, 0, capW, capH)
+                    Canvas(cropped).drawBitmap(fullBitmap, srcRect, dstRect, null)
+                    cropped
+                } else {
+                    fullBitmap
+                }
+                appHolder?.updateFrame(outputBitmap.asImageBitmap(), capW, capH)
+            } catch (err: Throwable) {
+                Log.w(TAG, "Mirror frame dropped", err)
+            } finally {
+                runCatching { image.close() }
+            }
+        }, handler)
+
+        val vd = if (oldVd != null) {
+            oldVd.resize(capW, capH, densityDpi)
+            oldVd.surface = reader.surface
+            oldVd
+        } else {
+            projection.createVirtualDisplay(
+                "YolDostuMirrorVirtualDisplay",
+                capW,
+                capH,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                handler
+            )
+        }
+        imageReader = reader
+        virtualDisplay = vd
+        lastCaptureW = capW
+        lastCaptureH = capH
+        if (oldReader != null && oldReader !== reader) {
+            runCatching { oldReader.setOnImageAvailableListener(null, null) }
+            runCatching { oldReader.close() }
+        }
+        appHolder?.setMirroringStarted(capW, capH)
     }
 
     private fun startProjection(resultCode: Int, resultData: Intent) {
@@ -139,6 +273,8 @@ class ScreenMirrorService : Service() {
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         val projection = runCatching {
             projectionManager?.getMediaProjection(resultCode, resultData)
+        }.onFailure { err ->
+            Log.e(TAG, "getMediaProjection failed", err)
         }.getOrNull()
 
         if (projection == null) {
@@ -148,13 +284,7 @@ class ScreenMirrorService : Service() {
             return
         }
 
-        val dm = resources.displayMetrics
-        val srcW = dm.widthPixels.coerceAtLeast(360)
-        val srcH = dm.heightPixels.coerceAtLeast(640)
-        val scale = (MAX_CAPTURE_DIMENSION.toFloat() / maxOf(srcW, srcH)).coerceAtMost(1f)
-        val capW = (srcW * scale).toInt().coerceAtLeast(240)
-        val capH = (srcH * scale).toInt().coerceAtLeast(240)
-
+        val (capW, capH, densityDpi) = computeCaptureGeometry()
         val thread = HandlerThread("YolDostuMirrorThread").apply { start() }
         val handler = Handler(thread.looper)
         captureThread = thread
@@ -162,57 +292,13 @@ class ScreenMirrorService : Service() {
 
         runCatching {
             projection.registerCallback(projectionCallback, handler)
-            val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
-            reader.setOnImageAvailableListener({ ir ->
-                val image = runCatching { ir.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
-                try {
-                    if (isScreenLocked) return@setOnImageAvailableListener
-                    val now = System.currentTimeMillis()
-                    if (now - lastFramePushMs < MIN_FRAME_INTERVAL_MS) {
-                        return@setOnImageAvailableListener
-                    }
-                    lastFramePushMs = now
-                    val plane = image.planes.firstOrNull() ?: return@setOnImageAvailableListener
-                    val buffer = plane.buffer
-                    val pixelStride = plane.pixelStride
-                    val rowStride = plane.rowStride
-                    val rowPadding = rowStride - pixelStride * capW
-                    val paddedWidth = capW + (rowPadding / pixelStride)
-                    val fullBitmap = Bitmap.createBitmap(paddedWidth, capH, Bitmap.Config.ARGB_8888)
-                    fullBitmap.copyPixelsFromBuffer(buffer)
-                    val cropped = if (paddedWidth != capW) {
-                        Bitmap.createBitmap(fullBitmap, 0, 0, capW, capH).also {
-                            fullBitmap.recycle()
-                        }
-                    } else {
-                        fullBitmap
-                    }
-                    appHolder?.updateFrame(cropped.asImageBitmap(), capW, capH)
-                } catch (_: Throwable) {
-                    // Ignore transient frame drop
-                } finally {
-                    runCatching { image.close() }
-                }
-            }, handler)
-
-            val vd = projection.createVirtualDisplay(
-                "YolDostuMirrorVirtualDisplay",
-                capW,
-                capH,
-                dm.densityDpi.coerceAtLeast(160),
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.surface,
-                null,
-                handler
-            )
             mediaProjection = projection
-            imageReader = reader
-            virtualDisplay = vd
-            appHolder?.setMirroringStarted(capW, capH)
+            reconfigureCaptureSurfaceLocked(projection, capW, capH, densityDpi, handler)
             if (isScreenLocked) {
                 appHolder?.setScreenLocked(true)
             }
         }.onFailure { err ->
+            Log.e(TAG, "startProjection failed", err)
             appHolder?.setMirrorError(err.localizedMessage ?: "Ekran yansıtma başlatılamadı.")
             stopMirroringInternal()
             stopSelf()
@@ -238,6 +324,11 @@ class ScreenMirrorService : Service() {
         runCatching { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
+        lastCaptureW = 0
+        lastCaptureH = 0
+        // Drop references so GC reclaims buffers cleanly after Compose clears latestFrame
+        for (i in fullBitmapPool.indices) fullBitmapPool[i] = null
+        for (i in croppedBitmapPool.indices) croppedBitmapPool[i] = null
     }
 
     private fun acquireWakeLockSafe() {
@@ -252,6 +343,8 @@ class ScreenMirrorService : Service() {
             if (wakeLock?.isHeld == false) {
                 wakeLock?.acquire(MAX_WAKE_LOCK_MS)
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to acquire mirror WakeLock", err)
         }
     }
 
@@ -260,6 +353,8 @@ class ScreenMirrorService : Service() {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to release mirror WakeLock", err)
         }
     }
 
@@ -334,10 +429,11 @@ class ScreenMirrorService : Service() {
         const val ACTION_STOP = "com.example.auto.mirror.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
+        private const val TAG = "ScreenMirrorService"
         private const val NOTIFICATION_ID = 2002
         private const val MAX_CAPTURE_DIMENSION = 900
-        private const val MIN_FRAME_INTERVAL_MS = 55L
-        private const val MAX_WAKE_LOCK_MS = 4L * 60L * 60L * 1000L
+        private const val MIN_FRAME_INTERVAL_MS = 66L
+        private const val MAX_WAKE_LOCK_MS = 2L * 60L * 60L * 1000L
 
         fun start(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenMirrorService::class.java).apply {

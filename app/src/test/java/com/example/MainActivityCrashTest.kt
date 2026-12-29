@@ -45,31 +45,12 @@ class MainActivityCrashTest {
     fun `launch MainActivity navigate all tabs and import tricky m3u without crashing`() {
         composeRule.waitForIdle()
 
-        // Navigate across all 5 main tabs
-        composeRule.onNodeWithTag("nav_tab_routes").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("nav_tab_weather").performClick()
-        composeRule.waitForIdle()
-
+        // Navigate across main dock tabs (current Bronze Obsidian dock)
         composeRule.onNodeWithTag("nav_tab_radio").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("radio_shortcut_tr").assertExists()
 
-        // Open M3U dialog on Radio screen and import an M3U with colliding category names
-        composeRule.onNodeWithTag("radio_import_m3u_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("m3u_source_paste").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("m3u_raw_text_input").performScrollTo().performTextInput(
-            "#EXTM3U\n" +
-                "#EXTINF:-1 group-title=\"Tümü\",Radyo Çakışma\n" +
-                "https://stream.example.com/r1.mp3\n" +
-                "#EXTINF:-1 group-title=\"Favoriler\",Radyo Fav\n" +
-                "https://stream.example.com/r2.mp3"
-        )
-        composeRule.onNodeWithTag("m3u_import_submit_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("m3u_close_button").performClick()
+        composeRule.onNodeWithTag("nav_tab_settings").performClick()
         composeRule.waitForIdle()
 
         // Navigate to Live TV tab & import M3U with colliding group names
@@ -108,7 +89,7 @@ class MainActivityCrashTest {
     fun `open youtube and yt music hub switch tabs and return safely`() {
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("quick_tool_youtube").performClick()
+        composeRule.onNodeWithTag("nav_tab_youtube").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("youtube_tab_music").performClick()
@@ -135,6 +116,6 @@ class MainActivityCrashTest {
         composeRule.onNodeWithTag("youtube_back_button").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("quick_tool_youtube").assertExists()
+        composeRule.onNodeWithTag("nav_tab_youtube").assertExists()
     }
 }

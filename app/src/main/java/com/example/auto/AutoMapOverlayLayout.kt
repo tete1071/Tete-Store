@@ -268,7 +268,10 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
-    LaunchedEffect(useGoogleMaps, isGoogleMapReady) {
+    var mapRetryCount by remember { mutableIntStateOf(0) }
+    var googleRetryCount by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(useGoogleMaps, isGoogleMapReady, googleRetryCount) {
         if (useGoogleMaps && !isGoogleMapReady) {
             delay(10_000L)
             if (!isGoogleMapReady) {
@@ -277,12 +280,31 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
-    LaunchedEffect(useGoogleMaps, useFallbackMap, is3DMapReady) {
+    // Retry Google Maps later if it failed transiently while offline/in tunnel (max 3 times)
+    LaunchedEffect(googleMapFailed, googleRetryCount) {
+        if (hasGoogleMapsKey && googleMapFailed && googleRetryCount < 3) {
+            delay(30_000L)
+            googleRetryCount++
+            googleMapFailed = false
+        }
+    }
+
+    LaunchedEffect(useGoogleMaps, useFallbackMap, is3DMapReady, mapRetryCount) {
         if (!useGoogleMaps && !useFallbackMap && !is3DMapReady) {
             delay(8_000L)
             if (!is3DMapReady) {
                 useFallbackMap = true
             }
+        }
+    }
+
+    // Periodically retry OpenFreeMap 3D when signal returns instead of locking fallback forever
+    LaunchedEffect(useGoogleMaps, useFallbackMap, mapRetryCount) {
+        if (!useGoogleMaps && useFallbackMap && mapRetryCount < 5) {
+            delay(25_000L)
+            mapRetryCount++
+            is3DMapReady = false
+            useFallbackMap = false
         }
     }
 
@@ -816,11 +838,7 @@ fun AutoMapOverlayHomeLayout(
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     val dotColor by animateColorAsState(
-                        targetValue = when {
-                            isMediaPlaying && useWebMedia -> Color(0xFFFF5A5F)
-                            isMediaPlaying -> Color(0xFFFF5A5F)
-                            else -> Color(0xFF9C938B)
-                        },
+                        targetValue = if (isMediaPlaying) Color(0xFFFF5A5F) else Color(0xFF9C938B),
                         animationSpec = tween(220),
                         label = "map_overlay_media_dot"
                     )
@@ -1411,43 +1429,6 @@ private fun AutoMenuQuickChip(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 12.sp,
                 color = BronzeWarmWhite,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun OverlayMediaSourcePill(
-    label: String,
-    active: Boolean,
-    activeColor: Color,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (active) activeColor.copy(alpha = 0.26f) else Color(0xFF181410).copy(alpha = 0.62f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (active) activeColor.copy(alpha = 0.78f) else BronzeWarmWhite.copy(alpha = 0.20f)
-        ),
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(34.dp)
-            .testTag(testTag)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 11.dp)
-        ) {
-            Text(
-                text = label,
-                fontFamily = DisplayFontFamily,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 11.sp,
-                color = if (active) BronzeWarmWhite else BronzeWarmWhite.copy(alpha = 0.78f),
                 maxLines = 1
             )
         }

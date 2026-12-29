@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -99,11 +100,14 @@ fun AutoGoogleMap3DView(
     var smoothedHeading by remember { mutableStateOf(0f) }
 
     var vehicleIcon by remember { mutableStateOf<BitmapDescriptor?>(null) }
+    val poiIconCache = remember { HashMap<PoiCategory, BitmapDescriptor>() }
 
     LaunchedEffect(googleMapRef, accentColorInt) {
         if (googleMapRef != null) {
             vehicleIcon = runCatching {
                 createVehicleArrowBitmapDescriptor(accentColorInt)
+            }.onFailure { err ->
+                Log.w("AutoGoogleMap3D", "Failed to build vehicle icon", err)
             }.getOrNull()
         }
     }
@@ -121,7 +125,8 @@ fun AutoGoogleMap3DView(
                 .scrollGesturesEnabled(true)
                 .zoomGesturesEnabled(true)
             MapView(context, opts)
-        }.onFailure {
+        }.onFailure { err ->
+            Log.e("AutoGoogleMap3D", "Failed to initialize Google MapView", err)
             latestOnMapError()
         }.getOrNull()
     }
@@ -341,14 +346,16 @@ fun AutoGoogleMap3DView(
         }
     }
 
-    // Render interactive POI markers
+    // Render interactive POI markers using cached category icons
     LaunchedEffect(googleMapRef, pois) {
         val map = googleMapRef ?: return@LaunchedEffect
         poiMarkers.keys.forEach { it.remove() }
         val nextMap = LinkedHashMap<Marker, NearbyPoi>(pois.size)
         pois.take(36).forEach { poi ->
             if (!poi.latitude.isFinite() || !poi.longitude.isFinite()) return@forEach
-            val icon = createPoiBadgeDescriptor(context, poi.category)
+            val icon = poiIconCache.getOrPut(poi.category) {
+                createPoiBadgeDescriptor(context, poi.category)
+            }
             val m = map.addMarker(
                 MarkerOptions()
                     .position(LatLng(poi.latitude, poi.longitude))

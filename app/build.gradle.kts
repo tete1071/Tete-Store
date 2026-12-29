@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.applet.tgskwu"
     minSdk = 24
     targetSdk = 36
-    versionCode = 91
-    versionName = "91.0"
+    versionCode = 92
+    versionName = "92.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -74,6 +74,16 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+}
+
+// Secrets Gradle Plugin injects MAPS_API_KEY into app manifests, but AGP unit-test manifest
+// merging runs separately and requires a placeholder value so Robolectric tests can execute.
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]
+      ?.manifestPlaceholders
+      ?.put("MAPS_API_KEY", "MAPS_API_KEY_DEFAULT_VALUE")
+  }
 }
 
 // Allow CI builds (e.g. GitHub Actions) to succeed with a warning if google-services.json

@@ -70,11 +70,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,16 +102,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.example.R
+import com.example.YolDostuApplication
 import com.example.data.local.AutoHomeLayout
 import com.example.data.local.AutoRightPanelMode
 import com.example.data.local.AutoWallpaperStyle
@@ -1836,6 +1845,13 @@ fun AutoSplitPipOverlay(
             AutoPipMode.TV -> {
                 val context = LocalContext.current
                 val streamUrl = activeChannel?.streamUrl
+                var pipBuffering by remember(streamUrl) { mutableStateOf(true) }
+                var pipError by remember(streamUrl) { mutableStateOf<String?>(null) }
+                var pipRetryTick by remember(streamUrl) { mutableIntStateOf(0) }
+                val app = remember(context) { context.applicationContext as? YolDostuApplication }
+                val isAssistantDucked by (app?.voiceAlertManager?.duckingActive?.collectAsStateWithLifecycle()
+                    ?: remember { mutableStateOf(false) })
+
                 val miniPlayer = remember(context) {
                     runCatching {
                         ExoPlayer.Builder(context)
@@ -1843,6 +1859,8 @@ fun AutoSplitPipOverlay(
                                 DefaultMediaSourceFactory(
                                     DefaultHttpDataSource.Factory()
                                         .setUserAgent("YolDostu/1.0")
+                                        .setConnectTimeoutMs(12_000)
+                                        .setReadTimeoutMs(15_000)
                                         .setAllowCrossProtocolRedirects(true)
                                 )
                             )
@@ -1856,9 +1874,14 @@ fun AutoSplitPipOverlay(
                             .build()
                     }.getOrNull()
                 }
-                LaunchedEffect(streamUrl, miniPlayer) {
+                LaunchedEffect(isAssistantDucked, miniPlayer) {
+                    miniPlayer?.volume = if (isAssistantDucked) 0.22f else 1f
+                }
+                LaunchedEffect(streamUrl, miniPlayer, pipRetryTick) {
                     val player = miniPlayer ?: return@LaunchedEffect
                     if (!streamUrl.isNullOrBlank()) {
+                        pipError = null
+                        pipBuffering = true
                         runCatching {
                             val item = MediaItem.Builder()
                                 .setUri(streamUrl)
@@ -1867,12 +1890,34 @@ fun AutoSplitPipOverlay(
                             player.setMediaItem(item)
                             player.prepare()
                             player.playWhenReady = true
+                        }.onFailure { err ->
+                            pipBuffering = false
+                            pipError = "Yayın başlatılamadı (${err.localizedMessage ?: "Hata"})"
                         }
+                    } else {
+                        pipBuffering = false
                     }
                 }
                 DisposableEffect(miniPlayer) {
+                    val listener = object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            pipBuffering = playbackState == Player.STATE_BUFFERING
+                            if (playbackState == Player.STATE_READY) {
+                                pipError = null
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            pipBuffering = false
+                            pipError = "Yayın kesildi (${error.errorCodeName})"
+                        }
+                    }
+                    miniPlayer?.addListener(listener)
                     onDispose {
-                        runCatching { miniPlayer?.release() }
+                        runCatching {
+                            miniPlayer?.removeListener(listener)
+                            miniPlayer?.release()
+                        }
                     }
                 }
 
@@ -1899,6 +1944,42 @@ fun AutoSplitPipOverlay(
                                 update = { (it as? PlayerView)?.player = miniPlayer },
                                 modifier = Modifier.fillMaxSize()
                             )
+                            if (pipBuffering && pipError == null) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = accents.cyan,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            } else if (pipError != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.78f))
+                                        .padding(8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = pipError.orEmpty(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            maxLines = 2,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        TextButton(onClick = { pipRetryTick++ }) {
+                                            Text("Tekrar Dene", color = accents.cyan)
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(

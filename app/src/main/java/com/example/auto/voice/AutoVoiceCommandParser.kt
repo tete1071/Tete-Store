@@ -227,7 +227,13 @@ object AutoVoiceCommandParser {
                 AutoVoiceCommand.OpenMapFullscreen
             (norm.contains("spor") || norm.contains("g force") || norm.contains("gforce")) && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_SPORT)
-            norm.contains("hava") && (norm.contains("ekran") || norm.contains("sayfa") || (hasActionVerb && !norm.contains("nasil"))) ->
+            norm.contains("hava") && (
+                norm == "hava" ||
+                    norm == "hava durumu" ||
+                    norm.contains("ekran") ||
+                    norm.contains("sayfa") ||
+                    (hasActionVerb && !norm.contains("nasil"))
+                ) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_WEATHER)
             norm.contains("radyo") && (hasActionVerb || wordCount <= 2) ->
                 AutoVoiceCommand.OpenScreen(AutoDashboardScreen.TAB_RADIO)

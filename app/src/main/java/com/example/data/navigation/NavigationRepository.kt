@@ -1,5 +1,6 @@
 package com.example.data.navigation
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -196,13 +197,20 @@ class NavigationRepository {
                         val lat = pt.optDouble("latitude", Double.NaN)
                         val lon = pt.optDouble("longitude", Double.NaN)
                         if (!lat.isFinite() || !lon.isFinite()) continue
+                        val currentOffset = inst.optDouble("routeOffsetInMeters", 0.0)
+                        val nextOffset = if (i + 1 < instructions.length()) {
+                            instructions.optJSONObject(i + 1)?.optDouble("routeOffsetInMeters", distanceMeters) ?: distanceMeters
+                        } else {
+                            distanceMeters
+                        }
+                        val stepLength = computeTomTomStepDistanceMeters(currentOffset, nextOffset)
                         val message = inst.optString("message").ifBlank { inst.optString("street") }
                         val maneuverRaw = inst.optString("maneuver", "STRAIGHT")
                         val (mType, mMod) = mapTomTomManeuver(maneuverRaw)
                         steps.add(
                             RouteStep(
                                 instruction = message.ifBlank { "Devam edin" },
-                                distanceMeters = inst.optDouble("routeOffsetInMeters", 0.0),
+                                distanceMeters = stepLength,
                                 latitude = lat,
                                 longitude = lon,
                                 maneuverType = mType,
@@ -226,6 +234,8 @@ class NavigationRepository {
                     isTrafficAware = true
                 )
             }
+        }.onFailure { err ->
+            Log.w("NavigationRepository", "TomTom routing failed", err)
         }.getOrNull()
     }
 
@@ -306,6 +316,8 @@ class NavigationRepository {
                     isTrafficAware = false
                 )
             }
+        }.onFailure { err ->
+            Log.w("NavigationRepository", "OSRM routing failed", err)
         }.getOrNull()
     }
 
@@ -323,6 +335,13 @@ class NavigationRepository {
             m.contains("BEAR_RIGHT") || m.contains("KEEP_RIGHT") -> "turn" to "slight right"
             m.contains("MAKE_UTURN") -> "turn" to "uturn"
             else -> "continue" to ""
+        }
+    }
+
+    companion object {
+        fun computeTomTomStepDistanceMeters(currentOffsetMeters: Double, nextOffsetMeters: Double): Double {
+            if (!currentOffsetMeters.isFinite() || !nextOffsetMeters.isFinite()) return 0.0
+            return (nextOffsetMeters - currentOffsetMeters).coerceAtLeast(0.0)
         }
     }
 }

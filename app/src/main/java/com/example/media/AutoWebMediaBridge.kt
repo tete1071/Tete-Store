@@ -201,7 +201,7 @@ object AutoWebMediaBridge {
         when (action) {
             WebMediaAction.PLAY -> {
                 _pauseRadioRequests.tryEmit(Unit)
-                _state.update { it.copy(target = ActiveMediaTarget.WEB_BROWSER, isPlaying = true) }
+                _state.update { it.copy(target = ActiveMediaTarget.WEB_BROWSER) }
             }
             WebMediaAction.PAUSE -> {
                 _state.update { it.copy(isPlaying = false) }
@@ -210,7 +210,7 @@ object AutoWebMediaBridge {
                 val willPlay = !_state.value.isPlaying
                 if (willPlay) {
                     _pauseRadioRequests.tryEmit(Unit)
-                    _state.update { it.copy(target = ActiveMediaTarget.WEB_BROWSER, isPlaying = true) }
+                    _state.update { it.copy(target = ActiveMediaTarget.WEB_BROWSER) }
                 } else {
                     _state.update { it.copy(isPlaying = false) }
                 }
@@ -357,8 +357,10 @@ object AutoWebMediaJs {
                     el.__ydPrevMuted = el.muted;
                     el.__ydPrevVol = typeof el.volume === 'number' ? el.volume : 1;
                     el.__ydDucked = true;
-                    el.muted = true;
-                    el.volume = 0;
+                    // Gentle ducking (22%) instead of abrupt hard mute
+                    if (!el.muted) {
+                        el.volume = Math.min(el.__ydPrevVol, 0.22);
+                    }
                 });
             } catch (e) {}
         })();
@@ -485,7 +487,7 @@ object AutoWebMediaJs {
                 dispatchShiftKey('N', 'KeyN', 78);
                 var media = Array.prototype.slice.call(document.querySelectorAll('video, audio'));
                 var target = media.find(function(el) { return !el.paused; }) || media[0];
-                if (target && isFinite(target.duration) && target.duration > 1) {
+                if (target && isFinite(target.duration) && target.duration > 5) {
                     target.currentTime = Math.max(0, target.duration - 0.3);
                     return 'seek';
                 }

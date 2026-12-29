@@ -1,5 +1,6 @@
 package com.example.data.poi
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,20 +96,8 @@ class OverpassPoiRepository {
                     append("node[\"amenity\"=\"pharmacy\"](around:$radiusMeters,$lat,$lon);")
                     append(");out 80;")
                 }
-
-                val request = Request.Builder()
-                    .url(OVERPASS_URL)
-                    .header("User-Agent", "YolDostuAndroid/1.0")
-                    .post("data=${java.net.URLEncoder.encode(query, "UTF-8")}".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-                    .build()
-
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("Sunucu hatası (${response.code})")
-                    }
-                    val body = response.body?.string().orEmpty()
-                    parseOverpassJson(body, lat, lon)
-                }
+                val body = executeOverpassWithFailover(query)
+                parseOverpassJson(body, lat, lon)
             }
         }
 
@@ -120,6 +109,7 @@ class OverpassPoiRepository {
                 _state.value = PoiUiState.Success(items = items, updatedAtMillis = now)
             },
             onFailure = { error ->
+                Log.w("OverpassPoiRepo", "fetchNearbyPois failed", error)
                 _state.value = PoiUiState.Error(
                     error.message ?: "Yakın noktalar alınamadı, internet bağlantınızı kontrol edin."
                 )
@@ -129,11 +119,14 @@ class OverpassPoiRepository {
 
     /**
      * Fetches current street name and OSM maxspeed tag near the vehicle coordinates.
-     * Throttled so moving > 45m AND >= 16s elapsed before sending a new Overpass request.
+     * Throttled with mirror failover and stale-entry expiry (2 min).
      */
     suspend fun fetchRoadInfo(lat: Double, lon: Double): RoadSpeedInfo? {
         if (!lat.isFinite() || !lon.isFinite()) return lastRoadInfo
         val now = System.currentTimeMillis()
+        if (lastRoadInfo != null && (now - lastRoadFetchMillis) > ROAD_INFO_STALE_MS) {
+            lastRoadInfo = null
+        }
         val prevLat = lastRoadLat
         val prevLon = lastRoadLon
         if (prevLat != null && prevLon != null) {
@@ -149,18 +142,10 @@ class OverpassPoiRepository {
         val fetched = withContext(Dispatchers.IO) {
             runCatching {
                 val query = "[out:json][timeout:8];way(around:38,$lat,$lon)[\"highway\"][\"name\"];out tags 5;"
-                val request = Request.Builder()
-                    .url(OVERPASS_URL)
-                    .header("User-Agent", "YolDostuAndroid/1.0")
-                    .post(
-                        "data=${java.net.URLEncoder.encode(query, "UTF-8")}"
-                            .toRequestBody("application/x-www-form-urlencoded".toMediaType())
-                    )
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@runCatching null
-                    parseRoadSpeedInfo(response.body?.string().orEmpty())
-                }
+                val body = executeOverpassWithFailover(query)
+                parseRoadSpeedInfo(body)
+            }.onFailure { err ->
+                Log.w("OverpassPoiRepo", "fetchRoadInfo failed on all mirrors", err)
             }.getOrNull()
         }
         if (fetched != null) {
@@ -171,8 +156,41 @@ class OverpassPoiRepository {
         return lastRoadInfo
     }
 
+    private fun executeOverpassWithFailover(query: String): String {
+        val encoded = "data=${java.net.URLEncoder.encode(query, "UTF-8")}"
+        val mediaType = "application/x-www-form-urlencoded".toMediaType()
+        var lastError: Throwable? = null
+        for (url in OVERPASS_URLS) {
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "YolDostuAndroid/1.0")
+                    .post(encoded.toRequestBody(mediaType))
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val body = response.body?.string().orEmpty()
+                        if (body.isNotBlank()) return body
+                    } else {
+                        lastError = IllegalStateException("Sunucu hatası (${response.code}) - $url")
+                        Log.w("OverpassPoiRepo", "Overpass mirror HTTP ${response.code}: $url")
+                    }
+                }
+            } catch (err: Throwable) {
+                lastError = err
+                Log.w("OverpassPoiRepo", "Overpass mirror error: $url", err)
+            }
+        }
+        throw lastError ?: IllegalStateException("Overpass sunucularına ulaşılamadı")
+    }
+
     companion object {
-        private const val OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+        private val OVERPASS_URLS = listOf(
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        )
+        private const val ROAD_INFO_STALE_MS = 120_000L
 
         fun parseOverpassJson(jsonStr: String, originLat: Double, originLon: Double): List<NearbyPoi> {
             if (jsonStr.isBlank()) return emptyList()
