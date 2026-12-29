@@ -245,12 +245,9 @@ fun AutoMapOverlayHomeLayout(
 
     val liveSpeed = telemetry.currentSpeedKmh
     val goldHex = remember(gold) { String.format(Locale.US, "#%06X", 0xFFFFFF and gold.toArgb()) }
-    val hasGoogleMapsKey = remember { isGoogleMapsKeyConfigured() }
-    var googleMapFailed by remember { mutableStateOf(false) }
-    var isGoogleMapReady by remember { mutableStateOf(false) }
-    val useGoogleMaps = hasGoogleMapsKey && !googleMapFailed
     var useFallbackMap by remember { mutableStateOf(false) }
     var is3DMapReady by remember { mutableStateOf(false) }
+    var mapRetryCount by remember { mutableIntStateOf(0) }
     var recenterTick by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
     var menuInteractionTick by remember { mutableIntStateOf(0) }
@@ -268,39 +265,19 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
-    var mapRetryCount by remember { mutableIntStateOf(0) }
-    var googleRetryCount by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(useGoogleMaps, isGoogleMapReady, googleRetryCount) {
-        if (useGoogleMaps && !isGoogleMapReady) {
-            delay(10_000L)
-            if (!isGoogleMapReady) {
-                googleMapFailed = true
-            }
-        }
-    }
-
-    // Retry Google Maps later if it failed transiently while offline/in tunnel (max 3 times)
-    LaunchedEffect(googleMapFailed, googleRetryCount) {
-        if (hasGoogleMapsKey && googleMapFailed && googleRetryCount < 3) {
-            delay(30_000L)
-            googleRetryCount++
-            googleMapFailed = false
-        }
-    }
-
-    LaunchedEffect(useGoogleMaps, useFallbackMap, is3DMapReady, mapRetryCount) {
-        if (!useGoogleMaps && !useFallbackMap && !is3DMapReady) {
-            delay(8_000L)
+    // If 3D WebGL map hasn't reported ready within 9s, show the cached OSM/CARTO map seamlessly
+    LaunchedEffect(useFallbackMap, is3DMapReady, mapRetryCount) {
+        if (!useFallbackMap && !is3DMapReady) {
+            delay(9_000L)
             if (!is3DMapReady) {
                 useFallbackMap = true
             }
         }
     }
 
-    // Periodically retry OpenFreeMap 3D when signal returns instead of locking fallback forever
-    LaunchedEffect(useGoogleMaps, useFallbackMap, mapRetryCount) {
-        if (!useGoogleMaps && useFallbackMap && mapRetryCount < 5) {
+    // Periodically retry OpenFreeMap 3D when connection returns (max 5 retries)
+    LaunchedEffect(useFallbackMap, mapRetryCount) {
+        if (useFallbackMap && mapRetryCount < 5) {
             delay(25_000L)
             mapRetryCount++
             is3DMapReady = false
@@ -328,27 +305,8 @@ fun AutoMapOverlayHomeLayout(
         val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
-        // Layer 1: Native Google Maps 3D (when MAPS_API_KEY configured) with automatic fallback to polished 3D OpenFreeMap
-        if (useGoogleMaps) {
-            AutoGoogleMap3DView(
-                currentLat = telemetry.lastLatitude,
-                currentLon = telemetry.lastLongitude,
-                bearingDegrees = telemetry.bearingDegrees,
-                headingUp = headingUp,
-                navigationRoute = navState.activeRoute?.points.orEmpty(),
-                accentColorInt = gold.toArgb(),
-                isNightTheme = isNightTheme,
-                trafficEnabled = trafficEnabled,
-                pois = filteredPois,
-                onPoiSelected = { poi ->
-                    actions?.onStartNavigationToPoi(poi)
-                },
-                recenterTick = recenterTick,
-                onMapReady = { isGoogleMapReady = true },
-                onMapError = { googleMapFailed = true },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (!useFallbackMap) {
+        // Layer 1: Free, zero-API-key 3D OpenFreeMap vector map + cached CARTO/OSM instant underlay
+        if (!useFallbackMap) {
             AutoOpenFreeMap3DView(
                 currentLat = telemetry.lastLatitude,
                 currentLon = telemetry.lastLongitude,
@@ -367,12 +325,10 @@ fun AutoMapOverlayHomeLayout(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        val showUnderlayCanvas = (useGoogleMaps && !isGoogleMapReady) ||
-            (!useGoogleMaps && (useFallbackMap || !is3DMapReady))
-        if (showUnderlayCanvas) {
+        if (useFallbackMap || !is3DMapReady) {
             RoutePathCanvas(
                 points = telemetry.livePoints,
-                tileStyle = tileStyle,
+                tileStyle = if (isNightTheme) MapTileStyle.DARK else MapTileStyle.STANDARD,
                 interactive = true,
                 speedLimitKmh = telemetry.speedLimitKmh,
                 currentLat = telemetry.lastLatitude,

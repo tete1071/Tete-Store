@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.applet.tgskwu"
     minSdk = 24
     targetSdk = 36
-    versionCode = 108
-    versionName = "108.0"
+    versionCode = 113
+    versionName = "113.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -76,15 +76,6 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-// Secrets Gradle Plugin injects MAPS_API_KEY into app manifests, but AGP unit-test manifest
-// merging runs separately and requires a placeholder value so Robolectric tests can execute.
-androidComponents {
-  onVariants(selector().all()) { variant ->
-    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]
-      ?.manifestPlaceholders
-      ?.put("MAPS_API_KEY", "MAPS_API_KEY_DEFAULT_VALUE")
-  }
-}
 
 // Allow CI builds (e.g. GitHub Actions) to succeed with a warning if google-services.json
 // is not committed; when present, Firebase and Google Sign-In are configured normally.
@@ -138,7 +129,7 @@ dependencies {
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   implementation(libs.play.services.location)
-  implementation(libs.play.services.maps)
+  // implementation(libs.play.services.maps)
   implementation(libs.retrofit)
   implementation(libs.androidx.car.app)
   implementation(libs.androidx.car.app.projected)
