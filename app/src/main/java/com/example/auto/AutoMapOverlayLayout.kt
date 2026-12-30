@@ -16,7 +16,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -87,13 +86,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -116,7 +113,6 @@ import com.example.location.SolarCalculator
 import com.example.location.TelemetryState
 import com.example.media.ActiveMediaTarget
 import com.example.media.AutoWebMediaBridge
-import com.example.media.WebArtworkLoader
 import com.example.media.WebMediaAction
 import com.example.media.WebMediaState
 import com.example.ui.components.RoutePathCanvas
@@ -143,7 +139,7 @@ import kotlin.math.sin
  * - Automatic NOAA solar Day/Night switching (manual cinemaNightMode forces night)
  * - Top-left translucent "Nereye?" route builder pill + 6s auto-hiding quick menu with POI pins & parking saver
  * - Live road name & OSM maxspeed pill
- * - Left frosted scrim with soft album-art glow, source tabs, interactive seek bar & round media controls
+ * - Left frosted scrim with source tabs, interactive seek bar & round media controls
  * - Bottom-right enlarged translucent circular obsidian-glass speedometer gauge + GPS/tunnel quality indicator
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -202,16 +198,6 @@ fun AutoMapOverlayHomeLayout(
 
     val useWebMedia = webMediaState.target == ActiveMediaTarget.WEB_BROWSER &&
         (webMediaState.hasLoadedSession || webMediaState.isPlaying || webMediaState.title.isNotBlank())
-
-    // Load album artwork bitmap softly for ambient backdrop glow behind media controls
-    var artworkBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(useWebMedia, webMediaState.artworkUrl) {
-        artworkBitmap = if (useWebMedia && webMediaState.artworkUrl.startsWith("http")) {
-            WebArtworkLoader.load(webMediaState.artworkUrl)
-        } else {
-            null
-        }
-    }
 
     val mediaSourceLabel = when {
         useWebMedia && webMediaState.isMusic -> "MÜZİK"
@@ -373,25 +359,7 @@ fun AutoMapOverlayHomeLayout(
             )
         }
 
-        // Layer 2: Soft ambient album-art glow on the left overlay corner (only when YT/YT Music artwork loaded)
-        artworkBitmap?.let { art ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth(0.46f)
-                    .fillMaxHeight(0.76f)
-                    .alpha(0.30f)
-            ) {
-                Image(
-                    bitmap = art,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-
-        // Layer 2b: Seamless warm obsidian-espresso horizontal scrim on left + whisper-thin top vignette
+        // Layer 2: Seamless warm obsidian-espresso horizontal scrim on left + whisper-thin top vignette
         Box(
             modifier = Modifier
                 .fillMaxSize()
