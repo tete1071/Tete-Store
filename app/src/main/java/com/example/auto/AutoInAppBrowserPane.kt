@@ -420,29 +420,50 @@ fun AutoPersistentBrowserOverlay(
                 onAction = { action ->
                     wv.post {
                         runCatching {
-                            wv.evaluateJavascript(AutoWebMediaJs.jsForAction(action), null)
-                            if (action == WebMediaAction.NEXT || action == WebMediaAction.PREVIOUS) {
-                                wv.postDelayed({
-                                    runCatching {
-                                        wv.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
-                                            val parsed = AutoWebMediaJs.parsePollDetails(raw) ?: return@evaluateJavascript
-                                            val effTitle = parsed.title.ifBlank { pageTitle }
-                                            if (parsed.title.isNotBlank() && parsed.title != pageTitle) {
-                                                pageTitle = parsed.title
-                                            }
-                                            AutoWebMediaBridge.updateWebStatus(
-                                                isMusic = activeIsMusic,
-                                                isPlaying = parsed.isPlaying,
-                                                title = effTitle,
-                                                url = currentUrl.ifBlank { homeUrl },
-                                                hasLoadedSession = true,
-                                                positionMs = parsed.positionMs,
-                                                durationMs = parsed.durationMs,
-                                                artworkUrl = parsed.artworkUrl
-                                            )
+                            val pollStatusNow: () -> Unit = {
+                                runCatching {
+                                    wv.evaluateJavascript(AutoWebMediaJs.POLL_STATUS) { raw ->
+                                        val parsed = AutoWebMediaJs.parsePollDetails(raw) ?: return@evaluateJavascript
+                                        val effTitle = parsed.title.ifBlank { pageTitle }
+                                        if (parsed.title.isNotBlank() && parsed.title != pageTitle) {
+                                            pageTitle = parsed.title
                                         }
+                                        AutoWebMediaBridge.updateWebStatus(
+                                            isMusic = activeIsMusic,
+                                            isPlaying = parsed.isPlaying,
+                                            title = effTitle,
+                                            url = currentUrl.ifBlank { homeUrl },
+                                            hasLoadedSession = true,
+                                            positionMs = parsed.positionMs,
+                                            durationMs = parsed.durationMs,
+                                            artworkUrl = parsed.artworkUrl
+                                        )
                                     }
-                                }, 650L)
+                                }
+                            }
+                            val isSkip = action == WebMediaAction.NEXT || action == WebMediaAction.PREVIOUS
+                            wv.evaluateJavascript(AutoWebMediaJs.jsForAction(action)) { rawResult ->
+                                val result = rawResult?.trim('"').orEmpty()
+                                if (isSkip) {
+                                    Log.d("AutoInAppBrowser", "Skip $action -> $result")
+                                    if (result == "btn" || result == "key") {
+                                        wv.postDelayed({
+                                            runCatching {
+                                                wv.evaluateJavascript(
+                                                    AutoWebMediaJs.verifyOrFallbackSkipJs(action == WebMediaAction.NEXT)
+                                                ) { fbRes ->
+                                                    Log.d("AutoInAppBrowser", "Skip verify $action -> ${fbRes?.trim('"')}")
+                                                    pollStatusNow()
+                                                }
+                                            }
+                                        }, 850L)
+                                    }
+                                }
+                            }
+                            if (isSkip) {
+                                wv.postDelayed(pollStatusNow, 450L)
+                                wv.postDelayed(pollStatusNow, 1_150L)
+                                wv.postDelayed(pollStatusNow, 2_100L)
                             }
                         }
                     }
@@ -1592,9 +1613,9 @@ fun AutoPersistentBrowserOverlay(
                             }
                         },
                         update = { view ->
-                            // Prevent parked WebView from stealing focus or input while invisible
+                            // Prevent parked WebView from stealing touch/focus while staying enabled for JS media controls
                             val interactive = isVisible && !isHtmlFullscreenVisible
-                            view.isEnabled = interactive
+                            view.isEnabled = true
                             view.isClickable = interactive
                             view.isFocusable = interactive
                             view.isFocusableInTouchMode = interactive
