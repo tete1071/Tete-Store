@@ -265,25 +265,32 @@ fun AutoMapOverlayHomeLayout(
         }
     }
 
-    // If 3D WebGL map hasn't reported ready within 9s, show the cached OSM/CARTO map seamlessly
+    // If 3D WebGL map hasn't reported ready within 10s, show the cached OSM map seamlessly
     LaunchedEffect(useFallbackMap, is3DMapReady, mapRetryCount) {
         if (!useFallbackMap && !is3DMapReady) {
-            delay(9_000L)
+            delay(10_000L)
             if (!is3DMapReady) {
                 useFallbackMap = true
             }
         }
     }
 
-    // Periodically retry OpenFreeMap 3D when connection returns (max 5 retries)
+    // Progressively retry OpenFreeMap 3D when connection returns (30s -> 60s -> 120s, max 3 retries)
     LaunchedEffect(useFallbackMap, mapRetryCount) {
-        if (useFallbackMap && mapRetryCount < 5) {
-            delay(25_000L)
+        if (useFallbackMap && mapRetryCount < 3) {
+            val backoffMs = 30_000L shl mapRetryCount
+            delay(backoffMs)
             mapRetryCount++
             is3DMapReady = false
             useFallbackMap = false
         }
     }
+
+    val map3DAlpha by animateFloatAsState(
+        targetValue = if (!useFallbackMap && is3DMapReady) 1f else 0.01f,
+        animationSpec = tween(durationMillis = 360),
+        label = "auto_3d_map_alpha"
+    )
 
     val togglePoiFilter: (PoiCategory) -> Unit = { cat ->
         menuInteractionTick++
@@ -305,26 +312,7 @@ fun AutoMapOverlayHomeLayout(
         val leftOverlayMaxWidth = (maxWidth * 0.40f).coerceIn(220.dp, 360.dp)
         val isCompactHeight = maxHeight < 300.dp
 
-        // Layer 1: Free, zero-API-key 3D OpenFreeMap vector map + cached CARTO/OSM instant underlay
-        if (!useFallbackMap) {
-            AutoOpenFreeMap3DView(
-                currentLat = telemetry.lastLatitude,
-                currentLon = telemetry.lastLongitude,
-                bearingDegrees = telemetry.bearingDegrees,
-                headingUp = headingUp,
-                navigationRoute = navState.activeRoute?.points.orEmpty(),
-                accentHex = goldHex,
-                isNightTheme = isNightTheme,
-                pois = filteredPois,
-                onPoiSelected = { poi ->
-                    actions?.onStartNavigationToPoi(poi)
-                },
-                recenterTick = recenterTick,
-                onMapReady = { is3DMapReady = true },
-                onMapError = { useFallbackMap = true },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        // Layer 1a: Instant zero-key native OpenStreetMap canvas underneath (always visible while 3D loads or on fallback)
         if (useFallbackMap || !is3DMapReady) {
             RoutePathCanvas(
                 points = telemetry.livePoints,
@@ -345,6 +333,43 @@ fun AutoMapOverlayHomeLayout(
                 tomtomApiKey = tomtomApiKey,
                 showOverlays = false,
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Layer 1b: Free, zero-API-key 3D OpenFreeMap vector map fading in cleanly over the OSM underlay once rendered
+        if (!useFallbackMap) {
+            AutoOpenFreeMap3DView(
+                currentLat = telemetry.lastLatitude,
+                currentLon = telemetry.lastLongitude,
+                bearingDegrees = telemetry.bearingDegrees,
+                headingUp = headingUp,
+                navigationRoute = navState.activeRoute?.points.orEmpty(),
+                accentHex = goldHex,
+                isNightTheme = isNightTheme,
+                pois = filteredPois,
+                onPoiSelected = { poi ->
+                    actions?.onStartNavigationToPoi(poi)
+                },
+                recenterTick = recenterTick,
+                onMapReady = { is3DMapReady = true },
+                onMapError = {
+                    is3DMapReady = false
+                    useFallbackMap = true
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(map3DAlpha)
+            )
+        }
+
+        if (useFallbackMap || !is3DMapReady) {
+            Text(
+                text = "© OpenStreetMap",
+                fontSize = 9.sp,
+                color = if (isNightTheme) Color.White.copy(alpha = 0.50f) else Color.Black.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
             )
         }
 

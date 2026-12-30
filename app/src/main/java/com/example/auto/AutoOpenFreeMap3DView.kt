@@ -3,6 +3,8 @@ package com.example.auto
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -147,18 +149,26 @@ fun AutoOpenFreeMap3DView(
         factory = { ctx ->
             runCatching {
                 WebView(ctx).apply {
-                    setBackgroundColor(if (initialNight) AndroidColor.parseColor("#141317") else AndroidColor.parseColor("#E6EDF5"))
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    // Hardware layer is required for Chromium WebGL compositing inside Android Auto Presentation.
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(AndroidColor.TRANSPARENT)
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         databaseEnabled = true
                         cacheMode = WebSettings.LOAD_DEFAULT
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         useWideViewPort = true
                         loadWithOverviewMode = true
                         setSupportZoom(false)
                         mediaPlaybackRequiresUserGesture = true
                     }
+                    onResume()
+                    resumeTimers()
                     addJavascriptInterface(
                         object {
                             @JavascriptInterface
@@ -252,9 +262,8 @@ private fun buildOpenFreeMap3DHtml(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <style>
-  html, body, #map { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:${if (isNight) "#141317" else "#E6EDF5"}; }
+  html, body, #map { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; }
   .maplibregl-ctrl-attrib { font-size:9px !important; opacity:0.55; background:rgba(12,12,15,0.45) !important; color:#d8d1c7 !important; border-radius:6px 0 0 0; }
   .maplibregl-ctrl-attrib a { color:#d8d1c7 !important; }
   .yd-vehicle {
@@ -276,17 +285,63 @@ private fun buildOpenFreeMap3DHtml(
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 (function() {
-  if (typeof maplibregl === 'undefined') {
-    window.YolDostuMapBridge && window.YolDostuMapBridge.onError('MapLibre library failed to load');
-    return;
+  var cssUrls = [
+    'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
+    'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css'
+  ];
+  var jsUrls = [
+    'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
+    'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js'
+  ];
+  var link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = cssUrls[0];
+  link.onerror = function() {
+    var alt = document.createElement('link');
+    alt.rel = 'stylesheet';
+    alt.href = cssUrls[1];
+    document.head.appendChild(alt);
+  };
+  document.head.appendChild(link);
+
+  function loadMapLibre(idx) {
+    if (typeof maplibregl !== 'undefined') { bootMap(); return; }
+    if (idx >= jsUrls.length) {
+      window.YolDostuMapBridge && window.YolDostuMapBridge.onError('MapLibre CDN load failed');
+      return;
+    }
+    var s = document.createElement('script');
+    s.src = jsUrls[idx];
+    s.async = true;
+    s.onload = function() { bootMap(); };
+    s.onerror = function() { loadMapLibre(idx + 1); };
+    document.body.appendChild(s);
   }
+
+  function hasWebGL() {
+    try {
+      var c = document.createElement('canvas');
+      return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+    } catch (e) { return false; }
+  }
+
+  function bootMap() {
+    if (typeof maplibregl === 'undefined') {
+      window.YolDostuMapBridge && window.YolDostuMapBridge.onError('MapLibre library undefined');
+      return;
+    }
+    if (!hasWebGL()) {
+      window.YolDostuMapBridge && window.YolDostuMapBridge.onError('WebGL unavailable');
+      return;
+    }
 
   var currentNight = ${if (isNight) "true" else "false"};
   var currentAccent = '${safeAccent}';
   var styleIndex = 0;
+  var styleLoaded = false;
+  var hadRealFix = false;
   var nightStyles = [
     'https://tiles.openfreemap.org/styles/fiord',
     'https://tiles.openfreemap.org/styles/dark'
@@ -307,25 +362,41 @@ private fun buildOpenFreeMap3DHtml(
   var poiMarkers = [];
   var destMarker = null;
 
-  var map = new maplibregl.Map({
-    container: 'map',
-    style: getStyleUrl(currentNight),
-    center: [${initLon}, ${initLat}],
-    zoom: 16.4,
-    pitch: 50,
-    bearing: ${initBearing},
-    antialias: true,
-    attributionControl: true,
-    maxPitch: 65
+  var map;
+  try {
+    map = new maplibregl.Map({
+      container: 'map',
+      style: getStyleUrl(currentNight),
+      center: [${initLon}, ${initLat}],
+      zoom: 16.2,
+      pitch: 50,
+      bearing: ${initBearing},
+      antialias: true,
+      attributionControl: true,
+      maxPitch: 65
+    });
+  } catch (err) {
+    window.YolDostuMapBridge && window.YolDostuMapBridge.onError('Map init failed: ' + err);
+    return;
+  }
+
+  map.getCanvas().addEventListener('webglcontextlost', function(e) {
+    e.preventDefault();
+    window.YolDostuMapBridge && window.YolDostuMapBridge.onError('webglcontextlost');
   });
 
   function applyCockpitPadding() {
-    map.setPadding({
-      left: Math.round(Math.min(window.innerWidth * 0.26, 220)),
-      right: Math.round(Math.min(window.innerWidth * 0.16, 150)),
-      top: 32,
-      bottom: 24
-    });
+    if (!map) return;
+    var w = window.innerWidth || 0;
+    if (w > 0) {
+      map.setPadding({
+        left: Math.round(Math.min(w * 0.26, 220)),
+        right: Math.round(Math.min(w * 0.16, 150)),
+        top: 32,
+        bottom: 24
+      });
+    }
+    try { map.resize(); } catch (e) {}
   }
   applyCockpitPadding();
   window.addEventListener('resize', applyCockpitPadding);
@@ -444,30 +515,49 @@ private fun buildOpenFreeMap3DHtml(
   function notifyReadyOnce() {
     if (!readySent) {
       readySent = true;
+      try { document.body.style.background = currentNight ? '#141317' : '#E6EDF5'; } catch (e) {}
+      try { map.resize(); } catch (e) {}
       window.YolDostuMapBridge && window.YolDostuMapBridge.onReady();
     }
   }
 
   map.on('style.load', function() {
+    styleLoaded = true;
     add3DBuildings();
     renderRouteLayer();
     renderPois();
-    notifyReadyOnce();
+    map.once('render', function() {
+      setTimeout(notifyReadyOnce, 180);
+    });
   });
 
   map.on('load', function() {
+    styleLoaded = true;
     add3DBuildings();
     renderRouteLayer();
     renderPois();
     notifyReadyOnce();
   });
 
-  map.on('dragstart', function() { userPanning = true; });
-  map.on('error', function(e) {
-    if (!readySent && styleIndex === 0) {
+  setTimeout(function() {
+    if (!styleLoaded && styleIndex === 0) {
       styleIndex = 1;
       try { map.setStyle(getStyleUrl(currentNight)); } catch (err) {}
-    } else if (!readySent) {
+    }
+  }, 4500);
+
+  setTimeout(function() {
+    if (!readySent) {
+      window.YolDostuMapBridge && window.YolDostuMapBridge.onError('style load timeout');
+    }
+  }, 8500);
+
+  map.on('dragstart', function() { userPanning = true; });
+  map.on('error', function(e) {
+    if (!styleLoaded && styleIndex === 0) {
+      styleIndex = 1;
+      try { map.setStyle(getStyleUrl(currentNight)); } catch (err) {}
+    } else if (!readySent && !styleLoaded) {
       window.YolDostuMapBridge && window.YolDostuMapBridge.onError((e && e.error && e.error.message) || 'style error');
     }
   });
@@ -476,12 +566,24 @@ private fun buildOpenFreeMap3DHtml(
     vehicleMarker.setLngLat([lon, lat]);
     vehicleMarker.setRotation(bearing || 0);
     if (recenter) userPanning = false;
+    if (!hadRealFix) {
+      hadRealFix = true;
+      if (!userPanning) {
+        map.jumpTo({
+          center: [lon, lat],
+          bearing: headingUp ? (bearing || 0) : 0,
+          pitch: 50,
+          zoom: 16.2
+        });
+      }
+      return;
+    }
     if (!userPanning) {
       map.easeTo({
         center: [lon, lat],
         bearing: headingUp ? (bearing || 0) : 0,
         pitch: 50,
-        zoom: recenter ? 16.4 : Math.max(map.getZoom(), 15.6),
+        zoom: recenter ? 16.2 : Math.max(map.getZoom(), 15.4),
         duration: 420
       });
     }
@@ -500,7 +602,9 @@ private fun buildOpenFreeMap3DHtml(
         '</svg>';
     }
     if (changed) {
-      document.body.style.background = currentNight ? '#141317' : '#E6EDF5';
+      if (readySent) {
+        document.body.style.background = currentNight ? '#141317' : '#E6EDF5';
+      }
       map.setStyle(getStyleUrl(currentNight));
     }
   };
@@ -514,6 +618,9 @@ private fun buildOpenFreeMap3DHtml(
     latestPois = Array.isArray(list) ? list : [];
     renderPois();
   };
+  } // end bootMap
+
+  loadMapLibre(0);
 })();
 </script>
 </body>

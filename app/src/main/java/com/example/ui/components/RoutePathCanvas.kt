@@ -8,10 +8,12 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Explore
@@ -39,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -77,7 +81,22 @@ import kotlin.math.tan
 private data class SlippyTile(val z: Int, val x: Int, val y: Int)
 
 /**
- * 100% free, zero-API-key native raster map canvas powered by CARTO Dark Matter / OpenStreetMap tiles
+ * GPU dark-mode filter (invert + 180° hue-rotate) that turns free standard OpenStreetMap tiles
+ * into a warm obsidian night map keeping blue water, green parks, amber highways, and crisp labels.
+ */
+private val DarkNightMapColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.4879f, -1.2155f, -0.1224f, 0.0f, 239f,
+            -0.3621f, -0.3655f, -0.1224f, 0.0f, 239f,
+            -0.3621f, -1.2155f, 0.7276f, 0.0f, 243f,
+            0.0f, 0.0f, 0.0f, 1.0f, 0.0f
+        )
+    )
+)
+
+/**
+ * 100% free, zero-API-key native raster map canvas powered by OpenStreetMap tiles
  * with disk+memory caching, optional TomTom traffic overlay, smooth touch pan/zoom, live vehicle arrow,
  * active route polylines, recorded GPS tracks, comparison route, pins, parked car, and POIs.
  */
@@ -194,16 +213,25 @@ fun RoutePathCanvas(
                         val ty = cy.toInt() + dy
                         if (ty in 0 until maxTile) {
                             val tx = (((cx.toInt() + dx) % maxTile) + maxTile) % maxTile
-                            add(SlippyTile(tileZ, tx, ty))
+                            add(Triple(dx * dx + dy * dy, SlippyTile(tileZ, tx, ty), Unit))
                         }
                     }
                 }
-            }.take(36)
+            }
+                .sortedBy { it.first }
+                .take(64)
+                .map { it.second }
         }
     }
 
     LaunchedEffect(visibleTiles, tileStyle) {
         if (tileStyle == MapTileStyle.RADAR) return@LaunchedEffect
+        if (loadedTiles.size > 160) {
+            val keep = visibleTiles.toSet()
+            loadedTiles.keys.toList().forEach { k ->
+                if (k !in keep) loadedTiles.remove(k)
+            }
+        }
         visibleTiles.forEach { tile ->
             val cached = OsmTileCache.getCachedBitmap(tileStyle, tile.z, tile.x, tile.y)
             if (cached != null) {
@@ -245,6 +273,7 @@ fun RoutePathCanvas(
 
     Box(
         modifier = modifier
+            .clipToBounds()
             .background(bgColor)
             .onSizeChanged {
                 widthPx = it.width
@@ -321,7 +350,8 @@ fun RoutePathCanvas(
                             drawImage(
                                 image = bmp.asImageBitmap(),
                                 dstOffset = IntOffset(left, top),
-                                dstSize = IntSize(tileDrawSize + 1, tileDrawSize + 1)
+                                dstSize = IntSize(tileDrawSize + 1, tileDrawSize + 1),
+                                colorFilter = if (tileStyle == MapTileStyle.DARK) DarkNightMapColorFilter else null
                             )
                         }
                         if (trafficActive) {
@@ -505,44 +535,25 @@ fun RoutePathCanvas(
 
         if (showOverlays && tileStyle != MapTileStyle.RADAR) {
             Text(
-                text = if (tileStyle == MapTileStyle.DARK) "© CARTO © OpenStreetMap" else "© OpenStreetMap",
+                text = "© OpenStreetMap",
                 fontSize = 9.sp,
-                color = if (tileStyle == MapTileStyle.STANDARD) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.45f),
+                color = if (tileStyle == MapTileStyle.STANDARD) Color.Black.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.52f),
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
 
-        if (showOverlays && (interactive || onToggleHeadingUp != null || onToggleFullscreen != null)) {
-            Column(
+        if (showOverlays && (onToggleHeadingUp != null || onToggleFullscreen != null)) {
+            Row(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (interactive) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, accents.cardBorder)
-                    ) {
-                        Column {
-                            IconButton(onClick = { zoomFloat = (zoomFloat + 1f).coerceAtMost(18f) }) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Yakınlaştır", modifier = Modifier.size(20.dp))
-                            }
-                            IconButton(onClick = { zoomFloat = (zoomFloat - 1f).coerceAtLeast(5f) }) {
-                                Icon(Icons.Rounded.Remove, contentDescription = "Uzaklaştır", modifier = Modifier.size(20.dp))
-                            }
-                            IconButton(onClick = { userPanned = false; recenterTick++ }) {
-                                Icon(Icons.Rounded.MyLocation, contentDescription = "Ortala", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                }
                 if (onToggleHeadingUp != null) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, accents.cardBorder)
                     ) {
@@ -558,7 +569,7 @@ fun RoutePathCanvas(
                 }
                 if (onToggleFullscreen != null) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, accents.cardBorder)
                     ) {
@@ -569,6 +580,29 @@ fun RoutePathCanvas(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        if (showOverlays && interactive) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, accents.cardBorder),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                Column {
+                    IconButton(onClick = { zoomFloat = (zoomFloat + 1f).coerceAtMost(18f) }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Yakınlaştır", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { zoomFloat = (zoomFloat - 1f).coerceAtLeast(5f) }) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Uzaklaştır", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { userPanned = false; recenterTick++ }) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = "Ortala", modifier = Modifier.size(20.dp))
                     }
                 }
             }
