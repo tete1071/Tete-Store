@@ -308,6 +308,10 @@ class AutoDashboardScreen(
                 }
             }
             launch {
+                delay(2500L)
+                app.obdManager.startAutoConnectIfEnabled()
+            }
+            launch {
                 val prefs = app.userPreferencesRepository.preferences.first()
                 app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
                 app.voiceAlertManager.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
@@ -1210,6 +1214,7 @@ class AutoDashboardScreen(
                 restoreAudioAfterVoice()
                 when (cmd.tabId) {
                     TAB_SPORT -> "Spor ekranı açılıyor."
+                    TAB_OBD -> "OBD araç bilgileri açılıyor."
                     TAB_WEATHER -> "Hava durumu açılıyor."
                     TAB_RADIO -> "Radyo ekranı açılıyor."
                     TAB_TV -> "Canlı TV açılıyor."
@@ -1528,6 +1533,30 @@ class AutoDashboardScreen(
 
     override fun onDismissBrandSplash() {
         surfaceState?.update { it.copy(showBrandSplash = false) }
+    }
+
+    override fun onConnectObd() {
+        app.obdManager.connect()
+    }
+
+    override fun onDisconnectObd() {
+        app.obdManager.disconnect(speakSummary = true)
+    }
+
+    override fun onReadObdDtcs() {
+        app.obdManager.readDtcs()
+    }
+
+    override fun onExplainObdDtcs() {
+        app.obdManager.explainDtcsWithGemini(speakAloud = true)
+    }
+
+    override fun onToggleObdShiftMode() {
+        app.obdManager.toggleShiftMode()
+    }
+
+    override fun onDismissObdAlert() {
+        app.obdManager.dismissActiveAlert()
     }
 
     private fun buildFullScreenNavigationTemplate(): Template {
@@ -1981,6 +2010,7 @@ class AutoDashboardScreen(
         private const val MIN_INVALIDATE_INTERVAL_MS = 4000L
         const val TAB_SPEED = "tab_speed"
         const val TAB_SPORT = "tab_sport"
+        const val TAB_OBD = "tab_obd"
         const val TAB_WEATHER = "tab_weather"
         const val TAB_RADIO = "tab_radio"
         const val TAB_TV = "tab_tv"

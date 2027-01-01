@@ -383,4 +383,37 @@ class GeminiRoadAssistant(context: Context? = null) {
             onPartialText = onPartialText
         )
     }
+
+    /**
+     * Explains real OBD-II Mode 03 Diagnostic Trouble Codes (DTCs) in plain Turkish
+     * with immediate driving safety guidance (whether to stop or proceed to service).
+     */
+    suspend fun explainDtcCodes(
+        codes: List<String>,
+        snapshot: DrivingContextSnapshot,
+        coolantTempC: Int? = null,
+        batteryVoltage: Float? = null,
+        onPartialText: (String) -> Unit
+    ): String {
+        val cleanCodes = codes.map { it.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.distinct()
+        require(cleanCodes.isNotEmpty()) { "No DTC codes provided" }
+        val extra = buildString {
+            coolantTempC?.let { append(" Motor suyu sıcaklığı: ${it}°C.") }
+            batteryVoltage?.let { append(" Akü voltajı: ${String.format(Locale.US, "%.1f", it)}V.") }
+        }
+        val prompt = buildString {
+            append("Araçtan okunan gerçek OBD-II arıza kodları: ")
+            append(cleanCodes.joinToString(", "))
+            append('.')
+            append(extra)
+            append(" Bu kodların sürücünün anlayacağı sade Türkçe ile ne anlama geldiğini, ")
+            append("yola devam etmenin güvenli olup olmadığını ve ne yapılması gerektiğini en fazla 2-3 kısa cümleyle sesli okunmaya uygun biçimde açıkla. ")
+            append("Kodları uydurma, emoji ve madde işareti kullanma.")
+        }
+        return streamReply(
+            userPrompt = prompt,
+            snapshot = snapshot,
+            onPartialText = onPartialText
+        )
+    }
 }

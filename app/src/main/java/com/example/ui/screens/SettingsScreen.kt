@@ -44,6 +44,7 @@ import com.example.ui.components.BackgroundPermissionsCard
 import com.example.ui.components.BackupRestoreSettingsCard
 import com.example.ui.components.GeminiAssistantCard
 import com.example.ui.components.NavigationTrafficSettingsCard
+import com.example.ui.components.ObdSettingsCard
 import com.example.ui.components.ThemeAndDriveSettingsCard
 import com.example.ui.components.VoiceAssistantSettingsCard
 import com.example.ui.theme.LocalCockpitAccents
@@ -139,6 +140,9 @@ fun SettingsScreen(
                         onToggleTrafficLayer = onToggleTrafficLayer,
                         onSaveTomTomApiKey = onSaveTomTomApiKey
                     )
+                }
+                item {
+                    ObdSettingsCard(userPreferences = userPreferences)
                 }
                 item {
                     GeminiAssistantCard(

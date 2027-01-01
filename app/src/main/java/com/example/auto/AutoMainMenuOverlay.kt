@@ -526,6 +526,7 @@ fun AutoMainMenuOverlay(
                                 onTriggerVoice = { closeAnd { actions?.onTriggerVoiceAssistant() } },
                                 onOpenWeather = { closeAnd { actions?.onSelectTab(AutoDashboardScreen.TAB_WEATHER) } },
                                 onToggleHeadingUp = { actions?.onToggleHeadingUp() },
+                                onOpenObd = { closeAnd { actions?.onSelectTab(AutoDashboardScreen.TAB_OBD) } },
                                 onOpenStyleDialog = { closeAnd { actions?.onToggleStyleDialog(true) } },
                                 onOpenEmergency = { closeAnd { actions?.onToggleEmergencyOverlay(true) } }
                             )
@@ -1070,6 +1071,7 @@ private fun SystemMenuGrid(
     onTriggerVoice: () -> Unit,
     onOpenWeather: () -> Unit,
     onToggleHeadingUp: () -> Unit,
+    onOpenObd: () -> Unit,
     onOpenStyleDialog: () -> Unit,
     onOpenEmergency: () -> Unit
 ) {
@@ -1125,6 +1127,18 @@ private fun SystemMenuGrid(
                     .weight(1f)
                     .fillMaxHeight()
                     .testTag("auto_menu_card_heading")
+            )
+            MenuBigCard(
+                title = "OBD / Araç",
+                subtitle = "RPM, hararet, arıza & eko",
+                icon = Icons.Rounded.Speed,
+                accent = accents.emerald,
+                badgeText = "ELM327",
+                onClick = onOpenObd,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("auto_menu_card_obd")
             )
         }
         Row(

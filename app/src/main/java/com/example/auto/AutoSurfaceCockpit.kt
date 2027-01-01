@@ -297,6 +297,12 @@ interface AutoSurfaceActions {
     fun onStartNavigationToPoi(poi: com.example.data.poi.NearbyPoi) {}
     fun onSaveParkedCar() {}
     fun onRefreshPois(force: Boolean = false) {}
+    fun onConnectObd() {}
+    fun onDisconnectObd() {}
+    fun onReadObdDtcs() {}
+    fun onExplainObdDtcs() {}
+    fun onToggleObdShiftMode() {}
+    fun onDismissObdAlert() {}
 }
 
 @Composable
@@ -349,6 +355,7 @@ fun AutoSurfaceCockpit(
     var isHtmlVideoFullscreen by remember { mutableStateOf(false) }
     val webMediaState by AutoWebMediaBridge.state.collectAsStateWithLifecycle()
     val navState by app.navigationManager.state.collectAsStateWithLifecycle()
+    val obdState by app.obdManager.state.collectAsStateWithLifecycle()
     val trafficStatus by TrafficTileCache.status.collectAsStateWithLifecycle()
 
     val isFullScreenTvOrMap = (surfaceState.activeTabId == AutoDashboardScreen.TAB_TV &&
@@ -521,6 +528,25 @@ fun AutoSurfaceCockpit(
                         onResetPeakG = { actions?.onResetPeakG() },
                         onSelectTheme = { actions?.onSetThemePreset(it) },
                         onBackToSpeed = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                AutoDashboardScreen.TAB_OBD -> {
+                    AutoObdCockpitView(
+                        obdState = obdState,
+                        onConnect = { actions?.onConnectObd() },
+                        onDisconnect = { actions?.onDisconnectObd() },
+                        onReadDtcs = { actions?.onReadObdDtcs() },
+                        onExplainDtcs = { actions?.onExplainObdDtcs() },
+                        onToggleShiftMode = { actions?.onToggleObdShiftMode() },
+                        onNavigateToSuggestedPoi = {
+                            obdState.suggestedPoi?.let { poi ->
+                                actions?.onStartNavigationToPoi(poi)
+                                actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED)
+                            }
+                        },
+                        onBack = { actions?.onSelectTab(AutoDashboardScreen.TAB_SPEED) },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -793,6 +819,17 @@ fun AutoSurfaceCockpit(
                 currentG = currentG,
                 cinemaNightMode = userPrefs.cinemaNightMode,
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        obdState.activeAlert?.let { alert ->
+            AutoObdAlertBanner(
+                alert = alert,
+                onDismiss = { actions?.onDismissObdAlert() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+                    .widthIn(max = 560.dp)
             )
         }
 

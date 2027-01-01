@@ -233,6 +233,7 @@ fun AutoMapOverlayHomeLayout(
     }
 
     val liveSpeed = telemetry.currentSpeedKmh
+    val obdState = app?.obdManager?.state?.collectAsStateWithLifecycle()?.value
     val trafficStatus by TrafficTileCache.status.collectAsStateWithLifecycle()
     val hasTrafficKey = tomtomApiKey.isNotBlank()
     val goldHex = remember(gold) { String.format(Locale.US, "#%06X", 0xFFFFFF and gold.toArgb()) }
@@ -597,6 +598,18 @@ fun AutoMapOverlayHomeLayout(
                                     menuInteractionTick++
                                     menuExpanded = false
                                     actions?.onSelectTab(AutoDashboardScreen.TAB_WEATHER)
+                                }
+                            )
+                            AutoMenuQuickChip(
+                                icon = Icons.Rounded.Speed,
+                                label = if (obdState?.isConnected == true) "OBD✓" else "OBD",
+                                tint = if (obdState?.isConnected == true) Color(0xFF10B981) else BronzeWarmWhite,
+                                selected = obdState?.isConnected == true,
+                                testTag = "auto_menu_chip_obd",
+                                onClick = {
+                                    menuInteractionTick++
+                                    menuExpanded = false
+                                    actions?.onSelectTab(AutoDashboardScreen.TAB_OBD)
                                 }
                             )
                             AutoMenuQuickChip(
@@ -996,6 +1009,10 @@ fun AutoMapOverlayHomeLayout(
                 speedLimitKmh = telemetry.speedLimitKmh,
                 accent = gold,
                 alertColor = coralAlert,
+                rpm = if (obdState?.isConnected == true) obdState.snapshot.rpm else null,
+                shiftAdvice = if (obdState?.isConnected == true) obdState.ecoMetrics.shiftAdvice else com.example.obd.ObdShiftAdvice.NONE,
+                coolantTempC = if (obdState?.isConnected == true) obdState.snapshot.coolantTempC else null,
+                batteryVoltage = if (obdState?.isConnected == true) obdState.snapshot.batteryVoltage else null,
                 onClick = { actions?.onSetAutoHomeLayout(AutoHomeLayout.CLASSIC_SPLIT) },
                 modifier = Modifier.size(gaugeDiameter)
             )
@@ -1219,7 +1236,11 @@ private fun MapOverlayCircularSpeedGauge(
     alertColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    maxScaleKmh: Float = 220f
+    maxScaleKmh: Float = 220f,
+    rpm: Int? = null,
+    shiftAdvice: com.example.obd.ObdShiftAdvice = com.example.obd.ObdShiftAdvice.NONE,
+    coolantTempC: Int? = null,
+    batteryVoltage: Float? = null
 ) {
     val clampedSpeed = speedKmh.coerceAtLeast(0f)
     val roundedSpeed = clampedSpeed.roundToInt()
@@ -1229,6 +1250,17 @@ private fun MapOverlayCircularSpeedGauge(
         animationSpec = tween(durationMillis = 220),
         label = "map_overlay_speed_arc"
     )
+    val animatedRpm by animateFloatAsState(
+        targetValue = (rpm ?: 0).coerceIn(0, 7000).toFloat(),
+        animationSpec = tween(durationMillis = 160),
+        label = "map_overlay_rpm_arc"
+    )
+    val shiftColor = when (shiftAdvice) {
+        com.example.obd.ObdShiftAdvice.REDLINE -> Color(0xFFFF4D4F)
+        com.example.obd.ObdShiftAdvice.SHIFT_UP -> Color(0xFFF59E0B)
+        com.example.obd.ObdShiftAdvice.OPTIMAL -> Color(0xFF10B981)
+        com.example.obd.ObdShiftAdvice.NONE -> accent.copy(alpha = 0.72f)
+    }
     val activeColor by animateColorAsState(
         targetValue = if (isOverLimit) alertColor else accent,
         animationSpec = tween(durationMillis = 240),
@@ -1341,6 +1373,35 @@ private fun MapOverlayCircularSpeedGauge(
                     style = Stroke(width = trackStroke, cap = StrokeCap.Round)
                 )
             }
+
+            // Concentric outer RPM & shift-light arc (shown only when real OBD RPM is connected)
+            if (rpm != null) {
+                val rpmRadius = outerR * 0.945f
+                val rpmTopLeft = Offset(cx - rpmRadius, cy - rpmRadius)
+                val rpmSize = Size(rpmRadius * 2f, rpmRadius * 2f)
+                val rpmStroke = (outerR * 0.036f).coerceIn(2.5f, 5f)
+                val rpmSweep = sweepTotal * (animatedRpm / 7000f).coerceIn(0f, 1f)
+                drawArc(
+                    color = BronzeWarmWhite.copy(alpha = 0.14f),
+                    startAngle = startAngle,
+                    sweepAngle = sweepTotal,
+                    useCenter = false,
+                    topLeft = rpmTopLeft,
+                    size = rpmSize,
+                    style = Stroke(width = rpmStroke, cap = StrokeCap.Round)
+                )
+                if (rpmSweep > 0.5f) {
+                    drawArc(
+                        color = shiftColor,
+                        startAngle = startAngle,
+                        sweepAngle = rpmSweep,
+                        useCenter = false,
+                        topLeft = rpmTopLeft,
+                        size = rpmSize,
+                        style = Stroke(width = rpmStroke, cap = StrokeCap.Round)
+                    )
+                }
+            }
         }
 
         Column(
@@ -1348,6 +1409,20 @@ private fun MapOverlayCircularSpeedGauge(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(bottom = 8.dp)
         ) {
+            if (rpm != null) {
+                Text(
+                    text = if (shiftAdvice == com.example.obd.ObdShiftAdvice.SHIFT_UP || shiftAdvice == com.example.obd.ObdShiftAdvice.REDLINE) {
+                        "VİTES↑ $rpm"
+                    } else {
+                        "$rpm RPM"
+                    },
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    color = shiftColor,
+                    maxLines = 1
+                )
+            }
             Text(
                 text = "$roundedSpeed",
                 style = TextStyle(
@@ -1369,6 +1444,21 @@ private fun MapOverlayCircularSpeedGauge(
                 letterSpacing = 1.2.sp,
                 maxLines = 1
             )
+            if (coolantTempC != null || batteryVoltage != null) {
+                val extra = buildString {
+                    coolantTempC?.let { append("${it}°") }
+                    if (coolantTempC != null && batteryVoltage != null) append(" • ")
+                    batteryVoltage?.let { append(String.format(Locale.US, "%.1fV", it)) }
+                }
+                Text(
+                    text = extra,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 9.sp,
+                    color = if ((coolantTempC ?: 0) >= 100) alertColor else BronzeWarmWhite.copy(alpha = 0.78f),
+                    maxLines = 1
+                )
+            }
         }
 
         if (speedLimitKmh > 0) {

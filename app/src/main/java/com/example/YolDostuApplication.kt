@@ -20,6 +20,7 @@ import com.example.data.weather.WeatherRepository
 import com.example.location.MotionSensorTracker
 import com.example.location.TelemetryStateHolder
 import com.example.location.VoiceAlertManager
+import com.example.obd.ObdManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +58,8 @@ class YolDostuApplication : Application() {
         private set
     lateinit var geminiRoadAssistant: GeminiRoadAssistant
         private set
+    lateinit var obdManager: ObdManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -90,6 +93,15 @@ class YolDostuApplication : Application() {
             userPreferencesRepository = userPreferencesRepository,
             voiceAlertManager = voiceAlertManager
         )
+        obdManager = ObdManager(
+            context = this,
+            telemetryHolder = telemetryHolder,
+            voiceAlertManager = voiceAlertManager,
+            userPreferencesRepository = userPreferencesRepository,
+            garageRepository = garageRepository,
+            poiRepository = poiRepository,
+            geminiRoadAssistant = geminiRoadAssistant
+        )
 
         if (hasCarConnectionProvider(this)) {
             runCatching {
@@ -103,6 +115,7 @@ class YolDostuApplication : Application() {
     }
 
     override fun onTerminate() {
+        obdManager.disconnect(speakSummary = false)
         motionSensorTracker.stop()
         voiceAlertManager.shutdown()
         super.onTerminate()

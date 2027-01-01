@@ -80,6 +80,16 @@ enum class SpeedometerStyle(val label: String, val description: String) {
     MINIMAL("Sade HUD", "Göz yormayan ince halka ve net hız göstergesi")
 }
 
+enum class ObdConnectionMode(val label: String) {
+    BLUETOOTH("Bluetooth (ELM327)"),
+    WIFI("Wi-Fi (TCP)")
+}
+
+enum class ObdShiftMode(val label: String) {
+    ECO("Eko"),
+    SPORT("Spor")
+}
+
 enum class CarBrandBadge(val label: String, val monogram: String) {
     YOLDOSTU("YolDostu", "YD"),
     MAZDA("Mazda", "MZ"),
@@ -164,7 +174,20 @@ data class UserPreferences(
     val speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC,
     val autoHideCockpitChrome: Boolean = true,
     val tomtomApiKey: String = "",
-    val trafficLayerEnabled: Boolean = true
+    val trafficLayerEnabled: Boolean = true,
+    val obdConnectionMode: ObdConnectionMode = ObdConnectionMode.BLUETOOTH,
+    val obdBluetoothAddress: String = "",
+    val obdBluetoothName: String = "",
+    val obdWifiHost: String = "192.168.0.10",
+    val obdWifiPort: Int = 35000,
+    val obdAutoConnect: Boolean = false,
+    val obdShiftMode: ObdShiftMode = ObdShiftMode.ECO,
+    val obdShiftRpmEco: Int = 2600,
+    val obdShiftRpmSport: Int = 5200,
+    val obdCoolantAlertC: Int = 103,
+    val obdLowVoltageAlert: Double = 11.8,
+    val obdFuelLowAlertPct: Int = 15,
+    val obdTotalEngineHours: Double = 0.0
 )
 
 const val DEFAULT_GITHUB_UPDATE_REPO = "tete1071/Tete-Store"
@@ -213,6 +236,19 @@ class UserPreferencesRepository(private val context: Context) {
         val autoHideCockpitChrome = booleanPreferencesKey("auto_hide_cockpit_chrome")
         val tomtomApiKey = stringPreferencesKey("tomtom_api_key")
         val trafficLayerEnabled = booleanPreferencesKey("traffic_layer_enabled")
+        val obdConnectionMode = stringPreferencesKey("obd_connection_mode")
+        val obdBluetoothAddress = stringPreferencesKey("obd_bluetooth_address")
+        val obdBluetoothName = stringPreferencesKey("obd_bluetooth_name")
+        val obdWifiHost = stringPreferencesKey("obd_wifi_host")
+        val obdWifiPort = intPreferencesKey("obd_wifi_port")
+        val obdAutoConnect = booleanPreferencesKey("obd_auto_connect")
+        val obdShiftMode = stringPreferencesKey("obd_shift_mode")
+        val obdShiftRpmEco = intPreferencesKey("obd_shift_rpm_eco")
+        val obdShiftRpmSport = intPreferencesKey("obd_shift_rpm_sport")
+        val obdCoolantAlertC = intPreferencesKey("obd_coolant_alert_c")
+        val obdLowVoltageAlert = doublePreferencesKey("obd_low_voltage_alert")
+        val obdFuelLowAlertPct = intPreferencesKey("obd_fuel_low_alert_pct")
+        val obdTotalEngineHours = doublePreferencesKey("obd_total_engine_hours")
         val migratedBronzeLuxeV1 = booleanPreferencesKey("migrated_bronze_luxe_v1")
         val migratedBronzeLuxeV2 = booleanPreferencesKey("migrated_bronze_luxe_v2")
     }
@@ -272,6 +308,12 @@ class UserPreferencesRepository(private val context: Context) {
         val gaugeStyle = runCatching {
             SpeedometerStyle.valueOf(prefs[Keys.speedometerStyle] ?: SpeedometerStyle.CLASSIC.name)
         }.getOrDefault(SpeedometerStyle.CLASSIC)
+        val obdMode = runCatching {
+            ObdConnectionMode.valueOf(prefs[Keys.obdConnectionMode] ?: ObdConnectionMode.BLUETOOTH.name)
+        }.getOrDefault(ObdConnectionMode.BLUETOOTH)
+        val obdShift = runCatching {
+            ObdShiftMode.valueOf(prefs[Keys.obdShiftMode] ?: ObdShiftMode.ECO.name)
+        }.getOrDefault(ObdShiftMode.ECO)
 
         val pLat = prefs[Keys.parkedLat]
         val pLon = prefs[Keys.parkedLon]
@@ -332,7 +374,20 @@ class UserPreferencesRepository(private val context: Context) {
             speedometerStyle = gaugeStyle,
             autoHideCockpitChrome = prefs[Keys.autoHideCockpitChrome] ?: true,
             tomtomApiKey = prefs[Keys.tomtomApiKey].orEmpty(),
-            trafficLayerEnabled = prefs[Keys.trafficLayerEnabled] ?: true
+            trafficLayerEnabled = prefs[Keys.trafficLayerEnabled] ?: true,
+            obdConnectionMode = obdMode,
+            obdBluetoothAddress = prefs[Keys.obdBluetoothAddress].orEmpty(),
+            obdBluetoothName = prefs[Keys.obdBluetoothName].orEmpty(),
+            obdWifiHost = prefs[Keys.obdWifiHost]?.takeIf { it.isNotBlank() } ?: "192.168.0.10",
+            obdWifiPort = prefs[Keys.obdWifiPort] ?: 35000,
+            obdAutoConnect = prefs[Keys.obdAutoConnect] ?: false,
+            obdShiftMode = obdShift,
+            obdShiftRpmEco = prefs[Keys.obdShiftRpmEco] ?: 2600,
+            obdShiftRpmSport = prefs[Keys.obdShiftRpmSport] ?: 5200,
+            obdCoolantAlertC = prefs[Keys.obdCoolantAlertC] ?: 103,
+            obdLowVoltageAlert = prefs[Keys.obdLowVoltageAlert] ?: 11.8,
+            obdFuelLowAlertPct = prefs[Keys.obdFuelLowAlertPct] ?: 15,
+            obdTotalEngineHours = prefs[Keys.obdTotalEngineHours] ?: 0.0
         )
     }
 
@@ -372,6 +427,61 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setTrafficLayerEnabled(enabled: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.trafficLayerEnabled] = enabled
+        }
+    }
+
+    suspend fun setObdConnectionMode(mode: ObdConnectionMode) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdConnectionMode] = mode.name
+        }
+    }
+
+    suspend fun setObdBluetoothDevice(address: String, name: String) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdBluetoothAddress] = address.trim().take(32)
+            prefs[Keys.obdBluetoothName] = name.trim().take(64)
+        }
+    }
+
+    suspend fun setObdWifiEndpoint(host: String, port: Int) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdWifiHost] = host.trim().ifBlank { "192.168.0.10" }.take(64)
+            prefs[Keys.obdWifiPort] = port.coerceIn(1, 65535)
+        }
+    }
+
+    suspend fun setObdAutoConnect(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdAutoConnect] = enabled
+        }
+    }
+
+    suspend fun setObdShiftMode(mode: ObdShiftMode) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdShiftMode] = mode.name
+        }
+    }
+
+    suspend fun setObdShiftThresholds(ecoRpm: Int, sportRpm: Int) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdShiftRpmEco] = ecoRpm.coerceIn(1600, 4500)
+            prefs[Keys.obdShiftRpmSport] = sportRpm.coerceIn(3000, 7500)
+        }
+    }
+
+    suspend fun setObdAlertThresholds(coolantC: Int, lowVoltage: Double, fuelLowPct: Int) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.obdCoolantAlertC] = coolantC.coerceIn(85, 120)
+            prefs[Keys.obdLowVoltageAlert] = lowVoltage.coerceIn(10.5, 13.0)
+            prefs[Keys.obdFuelLowAlertPct] = fuelLowPct.coerceIn(5, 40)
+        }
+    }
+
+    suspend fun addObdEngineHours(deltaHours: Double) {
+        if (!deltaHours.isFinite() || deltaHours <= 0.0) return
+        context.userPrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.obdTotalEngineHours] ?: 0.0
+            prefs[Keys.obdTotalEngineHours] = current + deltaHours
         }
     }
 
