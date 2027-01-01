@@ -51,6 +51,8 @@ class AutoVoiceAssistant(
     private var autoDismissRunnable: Runnable? = null
     private var busyRetryAttempted: Boolean = false
     private var retryRunnable: Runnable? = null
+    private var activeSessionId: Long = 0L
+    private var lastStartTapMs: Long = 0L
 
     private val _state = MutableStateFlow(AutoVoiceUiState())
     val state: StateFlow<AutoVoiceUiState> = _state.asStateFlow()
@@ -64,6 +66,11 @@ class AutoVoiceAssistant(
 
     fun startListening() {
         mainHandler.post {
+            val now = System.currentTimeMillis()
+            if (_state.value.status == AutoVoiceStatus.LISTENING && now - lastStartTapMs < 900L) {
+                return@post
+            }
+            lastStartTapMs = now
             cancelPendingDismiss()
             if (!hasRecordAudioPermission()) {
                 _state.value = AutoVoiceUiState(
@@ -88,6 +95,7 @@ class AutoVoiceAssistant(
             busyRetryAttempted = false
             cancelPendingRetry()
             onPrepareAudioForListening()
+            val sessionId = ++activeSessionId
             destroyRecognizerLocked()
 
             val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }
@@ -105,7 +113,7 @@ class AutoVoiceAssistant(
             }
 
             recognizer = sr
-            sr.setRecognitionListener(listener)
+            sr.setRecognitionListener(createSessionListener(sessionId))
 
             _state.value = AutoVoiceUiState(
                 isVisible = true,
@@ -120,6 +128,9 @@ class AutoVoiceAssistant(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
             }
 
             val started = runCatching { sr.startListening(intent); true }.getOrDefault(false)
@@ -138,6 +149,7 @@ class AutoVoiceAssistant(
 
     fun cancelAndDismiss() {
         mainHandler.post {
+            activeSessionId++
             cancelPendingDismiss()
             val wasListening = _state.value.status == AutoVoiceStatus.LISTENING
             destroyRecognizerLocked()
@@ -192,6 +204,7 @@ class AutoVoiceAssistant(
 
     fun release() {
         mainHandler.post {
+            activeSessionId++
             cancelPendingDismiss()
             destroyRecognizerLocked()
             _state.value = AutoVoiceUiState()
@@ -226,8 +239,11 @@ class AutoVoiceAssistant(
         mainHandler.postDelayed(runnable, delayMs)
     }
 
-    private val listener = object : RecognitionListener {
+    private fun createSessionListener(sessionId: Long): RecognitionListener = object : RecognitionListener {
+        private fun isCurrentSession(): Boolean = sessionId == activeSessionId
+
         override fun onReadyForSpeech(params: Bundle?) {
+            if (!isCurrentSession()) return
             _state.update {
                 it.copy(
                     isVisible = true,
@@ -240,12 +256,14 @@ class AutoVoiceAssistant(
         override fun onBeginningOfSpeech() = Unit
 
         override fun onRmsChanged(rmsdB: Float) {
+            if (!isCurrentSession()) return
             _state.update { it.copy(rmsDb = rmsdB.coerceIn(0f, 12f)) }
         }
 
         override fun onBufferReceived(buffer: ByteArray?) = Unit
 
         override fun onEndOfSpeech() {
+            if (!isCurrentSession()) return
             _state.update {
                 it.copy(
                     status = AutoVoiceStatus.PROCESSING,
@@ -255,16 +273,17 @@ class AutoVoiceAssistant(
         }
 
         override fun onError(error: Int) {
+            if (!isCurrentSession()) return
             destroyRecognizerLocked()
             if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetryAttempted) {
                 busyRetryAttempted = true
-                Log.w("AutoVoiceAssistant", "SpeechRecognizer busy; retrying once in 350ms")
+                Log.w("AutoVoiceAssistant", "SpeechRecognizer busy; retrying once in 450ms")
                 val r = Runnable {
                     retryRunnable = null
                     startListening()
                 }
                 retryRunnable = r
-                mainHandler.postDelayed(r, 350L)
+                mainHandler.postDelayed(r, 450L)
                 return
             }
             Log.w("AutoVoiceAssistant", "SpeechRecognizer error code=$error")
@@ -294,6 +313,7 @@ class AutoVoiceAssistant(
         }
 
         override fun onResults(results: Bundle?) {
+            if (!isCurrentSession()) return
             destroyRecognizerLocked()
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             val best = matches.firstOrNull { it.isNotBlank() }.orEmpty()
@@ -315,7 +335,7 @@ class AutoVoiceAssistant(
                     transcript = best,
                     feedbackText = feedback
                 )
-                scheduleAutoDismiss(2400L)
+                scheduleAutoDismiss(2600L)
             } else {
                 // Async AI reply is running; keep overlay visible in PROCESSING mode
                 cancelPendingDismiss()
@@ -329,6 +349,7 @@ class AutoVoiceAssistant(
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
+            if (!isCurrentSession()) return
             val partial = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull { it.isNotBlank() }

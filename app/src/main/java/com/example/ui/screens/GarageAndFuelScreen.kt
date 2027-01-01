@@ -134,7 +134,8 @@ fun GarageAndFuelScreen(
     onToggleAutoResumeRadio: (Boolean) -> Unit,
     onSelectBreakMinutes: (Int) -> Unit,
     onSaveDriverName: (String) -> Unit = {},
-    onTestWelcomeVoice: (String) -> Unit = {},
+    onSaveWelcomeMessage: (String) -> Unit = {},
+    onTestWelcomeVoice: (String, String) -> Unit = { _, _ -> },
     onToggleSpeedLimitAlert: (Boolean) -> Unit = {},
     onSelectSpeedLimit: (Int) -> Unit = {},
     onToggleWittyVoice: (Boolean) -> Unit = {},
@@ -731,6 +732,9 @@ fun GarageAndFuelScreen(
                                 var driverNameDraft by remember(userPreferences.driverName) {
                                     mutableStateOf(userPreferences.driverName)
                                 }
+                                var welcomeMessageDraft by remember(userPreferences.welcomeMessage) {
+                                    mutableStateOf(userPreferences.welcomeMessage)
+                                }
                                 Card(shape = RoundedCornerShape(16.dp)) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
@@ -752,7 +756,7 @@ fun GarageAndFuelScreen(
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
-                                                    text = "Açılışta adınızla selamlar ve hız limitini aştığınızda sesli uyarır.",
+                                                    text = "Android Auto'ya bağlanınca Hitap ve karşılama mesajını ayrı ayrı seslendirir.",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -762,12 +766,43 @@ fun GarageAndFuelScreen(
                                         OutlinedTextField(
                                             value = driverNameDraft,
                                             onValueChange = { driverNameDraft = it.take(30) },
-                                            label = { Text("Adınız (ör. Hakan)") },
+                                            label = { Text("Hitap (ör. Hakan Bey, Kaptan)") },
                                             singleLine = true,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("driver_name_input")
                                         )
+
+                                        OutlinedTextField(
+                                            value = welcomeMessageDraft,
+                                            onValueChange = { welcomeMessageDraft = it.take(120) },
+                                            label = { Text("Karşılama Mesajı (boş = Otomatik)") },
+                                            placeholder = { Text("Ör. Hoş geldiniz, iyi sürüşler.") },
+                                            maxLines = 2,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("welcome_message_input")
+                                        )
+
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = welcomeMessageDraft.isBlank(),
+                                                onClick = { welcomeMessageDraft = "" },
+                                                label = { Text("Otomatik", maxLines = 1) },
+                                                modifier = Modifier.testTag("welcome_preset_auto")
+                                            )
+                                            com.example.location.VoiceAlertManager.WELCOME_MESSAGE_PRESETS.forEachIndexed { idx, preset ->
+                                                FilterChip(
+                                                    selected = welcomeMessageDraft.trim() == preset,
+                                                    onClick = { welcomeMessageDraft = preset },
+                                                    label = { Text(preset, maxLines = 1) },
+                                                    modifier = Modifier.testTag("welcome_preset_$idx")
+                                                )
+                                            }
+                                        }
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -775,13 +810,16 @@ fun GarageAndFuelScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             OutlinedButton(
-                                                onClick = { onSaveDriverName(driverNameDraft) },
+                                                onClick = {
+                                                    onSaveDriverName(driverNameDraft)
+                                                    onSaveWelcomeMessage(welcomeMessageDraft)
+                                                },
                                                 modifier = Modifier.testTag("save_driver_name_button")
                                             ) {
                                                 Text("Kaydet")
                                             }
                                             Button(
-                                                onClick = { onTestWelcomeVoice(driverNameDraft) },
+                                                onClick = { onTestWelcomeVoice(driverNameDraft, welcomeMessageDraft) },
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .testTag("test_welcome_voice_button")

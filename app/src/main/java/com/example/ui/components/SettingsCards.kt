@@ -269,7 +269,8 @@ fun VoiceAssistantSettingsCard(
     userPreferences: UserPreferences,
     lastWittyRemark: String?,
     onSaveDriverName: (String) -> Unit,
-    onTestWelcomeVoice: (String) -> Unit,
+    onSaveWelcomeMessage: (String) -> Unit = {},
+    onTestWelcomeVoice: (String, String) -> Unit,
     onToggleSpeedLimitAlert: (Boolean) -> Unit,
     onSelectSpeedLimit: (Int) -> Unit,
     onToggleWittyVoice: (Boolean) -> Unit,
@@ -279,6 +280,9 @@ fun VoiceAssistantSettingsCard(
     val accents = LocalCockpitAccents.current
     var driverNameDraft by remember(userPreferences.driverName) {
         mutableStateOf(userPreferences.driverName)
+    }
+    var welcomeMessageDraft by remember(userPreferences.welcomeMessage) {
+        mutableStateOf(userPreferences.welcomeMessage)
     }
 
     Card(shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
@@ -312,11 +316,48 @@ fun VoiceAssistantSettingsCard(
             OutlinedTextField(
                 value = driverNameDraft,
                 onValueChange = { driverNameDraft = it.take(30) },
-                label = { Text("Adınız (ör. Hakan)") },
+                label = { Text("Hitap (ör. Hakan Bey, Kaptan)") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("driver_name_input")
+            )
+
+            OutlinedTextField(
+                value = welcomeMessageDraft,
+                onValueChange = { welcomeMessageDraft = it.take(120) },
+                label = { Text("Karşılama Mesajı (boş = Otomatik)") },
+                placeholder = { Text("Ör. Hoş geldiniz, iyi sürüşler.") },
+                maxLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("welcome_message_input")
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = welcomeMessageDraft.isBlank(),
+                    onClick = { welcomeMessageDraft = "" },
+                    label = { Text("Otomatik", maxLines = 1) },
+                    modifier = Modifier.testTag("welcome_preset_auto")
+                )
+                com.example.location.VoiceAlertManager.WELCOME_MESSAGE_PRESETS.forEachIndexed { idx, preset ->
+                    FilterChip(
+                        selected = welcomeMessageDraft.trim() == preset,
+                        onClick = { welcomeMessageDraft = preset },
+                        label = { Text(preset, maxLines = 1) },
+                        modifier = Modifier.testTag("welcome_preset_$idx")
+                    )
+                }
+            }
+
+            Text(
+                text = "Android Auto bağlantısında önce Hitap, kısa bir duraklamadan sonra karşılama mesajı ayrı ayrı seslendirilir.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Row(
@@ -325,13 +366,16 @@ fun VoiceAssistantSettingsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
-                    onClick = { onSaveDriverName(driverNameDraft) },
+                    onClick = {
+                        onSaveDriverName(driverNameDraft)
+                        onSaveWelcomeMessage(welcomeMessageDraft)
+                    },
                     modifier = Modifier.testTag("save_driver_name_button")
                 ) {
                     Text("Kaydet")
                 }
                 Button(
-                    onClick = { onTestWelcomeVoice(driverNameDraft) },
+                    onClick = { onTestWelcomeVoice(driverNameDraft, welcomeMessageDraft) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("test_welcome_voice_button")
@@ -937,9 +981,9 @@ fun NavigationTrafficSettingsCard(
                         )
                         Text(
                             text = if (hasKey) {
-                                "TomTom canlı trafik ve trafik duyarlı rota aktif."
+                                "TomTom canlı trafik (3D büyük kadranlı harita dahil) aktif."
                             } else {
-                                "Ücretsiz adres arama ve rota aktif. Canlı trafik renkleri için TomTom anahtarı ekleyin."
+                                "Ücretsiz adres arama ve rota aktif. Büyük kadranlı haritada canlı trafik renkleri için ücretsiz TomTom anahtarı ekleyin."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (hasKey) accents.emerald else MaterialTheme.colorScheme.onSurfaceVariant

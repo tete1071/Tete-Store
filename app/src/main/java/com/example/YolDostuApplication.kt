@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import androidx.car.app.connection.CarConnection
+import com.example.ai.GeminiRoadAssistant
 import com.example.auto.mirror.PhoneAppsRepository
 import com.example.auto.mirror.ScreenMirrorStateHolder
 import com.example.data.local.GarageRepository
@@ -54,6 +55,8 @@ class YolDostuApplication : Application() {
         private set
     lateinit var navigationManager: InAppNavigationManager
         private set
+    lateinit var geminiRoadAssistant: GeminiRoadAssistant
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -72,6 +75,7 @@ class YolDostuApplication : Application() {
         tvChannelRepository = TvChannelRepository(this)
         radioRepository = RadioRepository(this)
         voiceAlertManager = VoiceAlertManager(this)
+        geminiRoadAssistant = GeminiRoadAssistant(this)
         telemetryHolder = TelemetryStateHolder(
             context = this,
             tripRepository = tripRepository,

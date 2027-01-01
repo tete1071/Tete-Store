@@ -190,7 +190,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val lastWittyRemark: StateFlow<String?> = app.voiceAlertManager.lastRemark
     val ttsStatus: StateFlow<VoiceTtsStatus> = app.voiceAlertManager.ttsStatus
 
-    private val geminiAssistant = GeminiRoadAssistant()
+    private val geminiAssistant: GeminiRoadAssistant
+        get() = app.geminiRoadAssistant
     private val _geminiState = MutableStateFlow<GeminiAssistantUiState>(GeminiAssistantUiState.Idle)
     val geminiState: StateFlow<GeminiAssistantUiState> = _geminiState.asStateFlow()
     private var geminiJob: Job? = null
@@ -387,6 +388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.voiceAlertManager.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
             app.voiceAlertManager.isWittyModeEnabled = prefs.wittyVoiceEnabled
             app.voiceAlertManager.driverName = prefs.driverName
+            app.voiceAlertManager.welcomeMessage = prefs.welcomeMessage
 
             // 1. Try telemetry coords first, then device last/current GPS fix.
             val currentState = telemetryState.value
@@ -405,27 +407,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             checkWeatherHazardAlert()
 
-            // 2. Speak startup greeting only with a real location (never a hardcoded city).
+            // 2. Speak startup greeting with live district & weather (never a hardcoded city).
             if (!prefs.voiceAlertsEnabled) return@launch
-            val weatherSuccess = withTimeoutOrNull(4_000L) {
-                weatherState.first { it is WeatherUiState.Success || it is WeatherUiState.Error }
+            val weatherSuccess = withTimeoutOrNull(5_500L) {
+                weatherState.first {
+                    (it is WeatherUiState.Success && it.info.isFromRealLocation) || it is WeatherUiState.Error
+                }
             } as? WeatherUiState.Success
-            val greeting = if (weatherSuccess != null && weatherSuccess.info.isFromRealLocation) {
+            val welcomeParts = if (weatherSuccess != null && weatherSuccess.info.isFromRealLocation) {
                 val info = weatherSuccess.info
-                com.example.location.VoiceAlertManager.formatWelcomeGreeting(
+                app.voiceAlertManager.buildDynamicWelcomeParts(
                     rawName = prefs.driverName,
+                    rawCustomMessage = prefs.welcomeMessage,
                     locationName = info.locationName,
                     temperatureC = info.temperatureC,
                     conditionText = info.conditionText,
                     witty = prefs.wittyVoiceEnabled
                 )
             } else {
-                com.example.location.VoiceAlertManager.formatWelcomeGreeting(
+                app.voiceAlertManager.buildDynamicWelcomeParts(
                     rawName = prefs.driverName,
+                    rawCustomMessage = prefs.welcomeMessage,
                     witty = prefs.wittyVoiceEnabled
                 )
             }
-            app.voiceAlertManager.announceWelcomeBack(greeting)
+            app.voiceAlertManager.announceWelcomeParts(welcomeParts)
         }
     }
 
@@ -616,6 +622,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setWelcomeMessage(message: String) {
+        val cleaned = message.trim().take(120)
+        app.voiceAlertManager.welcomeMessage = cleaned
+        viewModelScope.launch {
+            app.userPreferencesRepository.setWelcomeMessage(cleaned)
+        }
+    }
+
     fun setSpeedLimitAlertEnabled(enabled: Boolean) {
         app.voiceAlertManager.isSpeedLimitAlertEnabled = enabled
         viewModelScope.launch {
@@ -651,7 +665,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             slopePercent = tel.roadSlopePercent,
             weatherSummary = weatherText,
             carModel = prefs.carModelLabel.ifBlank { prefs.carBrandBadge.label },
-            wittyMode = prefs.wittyVoiceEnabled
+            wittyMode = prefs.wittyVoiceEnabled,
+            districtName = weatherInfo?.locationName
         )
     }
 
@@ -747,21 +762,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun testWelcomeGreeting(nameInput: String) {
-        val cleaned = nameInput.trim().take(30)
-        app.voiceAlertManager.driverName = cleaned
+    fun testWelcomeGreeting(
+        nameInput: String,
+        messageInput: String = userPreferences.value.welcomeMessage
+    ) {
+        val cleanedName = nameInput.trim().take(30)
+        val cleanedMsg = messageInput.trim().take(120)
+        app.voiceAlertManager.driverName = cleanedName
+        app.voiceAlertManager.welcomeMessage = cleanedMsg
         viewModelScope.launch {
-            app.userPreferencesRepository.setDriverName(cleaned)
+            app.userPreferencesRepository.setDriverName(cleanedName)
+            app.userPreferencesRepository.setWelcomeMessage(cleanedMsg)
         }
         val weatherInfo = (weatherState.value as? WeatherUiState.Success)?.info?.takeIf { it.isFromRealLocation }
-        val greeting = com.example.location.VoiceAlertManager.formatWelcomeGreeting(
-            rawName = cleaned,
+        val parts = app.voiceAlertManager.buildDynamicWelcomeParts(
+            rawName = cleanedName,
+            rawCustomMessage = cleanedMsg,
             locationName = weatherInfo?.locationName,
             temperatureC = weatherInfo?.temperatureC,
             conditionText = weatherInfo?.conditionText,
             witty = userPreferences.value.wittyVoiceEnabled
         )
-        app.voiceAlertManager.speakTestGreeting(greeting)
+        app.voiceAlertManager.speakTestGreetingParts(parts)
     }
 
     fun setGithubUpdateRepo(repo: String) {

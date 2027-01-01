@@ -45,11 +45,15 @@ fun AutoOpenFreeMap3DView(
     pois: List<NearbyPoi> = emptyList(),
     onPoiSelected: (NearbyPoi) -> Unit = {},
     recenterTick: Int = 0,
+    showTrafficLayer: Boolean = false,
+    tomtomApiKey: String = "",
+    onTrafficStatus: (Int) -> Unit = {},
     onMapReady: () -> Unit = {},
     onMapError: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val latestOnPoiSelected by rememberUpdatedState(onPoiSelected)
+    val latestOnTrafficStatus by rememberUpdatedState(onTrafficStatus)
     val latestOnMapReady by rememberUpdatedState(onMapReady)
     val latestOnMapError by rememberUpdatedState(onMapError)
     val latestPois by rememberUpdatedState(pois)
@@ -61,6 +65,9 @@ fun AutoOpenFreeMap3DView(
     val initialLon = remember { currentLon?.takeIf { it.isFinite() } ?: 32.8541 }
     val initialBearing = remember { bearingDegrees?.takeIf { it.isFinite() } ?: 0f }
     val initialNight = remember { isNightTheme }
+    val cleanTrafficKey = remember(tomtomApiKey) { tomtomApiKey.trim() }
+    val initialTrafficEnabled = remember { showTrafficLayer }
+    val initialTrafficKey = remember { cleanTrafficKey }
 
     val htmlContent = remember(initialLat, initialLon, initialBearing, initialNight, accentHex) {
         buildOpenFreeMap3DHtml(
@@ -68,7 +75,9 @@ fun AutoOpenFreeMap3DView(
             initLon = initialLon,
             initBearing = initialBearing,
             isNight = initialNight,
-            accentHex = accentHex
+            accentHex = accentHex,
+            initTrafficEnabled = initialTrafficEnabled,
+            initTrafficKey = initialTrafficKey
         )
     }
 
@@ -93,6 +102,17 @@ fun AutoOpenFreeMap3DView(
         val safeAccent = JSONObject.quote(accentHex)
         wv.evaluateJavascript(
             "window.ydSetTheme && window.ydSetTheme($isNightTheme,$safeAccent);",
+            null
+        )
+    }
+
+    // Push live TomTom traffic layer state without reloading WebView
+    LaunchedEffect(pageReady, showTrafficLayer, cleanTrafficKey) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!pageReady) return@LaunchedEffect
+        val safeKey = JSONObject.quote(cleanTrafficKey)
+        wv.evaluateJavascript(
+            "window.ydSetTraffic && window.ydSetTraffic($showTrafficLayer,$safeKey);",
             null
         )
     }
@@ -191,6 +211,11 @@ fun AutoOpenFreeMap3DView(
                                     latestPois.firstOrNull { it.id == id }?.let(latestOnPoiSelected)
                                 }
                             }
+
+                            @JavascriptInterface
+                            fun onTrafficStatus(httpCode: Int) {
+                                post { latestOnTrafficStatus(httpCode) }
+                            }
                         },
                         "YolDostuMapBridge"
                     )
@@ -253,9 +278,12 @@ private fun buildOpenFreeMap3DHtml(
     initLon: Double,
     initBearing: Float,
     isNight: Boolean,
-    accentHex: String
+    accentHex: String,
+    initTrafficEnabled: Boolean,
+    initTrafficKey: String
 ): String {
     val safeAccent = accentHex.replace("\"", "").replace("'", "")
+    val safeTrafficKeyJs = JSONObject.quote(initTrafficKey)
     return """
 <!DOCTYPE html>
 <html lang="tr">
@@ -339,6 +367,10 @@ private fun buildOpenFreeMap3DHtml(
 
   var currentNight = ${if (isNight) "true" else "false"};
   var currentAccent = '${safeAccent}';
+  var trafficEnabled = ${if (initTrafficEnabled) "true" else "false"};
+  var trafficApiKey = $safeTrafficKeyJs;
+  var trafficRefreshTimer = null;
+  var trafficLoadedReported = false;
   var styleIndex = 0;
   var styleLoaded = false;
   var hadRealFix = false;
@@ -512,6 +544,93 @@ private fun buildOpenFreeMap3DHtml(
     });
   }
 
+  function findFirstSymbolLayerId() {
+    try {
+      var layers = (map.getStyle() && map.getStyle().layers) || [];
+      for (var i = 0; i < layers.length; i++) {
+        if (layers[i].type === 'symbol' && layers[i].layout && layers[i].layout['text-field']) {
+          return layers[i].id;
+        }
+      }
+    } catch (e) {}
+    return undefined;
+  }
+
+  function buildTrafficTileUrl(key) {
+    var bucket = Math.floor(Date.now() / 120000);
+    return 'https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=' +
+      encodeURIComponent(key) + '&tileSize=256&thickness=5&v=' + bucket;
+  }
+
+  function removeTrafficLayer() {
+    try {
+      if (map.getLayer('yd-traffic-layer')) map.removeLayer('yd-traffic-layer');
+      if (map.getSource('yd-traffic')) map.removeSource('yd-traffic');
+    } catch (e) {}
+  }
+
+  function scheduleTrafficRefresh() {
+    if (trafficRefreshTimer) { clearInterval(trafficRefreshTimer); trafficRefreshTimer = null; }
+    if (!trafficEnabled || !trafficApiKey) return;
+    trafficRefreshTimer = setInterval(function() {
+      if (!styleLoaded || !trafficEnabled || !trafficApiKey) return;
+      try {
+        var src = map.getSource('yd-traffic');
+        if (src && typeof src.setTiles === 'function') {
+          src.setTiles([buildTrafficTileUrl(trafficApiKey)]);
+        } else {
+          renderTrafficLayer();
+        }
+      } catch (e) {}
+    }, 120000);
+  }
+
+  function renderTrafficLayer() {
+    if (!styleLoaded) return;
+    if (!trafficEnabled || !trafficApiKey) {
+      removeTrafficLayer();
+      if (trafficRefreshTimer) { clearInterval(trafficRefreshTimer); trafficRefreshTimer = null; }
+      return;
+    }
+    try {
+      var tileUrl = buildTrafficTileUrl(trafficApiKey);
+      var existing = map.getSource('yd-traffic');
+      if (existing) {
+        if (typeof existing.setTiles === 'function') {
+          existing.setTiles([tileUrl]);
+        } else {
+          removeTrafficLayer();
+          existing = null;
+        }
+      }
+      if (!existing) {
+        map.addSource('yd-traffic', {
+          type: 'raster',
+          tiles: [tileUrl],
+          tileSize: 256,
+          minzoom: 5,
+          maxzoom: 19,
+          attribution: '© TomTom'
+        });
+      }
+      if (!map.getLayer('yd-traffic-layer')) {
+        var beforeId = findFirstSymbolLayerId();
+        map.addLayer({
+          id: 'yd-traffic-layer',
+          type: 'raster',
+          source: 'yd-traffic',
+          paint: {
+            'raster-opacity': currentNight ? 0.92 : 0.85,
+            'raster-fade-duration': 180
+          }
+        }, beforeId);
+      } else {
+        map.setPaintProperty('yd-traffic-layer', 'raster-opacity', currentNight ? 0.92 : 0.85);
+      }
+      scheduleTrafficRefresh();
+    } catch (e) {}
+  }
+
   function notifyReadyOnce() {
     if (!readySent) {
       readySent = true;
@@ -524,6 +643,7 @@ private fun buildOpenFreeMap3DHtml(
   map.on('style.load', function() {
     styleLoaded = true;
     add3DBuildings();
+    renderTrafficLayer();
     renderRouteLayer();
     renderPois();
     map.once('render', function() {
@@ -534,9 +654,17 @@ private fun buildOpenFreeMap3DHtml(
   map.on('load', function() {
     styleLoaded = true;
     add3DBuildings();
+    renderTrafficLayer();
     renderRouteLayer();
     renderPois();
     notifyReadyOnce();
+  });
+
+  map.on('sourcedata', function(e) {
+    if (e && e.sourceId === 'yd-traffic' && e.isSourceLoaded && !trafficLoadedReported) {
+      trafficLoadedReported = true;
+      window.YolDostuMapBridge && window.YolDostuMapBridge.onTrafficStatus(200);
+    }
   });
 
   setTimeout(function() {
@@ -554,6 +682,13 @@ private fun buildOpenFreeMap3DHtml(
 
   map.on('dragstart', function() { userPanning = true; });
   map.on('error', function(e) {
+    if (e && e.sourceId === 'yd-traffic') {
+      var status = e.error && e.error.status;
+      if (status === 401 || status === 403 || (status >= 400 && status < 600)) {
+        window.YolDostuMapBridge && window.YolDostuMapBridge.onTrafficStatus(status);
+      }
+      return;
+    }
     if (!styleLoaded && styleIndex === 0) {
       styleIndex = 1;
       try { map.setStyle(getStyleUrl(currentNight)); } catch (err) {}
@@ -617,6 +752,18 @@ private fun buildOpenFreeMap3DHtml(
   window.ydSetPois = function(list) {
     latestPois = Array.isArray(list) ? list : [];
     renderPois();
+  };
+
+  window.ydSetTraffic = function(enabled, apiKey) {
+    var nextEnabled = !!enabled;
+    var nextKey = (typeof apiKey === 'string') ? apiKey.trim() : '';
+    var changed = (nextEnabled !== trafficEnabled) || (nextKey !== trafficApiKey);
+    trafficEnabled = nextEnabled;
+    trafficApiKey = nextKey;
+    if (changed) {
+      trafficLoadedReported = false;
+      renderTrafficLayer();
+    }
   };
   } // end bootMap
 

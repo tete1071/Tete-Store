@@ -95,12 +95,15 @@ class AutoDashboardScreen(
     private var lastInvalidationTime: Long = 0L
     private var autoResumeAttempted: Boolean = false
     private var hasShownBrandSplash: Boolean = false
+    private var hasSpokenAutoWelcome: Boolean = false
+    private var lastStoppedAtMillis: Long = 0L
     private var weatherRefreshedForRealGps: Boolean = false
     private var wasRadioPlayingBeforeVoice: Boolean = false
     private var wasWebPlayingBeforeVoice: Boolean = false
     private var voiceJob: Job? = null
     private var currentAutoHomeLayout: AutoHomeLayout = AutoHomeLayout.MAP_OVERLAY
-    private val geminiAssistant: GeminiRoadAssistant = GeminiRoadAssistant()
+    private val geminiAssistant: GeminiRoadAssistant
+        get() = app.geminiRoadAssistant
 
     private val voiceAssistant: AutoVoiceAssistant = AutoVoiceAssistant(
         context = carContext,
@@ -306,26 +309,101 @@ class AutoDashboardScreen(
             }
             launch {
                 val prefs = app.userPreferencesRepository.preferences.first()
-                val weatherSuccess = withTimeoutOrNull(2_000L) {
-                    app.weatherRepository.weatherState.first { it is WeatherUiState.Success }
-                } as? WeatherUiState.Success
-                val weatherText = weatherSuccess?.info?.let {
-                    "${it.locationName} ${it.temperatureC}°C ${it.conditionText}"
-                } ?: "Konum alınıyor"
+                app.voiceAlertManager.isEnabled = prefs.voiceAlertsEnabled
+                app.voiceAlertManager.isSpeedLimitAlertEnabled = prefs.speedLimitAlertEnabled
+                app.voiceAlertManager.isWittyModeEnabled = prefs.wittyVoiceEnabled
+                app.voiceAlertManager.driverName = prefs.driverName
+                app.voiceAlertManager.welcomeMessage = prefs.welcomeMessage
+
                 val shouldShowSplash = !hasShownBrandSplash
                 hasShownBrandSplash = true
+                if (lastStoppedAtMillis > 0L && System.currentTimeMillis() - lastStoppedAtMillis > 10 * 60_000L) {
+                    hasSpokenAutoWelcome = false
+                }
                 surfaceState?.update {
                     it.copy(
                         headingUp = prefs.mapFollowHeading,
-                        welcomeBannerText = "Hoş geldiniz • $weatherText",
                         showBrandSplash = shouldShowSplash,
+                        brandSplashWeatherText = "Konum ve hava alınıyor"
+                    )
+                }
+                val splashHideJob = if (shouldShowSplash) {
+                    launch {
+                        delay(3400L)
+                        surfaceState?.update { it.copy(showBrandSplash = false) }
+                    }
+                } else {
+                    null
+                }
+
+                // Wait up to 6.5s for a real GPS + district + weather fix so the car always greets with live ilçe & weather.
+                val weatherSuccess = withTimeoutOrNull(6_500L) {
+                    app.weatherRepository.weatherState.first {
+                        it is WeatherUiState.Success && it.info.isFromRealLocation
+                    }
+                } as? WeatherUiState.Success
+                val realInfo = weatherSuccess?.info?.takeIf { it.isFromRealLocation }
+                val weatherText = realInfo?.let {
+                    "${it.locationName} ${it.temperatureC}°C ${it.conditionText}"
+                } ?: "Konum alınıyor"
+
+                surfaceState?.update {
+                    it.copy(brandSplashWeatherText = weatherText)
+                }
+
+                val customTrim = prefs.welcomeMessage.trim()
+                val nameTrim = prefs.driverName.trim()
+                val aiGreetingBody = if (realInfo != null && prefs.voiceAlertsEnabled && !hasSpokenAutoWelcome) {
+                    if (activeAppCheckProvider == "uninitialized") {
+                        configureAppCheck(app, null)
+                    }
+                    runCatching {
+                        geminiAssistant.generateStartupGreeting(
+                            driverName = nameTrim,
+                            districtName = realInfo.locationName,
+                            temperatureC = realInfo.temperatureC,
+                            conditionText = realInfo.conditionText,
+                            wittyMode = prefs.wittyVoiceEnabled,
+                            includeSalutation = false
+                        )
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+
+                val welcomeParts = if (aiGreetingBody != null) {
+                    buildList {
+                        if (nameTrim.isNotEmpty()) {
+                            add(if (nameTrim.endsWith(".") || nameTrim.endsWith("!") || nameTrim.endsWith("?")) nameTrim else "$nameTrim.")
+                        }
+                        if (customTrim.isNotEmpty()) {
+                            add(if (customTrim.endsWith(".") || customTrim.endsWith("!") || customTrim.endsWith("?")) customTrim else "$customTrim.")
+                        }
+                        add(aiGreetingBody)
+                    }
+                } else {
+                    app.voiceAlertManager.buildDynamicWelcomeParts(
+                        rawName = nameTrim,
+                        rawCustomMessage = customTrim,
+                        locationName = realInfo?.locationName,
+                        temperatureC = realInfo?.temperatureC,
+                        conditionText = realInfo?.conditionText,
+                        witty = prefs.wittyVoiceEnabled
+                    )
+                }
+
+                val bannerGreeting = welcomeParts.joinToString(" ").ifBlank { "Hoş geldiniz" }
+                surfaceState?.update {
+                    it.copy(
+                        welcomeBannerText = "$bannerGreeting • $weatherText",
                         brandSplashWeatherText = weatherText
                     )
                 }
-                if (shouldShowSplash) {
-                    delay(3400L)
-                    surfaceState?.update { it.copy(showBrandSplash = false) }
+                if (!hasSpokenAutoWelcome && prefs.voiceAlertsEnabled) {
+                    hasSpokenAutoWelcome = true
+                    app.voiceAlertManager.announceWelcomeParts(welcomeParts, forceForAutoConnect = true)
                 }
+                splashHideJob?.join()
                 delay(7000L)
                 surfaceState?.update { it.copy(welcomeBannerText = null) }
             }
@@ -336,6 +414,7 @@ class AutoDashboardScreen(
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        lastStoppedAtMillis = System.currentTimeMillis()
         app.motionSensorTracker.stop()
         voiceAssistant.cancelAndDismiss()
         pendingInvalidateJob?.cancel()
@@ -954,14 +1033,18 @@ class AutoDashboardScreen(
         }
     }
 
-    private fun restoreAudioAfterVoice() {
+    private fun restoreAudioAfterVoice(waitForSpeechStart: Boolean = false) {
         val resumeRadio = wasRadioPlayingBeforeVoice
         val resumeWeb = wasWebPlayingBeforeVoice
         wasRadioPlayingBeforeVoice = false
         wasWebPlayingBeforeVoice = false
         if (!resumeRadio && !resumeWeb) return
         lifecycleScope.launch {
-            // Wait briefly if assistant is about to speak or still speaking its confirmation
+            if (waitForSpeechStart) {
+                withTimeoutOrNull(1_400L) {
+                    app.voiceAlertManager.duckingActive.first { it }
+                }
+            }
             app.voiceAlertManager.duckingActive.first { !it }
             when {
                 resumeRadio -> mediaController?.play()
@@ -1297,7 +1380,8 @@ class AutoDashboardScreen(
                     weatherSummary = weatherText,
                     carModel = prefs.carModelLabel.ifBlank { prefs.carBrandBadge.label },
                     wittyMode = prefs.wittyVoiceEnabled,
-                    activeMediaSummary = mediaSummary
+                    activeMediaSummary = mediaSummary,
+                    districtName = weatherInfo?.locationName
                 )
 
                 val reply = geminiAssistant.streamReply(cleaned, snapshot) { partial ->
@@ -1308,22 +1392,18 @@ class AutoDashboardScreen(
                 if (reply.isNotBlank()) {
                     voiceAssistant.showFinalFeedback(cleaned, reply, isError = false, dismissAfterMs = 6800L)
                     speakFeedback(reply)
-                    // Give TTS a moment to raise duckingActive before restoring paused media
-                    delay(350L)
-                    restoreAudioAfterVoice()
+                    restoreAudioAfterVoice(waitForSpeechStart = true)
                 } else {
                     val msg = "Şu an yanıt alınamadı, lütfen tekrar deneyin."
                     voiceAssistant.showFinalFeedback(cleaned, msg, isError = true)
                     speakFeedback(msg)
-                    delay(250L)
-                    restoreAudioAfterVoice()
+                    restoreAudioAfterVoice(waitForSpeechStart = true)
                 }
             } catch (e: TimeoutCancellationException) {
                 val msg = "Bağlantı zaman aşımına uğradı. İnterneti kontrol edip tekrar deneyin."
                 voiceAssistant.showFinalFeedback(cleaned, msg, isError = true)
                 speakFeedback(msg)
-                delay(250L)
-                restoreAudioAfterVoice()
+                restoreAudioAfterVoice(waitForSpeechStart = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1343,8 +1423,7 @@ class AutoDashboardScreen(
                 }
                 voiceAssistant.showFinalFeedback(cleaned, msg, isError = true)
                 speakFeedback(msg)
-                delay(250L)
-                restoreAudioAfterVoice()
+                restoreAudioAfterVoice(waitForSpeechStart = true)
             }
         }
     }

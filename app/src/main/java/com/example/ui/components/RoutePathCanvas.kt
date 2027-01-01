@@ -251,11 +251,15 @@ fun RoutePathCanvas(
             trafficTiles.clear()
             return@LaunchedEffect
         }
+        val keep = visibleTiles.toSet()
+        trafficTiles.keys.toList().forEach { k ->
+            if (k !in keep) trafficTiles.remove(k)
+        }
         visibleTiles.forEach { tile ->
             val cached = TrafficTileCache.getCachedBitmap(cleanTrafficKey, tile.z, tile.x, tile.y)
             if (cached != null) {
                 trafficTiles[tile] = cached
-            } else if (!trafficTiles.containsKey(tile)) {
+            } else {
                 launch {
                     TrafficTileCache.loadTile(cleanTrafficKey, tile.z, tile.x, tile.y)?.let { bmp ->
                         trafficTiles[tile] = bmp

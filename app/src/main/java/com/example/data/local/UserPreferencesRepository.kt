@@ -155,6 +155,7 @@ data class UserPreferences(
     val ambientEdgeGlowEnabled: Boolean = true,
     val githubUpdateRepo: String = DEFAULT_GITHUB_UPDATE_REPO,
     val driverName: String = "",
+    val welcomeMessage: String = "",
     val speedLimitAlertEnabled: Boolean = true,
     val speedLimitKmh: Int = 90,
     val wittyVoiceEnabled: Boolean = true,
@@ -202,6 +203,7 @@ class UserPreferencesRepository(private val context: Context) {
         val ambientEdgeGlow = booleanPreferencesKey("ambient_edge_glow_enabled")
         val githubRepo = stringPreferencesKey("github_update_repo")
         val driverName = stringPreferencesKey("driver_name")
+        val welcomeMessage = stringPreferencesKey("welcome_message")
         val speedLimitAlertEnabled = booleanPreferencesKey("speed_limit_alert_enabled")
         val speedLimitKmh = intPreferencesKey("speed_limit_kmh")
         val wittyVoiceEnabled = booleanPreferencesKey("witty_voice_enabled")
@@ -321,6 +323,7 @@ class UserPreferencesRepository(private val context: Context) {
             ambientEdgeGlowEnabled = prefs[Keys.ambientEdgeGlow] ?: true,
             githubUpdateRepo = prefs[Keys.githubRepo]?.takeIf { it.isNotBlank() } ?: DEFAULT_GITHUB_UPDATE_REPO,
             driverName = prefs[Keys.driverName].orEmpty(),
+            welcomeMessage = prefs[Keys.welcomeMessage].orEmpty(),
             speedLimitAlertEnabled = prefs[Keys.speedLimitAlertEnabled] ?: true,
             speedLimitKmh = prefs[Keys.speedLimitKmh] ?: 90,
             wittyVoiceEnabled = prefs[Keys.wittyVoiceEnabled] ?: true,
@@ -484,6 +487,13 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setWelcomeMessage(message: String) {
+        val cleaned = message.trim().take(120)
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.welcomeMessage] = cleaned
+        }
+    }
+
     suspend fun setSpeedLimitAlertEnabled(enabled: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.speedLimitAlertEnabled] = enabled
@@ -606,6 +616,7 @@ class UserPreferencesRepository(private val context: Context) {
             put("ambientEdgeGlowEnabled", p.ambientEdgeGlowEnabled)
             put("githubUpdateRepo", p.githubUpdateRepo)
             put("driverName", p.driverName)
+            put("welcomeMessage", p.welcomeMessage)
             put("speedLimitAlertEnabled", p.speedLimitAlertEnabled)
             put("speedLimitKmh", p.speedLimitKmh)
             put("wittyVoiceEnabled", p.wittyVoiceEnabled)
@@ -685,6 +696,7 @@ class UserPreferencesRepository(private val context: Context) {
             if (obj.has("ambientEdgeGlowEnabled")) prefs[Keys.ambientEdgeGlow] = obj.optBoolean("ambientEdgeGlowEnabled", true)
             if (obj.has("githubUpdateRepo")) prefs[Keys.githubRepo] = obj.optString("githubUpdateRepo").trim().take(80)
             if (obj.has("driverName")) prefs[Keys.driverName] = obj.optString("driverName").trim().take(30)
+            if (obj.has("welcomeMessage")) prefs[Keys.welcomeMessage] = obj.optString("welcomeMessage").trim().take(120)
             if (obj.has("speedLimitAlertEnabled")) prefs[Keys.speedLimitAlertEnabled] = obj.optBoolean("speedLimitAlertEnabled", true)
             if (obj.has("speedLimitKmh")) prefs[Keys.speedLimitKmh] = obj.optInt("speedLimitKmh", 90).coerceIn(0, 200)
             if (obj.has("wittyVoiceEnabled")) prefs[Keys.wittyVoiceEnabled] = obj.optBoolean("wittyVoiceEnabled", true)

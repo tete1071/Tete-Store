@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -116,6 +117,8 @@ import com.example.media.AutoWebMediaBridge
 import com.example.media.WebMediaAction
 import com.example.media.WebMediaState
 import com.example.ui.components.RoutePathCanvas
+import com.example.ui.components.TrafficTileCache
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.BronzeCopper
 import com.example.ui.theme.BronzeCopperGlow
 import com.example.ui.theme.BronzeDarkInk
@@ -230,6 +233,8 @@ fun AutoMapOverlayHomeLayout(
     }
 
     val liveSpeed = telemetry.currentSpeedKmh
+    val trafficStatus by TrafficTileCache.status.collectAsStateWithLifecycle()
+    val hasTrafficKey = tomtomApiKey.isNotBlank()
     val goldHex = remember(gold) { String.format(Locale.US, "#%06X", 0xFFFFFF and gold.toArgb()) }
     var useFallbackMap by remember { mutableStateOf(false) }
     var is3DMapReady by remember { mutableStateOf(false) }
@@ -337,6 +342,9 @@ fun AutoMapOverlayHomeLayout(
                     actions?.onStartNavigationToPoi(poi)
                 },
                 recenterTick = recenterTick,
+                showTrafficLayer = trafficEnabled,
+                tomtomApiKey = tomtomApiKey,
+                onTrafficStatus = { code -> TrafficTileCache.reportExternalStatus(code) },
                 onMapReady = { is3DMapReady = true },
                 onMapError = {
                     is3DMapReady = false
@@ -592,6 +600,21 @@ fun AutoMapOverlayHomeLayout(
                                 }
                             )
                             AutoMenuQuickChip(
+                                icon = Icons.Rounded.Traffic,
+                                label = if (trafficEnabled && hasTrafficKey) "Trafik✓" else "Trafik",
+                                tint = when {
+                                    trafficEnabled && hasTrafficKey && !trafficStatus.authError -> Color(0xFF10B981)
+                                    trafficEnabled && (!hasTrafficKey || trafficStatus.authError) -> Color(0xFFF59E0B)
+                                    else -> BronzeWarmWhite
+                                },
+                                selected = trafficEnabled && hasTrafficKey,
+                                testTag = "auto_map_overlay_traffic_chip",
+                                onClick = {
+                                    menuInteractionTick++
+                                    actions?.onToggleTrafficLayer()
+                                }
+                            )
+                            AutoMenuQuickChip(
                                 icon = if (headingUp) Icons.Rounded.Explore else Icons.Rounded.MyLocation,
                                 label = if (headingUp) "Yön↑" else "Kuzey",
                                 tint = if (headingUp) gold else BronzeWarmWhite,
@@ -718,6 +741,39 @@ fun AutoMapOverlayHomeLayout(
                                 contentDescription = "Filtreyi kaldır",
                                 tint = BronzeWarmWhite,
                                 modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (trafficEnabled && (!hasTrafficKey || trafficStatus.authError)) {
+                    Surface(
+                        onClick = { actions?.onToggleTrafficLayer() },
+                        shape = CircleShape,
+                        color = Color(0xFF14110E).copy(alpha = 0.80f),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("auto_map_overlay_traffic_status_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Traffic,
+                                contentDescription = null,
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (trafficStatus.authError) "TomTom anahtar hatası" else "Trafik için TomTom anahtarı gerekli",
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                color = BronzeWarmWhite,
+                                maxLines = 1
                             )
                         }
                     }

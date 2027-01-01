@@ -38,19 +38,19 @@ class VoiceAlertManager(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val phraseHistoryPrefs = appContext.getSharedPreferences(PREFS_PHRASE_HISTORY, Context.MODE_PRIVATE)
     private val guidanceAudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
     private var audioFocusRequest: AudioFocusRequest? = null
-    private val activeUtterances = AtomicInteger(0)
+    // Track exact utterance IDs so a flushed/stopped previous utterance never cancels ducking for the new one.
+    private val activeUtteranceIds = ConcurrentHashMap.newKeySet<String>()
     private var hasAudioFocus: Boolean = false
     private var pendingSpeakRunnable: Runnable? = null
     private var pendingUnduckRunnable: Runnable? = null
     private var duckWatchdogRunnable: Runnable? = null
-    @Volatile
-    private var pendingUtteranceId: String? = null
 
     private val initLock = Any()
     @Volatile
@@ -73,9 +73,11 @@ class VoiceAlertManager(context: Context) {
     @Volatile
     var driverName: String = ""
     @Volatile
-    private var pendingWelcomeText: String? = null
+    var welcomeMessage: String = ""
     @Volatile
-    private var pendingPriorityText: String? = null
+    private var pendingWelcomeParts: List<String>? = null
+    @Volatile
+    private var pendingPriorityParts: List<String>? = null
     @Volatile
     private var hasSpokenSessionWelcome: Boolean = false
 
@@ -101,7 +103,6 @@ class VoiceAlertManager(context: Context) {
     private var lastTripAlertMillis: Long = 0L
     private var lastAnyRoadMoodMillis: Long = 0L
     private val lastConditionMillis = ConcurrentHashMap<RoadCondition, Long>()
-    private val lastPhraseIndex = ConcurrentHashMap<String, Int>()
     private val utteranceCounter = AtomicInteger(0)
 
     init {
@@ -169,15 +170,15 @@ class VoiceAlertManager(context: Context) {
         _ttsStatus.value = readyStatus
 
         if (readyStatus != VoiceTtsStatus.UNAVAILABLE) {
-            val priority = pendingPriorityText
-            val queuedWelcome = pendingWelcomeText
-            pendingPriorityText = null
-            if (!priority.isNullOrBlank()) {
-                speak(priority, flush = true)
-            } else if (isEnabled && !queuedWelcome.isNullOrBlank() && !hasSpokenSessionWelcome) {
+            val priority = pendingPriorityParts
+            val queuedWelcome = pendingWelcomeParts
+            pendingPriorityParts = null
+            if (!priority.isNullOrEmpty()) {
+                speakParts(priority, flush = true)
+            } else if (isEnabled && !queuedWelcome.isNullOrEmpty() && !hasSpokenSessionWelcome) {
                 hasSpokenSessionWelcome = true
-                pendingWelcomeText = null
-                speak(queuedWelcome, flush = false)
+                pendingWelcomeParts = null
+                speakParts(queuedWelcome, flush = false)
             }
         }
     }
@@ -185,28 +186,30 @@ class VoiceAlertManager(context: Context) {
     private fun configureEngine(engine: TextToSpeech): VoiceTtsStatus {
         runCatching {
             engine.setAudioAttributes(guidanceAudioAttributes)
-            engine.setSpeechRate(1.02f)
+            engine.setSpeechRate(1.03f)
             engine.setPitch(1.0f)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    _isSpeaking.value = true
+                    if (utteranceId != null && utteranceId in activeUtteranceIds) {
+                        _isSpeaking.value = true
+                    }
                 }
 
                 override fun onDone(utteranceId: String?) {
-                    onUtteranceFinished()
+                    onUtteranceFinished(utteranceId, hadError = false)
                 }
 
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                    onUtteranceFinished()
+                    onUtteranceFinished(utteranceId, hadError = false)
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    onUtteranceFinished(hadError = true)
+                    onUtteranceFinished(utteranceId, hadError = true)
                 }
 
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    onUtteranceFinished(hadError = true)
+                    onUtteranceFinished(utteranceId, hadError = true)
                 }
             })
         }
@@ -232,14 +235,19 @@ class VoiceAlertManager(context: Context) {
         }
     }
 
-    private fun onUtteranceFinished(hadError: Boolean = false) {
-        val remaining = activeUtterances.decrementAndGet().coerceAtLeast(0)
-        if (remaining == 0) {
-            activeUtterances.set(0)
+    private fun onUtteranceFinished(utteranceId: String?, hadError: Boolean = false) {
+        if (utteranceId != null) {
+            val removed = activeUtteranceIds.remove(utteranceId)
+            if (!removed) {
+                // Stale callback from a flushed/previous utterance; ignore so new speech stays ducked.
+                return
+            }
+        }
+        if (activeUtteranceIds.isEmpty()) {
             _isSpeaking.value = false
             scheduleUnduckAndAbandonFocus(POST_SPEECH_HOLD_MS)
         }
-        if (hadError && !isShutdown) {
+        if (hadError && !isShutdown && activeUtteranceIds.isEmpty()) {
             synchronized(initLock) {
                 isReady = false
             }
@@ -259,10 +267,10 @@ class VoiceAlertManager(context: Context) {
 
     private fun scheduleWatchdog(textLength: Int) {
         cancelWatchdog()
-        val timeoutMs = (textLength * 160L).coerceIn(8_000L, 28_000L)
+        val timeoutMs = (textLength * 180L).coerceIn(9_000L, 32_000L)
         val r = Runnable {
-            if (activeUtterances.get() > 0 || _isSpeaking.value || _duckingActive.value) {
-                activeUtterances.set(0)
+            if (activeUtteranceIds.isNotEmpty() || _isSpeaking.value || _duckingActive.value) {
+                activeUtteranceIds.clear()
                 _isSpeaking.value = false
                 _duckingActive.value = false
                 abandonAudioFocus()
@@ -276,7 +284,7 @@ class VoiceAlertManager(context: Context) {
         cancelPendingUnduck()
         cancelWatchdog()
         val r = Runnable {
-            if (activeUtterances.get() == 0 && pendingSpeakRunnable == null) {
+            if (activeUtteranceIds.isEmpty() && pendingSpeakRunnable == null) {
                 _duckingActive.value = false
                 abandonAudioFocus()
             }
@@ -325,13 +333,28 @@ class VoiceAlertManager(context: Context) {
         }
     }
 
+    /**
+     * Picks an item that hasn't been used in the last several selections (persisted across app
+     * restarts) so the assistant stops repeating itself even when offline.
+     */
     private fun pickUnique(bucket: String, phrases: List<String>): String {
         if (phrases.isEmpty()) return ""
         if (phrases.size == 1) return phrases[0]
-        val prev = lastPhraseIndex[bucket] ?: -1
-        var idx = Random.nextInt(phrases.size)
-        if (idx == prev) idx = (idx + 1) % phrases.size
-        lastPhraseIndex[bucket] = idx
+        val historyKey = "hist_$bucket"
+        val raw = phraseHistoryPrefs.getString(historyKey, "").orEmpty()
+        val recent = raw.split(',').mapNotNull { it.toIntOrNull() }.toMutableList()
+        val maxWindow = (phrases.size - 1).coerceAtMost(8)
+        val candidates = phrases.indices.filter { it !in recent.takeLast(maxWindow) }
+        val idx = if (candidates.isNotEmpty()) {
+            candidates[Random.nextInt(candidates.size)]
+        } else {
+            val prev = recent.lastOrNull() ?: -1
+            val next = Random.nextInt(phrases.size)
+            if (next == prev) (next + 1) % phrases.size else next
+        }
+        recent.add(idx)
+        val trimmed = recent.takeLast(maxWindow.coerceAtLeast(1))
+        phraseHistoryPrefs.edit().putString(historyKey, trimmed.joinToString(",")).apply()
         return phrases[idx]
     }
 
@@ -352,21 +375,30 @@ class VoiceAlertManager(context: Context) {
         val name = callName()
         val prefix = if (name.isNotEmpty()) "$name, " else ""
         val msg = if (isWittyModeEnabled) {
+            val flair = pickUnique(
+                "speed_flair",
+                listOf("gazpedalı-mola", "radar-hassasiyeti", "sakinmod", "asfaltdostu", "tempo-dengesi")
+            )
             pickUnique(
                 "speed",
                 listOf(
-                    "${prefix}dikkat! Hız limiti $limitKmh ama biz $currentKmh ile uçuşa geçiyoruz sanki. Biraz gazı bırakalım.",
-                    "${prefix}radar görürse fotoğrafı pahalıya patlar! Limit $limitKmh, hızımız $currentKmh kilometre.",
-                    "${prefix}sabır kaptan, yol kaçmıyor. Limit $limitKmh, şu an $currentKmh ile gidiyoruz.",
-                    "${prefix}bütçeyi cezaya değil yakıta ayıralım. Limit $limitKmh, anlık hız $currentKmh kilometre."
+                    "${prefix}hız ibresi $currentKmh diyor ama bu yolun sınırı $limitKmh. Biraz $flair zamanı!",
+                    "${prefix}radar merceğine gülümsemeyelim, limit $limitKmh, hızımız $currentKmh kilometre.",
+                    "${prefix}yol hiçbir yere kaçmıyor, sınır $limitKmh iken $currentKmh biraz hızlı oldu.",
+                    "${prefix}yakıtı ve bütçeyi dost tutalım: limit $limitKmh, anlık hız $currentKmh kilometre.",
+                    "${prefix}küçük bir nefes bırakıp $limitKmh çizgisine dönelim, şu an $currentKmh ile süzülüyoruz.",
+                    "${prefix}direksiyonda keyif yüksek ama sınır $limitKmh; $currentKmh hızdan biraz inelim."
                 )
             )
         } else {
-            if (name.isNotEmpty()) {
-                "$name, dikkat! Hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
-            } else {
-                "Dikkat, hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre."
-            }
+            pickUnique(
+                "speed_calm",
+                listOf(
+                    "${prefix}hız limiti $limitKmh aşıldı. Anlık hız $currentKmh kilometre.",
+                    "${prefix}lütfen hızı azaltın. Bu bölgede sınır $limitKmh, hızınız $currentKmh.",
+                    "${prefix}limit $limitKmh kilometre; şu an $currentKmh ile ilerliyorsunuz."
+                )
+            )
         }
         speak(msg, flush = false)
     }
@@ -383,10 +415,22 @@ class VoiceAlertManager(context: Context) {
         val msg = if (isWittyModeEnabled) {
             val lower = tip.lowercase(Locale.forLanguageTag("tr-TR"))
             val quip = when {
-                "yağmur" in lower || "ıslak" in lower -> "Sileceklerle dans vakti! "
-                "kar" in lower || "buz" in lower -> "Penguenler bile kayıyor olabilir, dikkat! "
-                "sis" in lower -> "Gözler dört açık olsun, görüş kısıtlı. "
-                "rüzgar" in lower -> "Rüzgar direksiyonu yokluyor olabilir. "
+                "yağmur" in lower || "ıslak" in lower -> pickUnique(
+                    "wx_rain",
+                    listOf("Silecekler ritim tutuyor! ", "Yağmurdansı başladı! ", "Islak asfalt modu açıldı! ")
+                )
+                "kar" in lower || "buz" in lower -> pickUnique(
+                    "wx_snow",
+                    listOf("Buzpist havası var, yumuşak gaz! ", "Kışmasalı güzel ama yol kaygan! ")
+                )
+                "sis" in lower -> pickUnique(
+                    "wx_fog",
+                    listOf("Sis perdesi kalın, gözler dört açık! ", "Bulutinişi gibi hava, mesafeyi açalım! ")
+                )
+                "rüzgar" in lower -> pickUnique(
+                    "wx_wind",
+                    listOf("Rüzgar direksiyonu yokluyor! ", "Yan esinti güçlü, eller sağlam! ")
+                )
                 else -> ""
             }
             "${quip}Hava notu: $tip"
@@ -409,13 +453,21 @@ class VoiceAlertManager(context: Context) {
             pickUnique(
                 "trip_start",
                 listOf(
-                    "Android Auto bağlandı, yol kaydı başladı. Emniyet kemeri tamamsa sahne senin!",
-                    "Rota kaydı devrede. Direksiyon sende, keyif bizde. İyi sürüşler!",
-                    "Hazırız! Android Auto bağlandı, kilometreler yazılsın."
+                    "Yol kaydı devrede, yeni bir kilometrehikayesi başlıyor.",
+                    "Kemerler tamamsa asfaltdostu modumuz açık, rota bizden sorulur.",
+                    "Sürüş günlüğü açıldı, keyifkatsayısı yüksek olsun.",
+                    "Motor ritmi hazır, direksiyon senin sahnen!",
+                    "Rota izi çizilmeye başladı, pürüzsüz bir yolculuk dilerim."
                 )
             )
         } else {
-            "Android Auto bağlandı, yol kaydı başlatıldı. İyi sürüşler."
+            pickUnique(
+                "trip_start_calm",
+                listOf(
+                    "Android Auto bağlandı, yol kaydı başlatıldı.",
+                    "Yeni sürüş kaydı açıldı. Güvenli yolculuklar."
+                )
+            )
         }
         speak(msg, flush = false)
     }
@@ -433,13 +485,20 @@ class VoiceAlertManager(context: Context) {
             pickUnique(
                 "parked",
                 listOf(
-                    "Yolculuk tamamlandı, park yerini aklıma yazdım. Anahtarı arabada unutma sakın!",
-                    "Güvenle vardık! Park konumu kaydedildi, farları kontrol etmeyi unutma.",
-                    "Görev tamam, arabanın yerini işaretledim. Görüşürüz!"
+                    "Park noktası hafızama kazındı, anahtarı içeride unutma sakın.",
+                    "Güvenle ulaştık! Konum işaretli, farlara bir göz atalım.",
+                    "Parkmodu tamam, aracın yerini bulmak dönüşte çok kolay olacak.",
+                    "Yolculuk noktalandı, arabayı benim deftere not aldım."
                 )
             )
         } else {
-            "Yolculuk tamamlandı, park yeriniz kaydedildi."
+            pickUnique(
+                "parked_calm",
+                listOf(
+                    "Yolculuk tamamlandı, park yeriniz kaydedildi.",
+                    "Park konumu başarıyla saklandı."
+                )
+            )
         }
         speak(msg, flush = false)
     }
@@ -454,9 +513,10 @@ class VoiceAlertManager(context: Context) {
             pickUnique(
                 "break",
                 listOf(
-                    "$minutesDriven dakikadır direksiyondasın, araba bile senden az yoruldu! Kısa bir çay molası ne dersin?",
-                    "Tam $minutesDriven dakika oldu. Bir kahve molası verip bacakları açma zamanı.",
-                    "$minutesDriven dakikadır aralıksız yoldasın kaptan. Küçük bir mola hem keyfi hem dikkati tazeler."
+                    "$minutesDriven dakikadır aralıksız akıyoruz. Bir çaymolası hem zihni hem yolu tazeler.",
+                    "Tam $minutesDriven dakika oldu, arabadan önce senin bacakların esnemeyi hak etti.",
+                    "$minutesDriven dakikalık odak harika, kısa bir kahvedurağı fena olmaz.",
+                    "Kilometreler birikti: $minutesDriven dakika! Beş dakikalık nefesmolası enerjiyi ikiye katlar."
                 )
             )
         } else {
@@ -472,39 +532,42 @@ class VoiceAlertManager(context: Context) {
             return
         }
         val now = System.currentTimeMillis()
-        // Keep road banter charming & rare: at least 4 min global, 12 min per condition.
-        if (now - lastAnyRoadMoodMillis < 240_000L) return
+        // Keep road banter charming & rare: at least 5 min global, 15 min per condition.
+        if (now - lastAnyRoadMoodMillis < 300_000L) return
         val lastSame = lastConditionMillis[condition] ?: 0L
-        if (now - lastSame < 720_000L) return
-        // Avoid talking right after a speed alert.
-        if (now - lastSpeedAlertMillis < 30_000L) return
+        if (now - lastSame < 900_000L) return
+        if (now - lastSpeedAlertMillis < 35_000L) return
 
         val name = callName()
         val prefix = if (name.isNotEmpty()) "$name, " else ""
         val phrases = when (condition) {
             RoadCondition.TRAFFIC_STOP_AND_GO -> listOf(
-                "${prefix}dur-kalk trafiği tam sabır testi. Derin bir nefes al, sevdiğin radyoyu aç.",
-                "${prefix}trafik biraz ağır ilerliyor. Yürüsek yakalardık ama burası daha konforlu!",
-                "${prefix}bu hızda yakıt koklayarak gidiyoruz, sakin kalalım, elbette açılır."
+                "${prefix}dur-kalk ritmi başladı, sabırkasını güçlendirme zamanı. Sevdiğin bir parça açalım mı?",
+                "${prefix}trafik ağır akıyor, yakıttan tasarruf rekoruna doğru ilerliyoruz.",
+                "${prefix}bu hızda manzaraizleme modundayız, derin bir nefes al, birazdan açılır.",
+                "${prefix}şehir bugün biraz kalabalık, müziksesiyle trafiği yumuşatalım."
             )
             RoadCondition.STEEP_CLIMB -> listOf(
-                "${prefix}yokuş baya dikleşti, araba bugün bacak günü yapıyor gibi!",
-                "${prefix}tırmanış başladı, vitesine güven, zirve bizimdir.",
-                "${prefix}eğim yükseldi, hafiften dağ havasına doğru gidiyoruz."
+                "${prefix}yokuş dikleşti, araba bugün bacak çalışıyor gibi!",
+                "${prefix}güzel bir tırmanış, zirvehavası yaklaşıyor.",
+                "${prefix}eğim arttı, motorun nefesi güçlü, ağırbaşlı çıkıyoruz.",
+                "${prefix}rampadostu bir vitesle yukarısı bizim."
             )
             RoadCondition.STEEP_DESCENT -> listOf(
-                "${prefix}iniş başladı, frenler yorulmasın, motor freni candır.",
-                "${prefix}yokuş aşağı akıyoruz ama kontrol her zamanki gibi bizde kalsın.",
-                "${prefix}güzel bir iniş, takip mesafesini biraz açarsak mis gibi olur."
+                "${prefix}iniş başlıyor, motor freniyle frenlere hafif bir tatil verelim.",
+                "${prefix}yokuş aşağı ipek gibi süzülüyoruz, mesafe güvencemiz olsun.",
+                "${prefix}manzaralı bir iniş, kontrol hep sakin ellerde."
             )
             RoadCondition.SMOOTH_CRUISE -> listOf(
-                "${prefix}tempon harika, tam uzun yol şarkısı havası!",
-                "${prefix}işte ideal sürüş, hem yakıt dostu hem keyifli.",
-                "${prefix}yol akıyor, tempo yerinde. Böyle devam kaptan!"
+                "${prefix}yol akıyor, tam uzunyol-şarkısı atmosferi!",
+                "${prefix}sürüşritmin şahane, hem ekonomik hem pürüzsüz.",
+                "${prefix}asfaltdostu bir tempo tutturdun, böyle devam!",
+                "${prefix}akışferahlığı diye buna denir, keyifle süzülüyoruz."
             )
             RoadCondition.NIGHT_DRIVE -> listOf(
-                "${prefix}gece sürüşü modu aktif. Farlar açık, kahve hazırsa yola devam.",
-                "${prefix}şehir uyuyor ama bizim yolumuz açık. Dikkatler zirvede olsun."
+                "${prefix}gecesessizliği başladı, farlar parlak, dikkatler keskin olsun.",
+                "${prefix}şehir dinleniyor ama yolumuz açık; sıcak bir melodiyle eşlik edelim.",
+                "${prefix}yıldızrotası aktif, görüş netse huzurla devam."
             )
         }
         val msg = pickUnique("mood_${condition.name}", phrases)
@@ -519,42 +582,59 @@ class VoiceAlertManager(context: Context) {
         val name = callName()
         val prefix = if (name.isNotEmpty()) "$name, " else ""
         val demos = listOf(
-            "${prefix}trafik açılana kadar sabır katsayımızı yüksek tutuyoruz, müziği biraz açabiliriz!",
-            "${prefix}radar görürse gülümse diyeceğim ama fotoğrafı pahalıya patlıyor, hızı koruyalım.",
-            "${prefix}yokuş yukarı araba spor yapıyor, zirvede düz yol ödülümüz var.",
-            "${prefix}tempon harika, tam çay molası sonrasındaki rahatlık havası!",
-            "${prefix}yağmur çiseliyor, sileceklerle ritim tutabiliriz ama mesafeyi unutmayalım."
+            "${prefix}bugün asfaltdostu modumuz açık, yeni yolkeyfi seni bekliyor!",
+            "${prefix}trafik sıkışırsa sabırkatsayımızı yükseltir, ritmimizi müziğe bırakırız.",
+            "${prefix}rampa çıkarken araba spor yapıyor, inişte rüzgardansı başlıyor.",
+            "${prefix}tempon tam çaymolası sonrası ferahlığında, mis gibi gidiyoruz.",
+            "${prefix}hava ne olursa olsun sürüşmodu bizim elimizde; kemerler tamamsa sahne açık.",
+            "${prefix}km-avcısı ruhumuz devrede, her dönüşte yeni bir manzara!"
         )
         val msg = pickUnique("demo", demos)
         _lastRemark.value = msg
         if (isReady) {
             speak(msg, flush = true)
         } else {
-            pendingPriorityText = msg
+            pendingPriorityParts = listOf(msg)
             ensureInitialized(force = true)
         }
         return msg
     }
 
     fun announceWelcomeBack(summary: String) {
-        if (!isEnabled || summary.isBlank() || hasSpokenSessionWelcome) return
+        if (summary.isBlank()) return
+        announceWelcomeParts(listOf(summary), forceForAutoConnect = false)
+    }
+
+    fun announceWelcomeParts(parts: List<String>, forceForAutoConnect: Boolean = false) {
+        val cleanParts = parts.map { it.trim() }.filter { it.isNotEmpty() }
+        if (!isEnabled || cleanParts.isEmpty()) return
+        if (!forceForAutoConnect && hasSpokenSessionWelcome) return
+        if (forceForAutoConnect) {
+            hasSpokenSessionWelcome = false
+        }
         if (isReady) {
             hasSpokenSessionWelcome = true
-            pendingWelcomeText = null
-            speak(summary, flush = false)
+            pendingWelcomeParts = null
+            speakParts(cleanParts, flush = forceForAutoConnect)
         } else {
-            pendingWelcomeText = summary
-            ensureInitialized()
+            pendingWelcomeParts = cleanParts
+            ensureInitialized(force = forceForAutoConnect)
         }
     }
 
     fun speakTestGreeting(summary: String) {
         if (summary.isBlank()) return
-        _lastRemark.value = summary
+        speakTestGreetingParts(listOf(summary))
+    }
+
+    fun speakTestGreetingParts(parts: List<String>) {
+        val cleanParts = parts.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanParts.isEmpty()) return
+        _lastRemark.value = cleanParts.joinToString(" ")
         if (isReady) {
-            speak(summary, flush = true)
+            speakParts(cleanParts, flush = true)
         } else {
-            pendingPriorityText = summary
+            pendingPriorityParts = cleanParts
             ensureInitialized(force = true)
         }
     }
@@ -566,7 +646,7 @@ class VoiceAlertManager(context: Context) {
         if (isReady) {
             speak(cleaned, flush = flush)
         } else {
-            pendingPriorityText = cleaned
+            pendingPriorityParts = listOf(cleaned)
             ensureInitialized(force = true)
         }
     }
@@ -576,47 +656,76 @@ class VoiceAlertManager(context: Context) {
         pendingSpeakRunnable = null
         cancelPendingUnduck()
         cancelWatchdog()
+        activeUtteranceIds.clear()
         runCatching { tts?.stop() }
-        activeUtterances.set(0)
         _isSpeaking.value = false
         _duckingActive.value = false
         abandonAudioFocus()
     }
 
     private fun speak(text: String, flush: Boolean) {
-        if (isShutdown || text.isBlank()) return
+        speakParts(listOf(text), flush = flush, pauseMs = 0L)
+    }
+
+    private fun speakParts(parts: List<String>, flush: Boolean, pauseMs: Long = WELCOME_PAUSE_MS) {
+        val cleanParts = parts.map { it.trim() }.filter { it.isNotEmpty() }
+        if (isShutdown || cleanParts.isEmpty()) return
         val engine = tts
         if (!isReady || engine == null) {
             ensureInitialized()
             return
         }
-        _lastRemark.value = text
+        val combinedText = cleanParts.joinToString(" ")
+        _lastRemark.value = combinedText
         cancelPendingUnduck()
         val wasAlreadyDucked = _duckingActive.value
         _duckingActive.value = true
         requestAudioFocus()
-        scheduleWatchdog(text.length)
+        scheduleWatchdog(combinedText.length + (cleanParts.size - 1) * 6)
 
         val speakNow = Runnable {
             pendingSpeakRunnable = null
             if (isShutdown) return@Runnable
             val liveEngine = tts ?: run {
-                onUtteranceFinished(hadError = true)
+                activeUtteranceIds.clear()
+                _isSpeaking.value = false
+                scheduleUnduckAndAbandonFocus(POST_SPEECH_HOLD_MS)
+                synchronized(initLock) { isReady = false }
+                ensureInitialized(force = false)
                 return@Runnable
             }
             if (flush) {
-                activeUtterances.set(1)
-            } else {
-                activeUtterances.incrementAndGet()
+                activeUtteranceIds.clear()
             }
-            val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val utteranceId = "yoldostu_${utteranceCounter.incrementAndGet()}"
-            pendingUtteranceId = utteranceId
-            val result = runCatching {
-                liveEngine.speak(text, mode, null, utteranceId)
-            }.getOrDefault(TextToSpeech.ERROR)
-            if (result == TextToSpeech.ERROR) {
-                onUtteranceFinished(hadError = true)
+            var enqueuedAny = false
+            cleanParts.forEachIndexed { idx, part ->
+                val mode = if (idx == 0 && flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val utteranceId = "yoldostu_${utteranceCounter.incrementAndGet()}"
+                activeUtteranceIds.add(utteranceId)
+                val res = runCatching {
+                    liveEngine.speak(part, mode, null, utteranceId)
+                }.getOrDefault(TextToSpeech.ERROR)
+                if (res == TextToSpeech.ERROR) {
+                    activeUtteranceIds.remove(utteranceId)
+                } else {
+                    enqueuedAny = true
+                }
+                if (pauseMs > 0L && idx < cleanParts.lastIndex) {
+                    val silenceId = "yoldostu_pause_${utteranceCounter.incrementAndGet()}"
+                    activeUtteranceIds.add(silenceId)
+                    val silenceRes = runCatching {
+                        liveEngine.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, silenceId)
+                    }.getOrDefault(TextToSpeech.ERROR)
+                    if (silenceRes == TextToSpeech.ERROR) {
+                        activeUtteranceIds.remove(silenceId)
+                    }
+                }
+            }
+            if (!enqueuedAny) {
+                _isSpeaking.value = false
+                scheduleUnduckAndAbandonFocus(POST_SPEECH_HOLD_MS)
+                synchronized(initLock) { isReady = false }
+                ensureInitialized(force = false)
             }
         }
 
@@ -636,15 +745,161 @@ class VoiceAlertManager(context: Context) {
         }
     }
 
+    /**
+     * Builds a fresh, varied local welcome body using current district name, weather, time of day,
+     * and newly blended Turkish words so startup greetings never feel repetitive even offline.
+     */
+    fun buildDynamicWelcomeParts(
+        rawName: String,
+        rawCustomMessage: String = "",
+        locationName: String? = null,
+        temperatureC: Int? = null,
+        conditionText: String? = null,
+        witty: Boolean = true
+    ): List<String> {
+        val name = rawName.trim()
+        val custom = rawCustomMessage.trim()
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val greetingWord = when (hour) {
+            in 5..11 -> pickUnique("greet_am", listOf("Günaydın", "Mutlu sabahlar", "Taze bir sabah", "Güzel bir gün"))
+            in 12..17 -> pickUnique("greet_pm", listOf("Hoş geldin", "Merhaba", "Güzel öğleden sonralar", "Tekrar merhaba"))
+            in 18..22 -> pickUnique("greet_ev", listOf("İyi akşamlar", "Keyifli akşamlar", "Hoş akşamlar"))
+            else -> pickUnique("greet_nt", listOf("İyi geceler", "Huzurlu geceler", "Gece mesaisi selamı"))
+        }
+
+        if (custom.isNotEmpty()) {
+            val hitapPart = if (name.isNotEmpty()) ensureSentenceEnding(name) else ""
+            val msgPart = ensureSentenceEnding(custom)
+            val districtWeather = formatDistrictWeatherSentence(locationName, temperatureC, conditionText, witty, hour)
+            return listOfNotNull(
+                hitapPart.takeIf { it.isNotEmpty() },
+                msgPart.takeIf { it.isNotEmpty() },
+                districtWeather.takeIf { it.isNotEmpty() }
+            )
+        }
+
+        val salutation = if (name.isNotEmpty()) "$greetingWord $name." else "$greetingWord."
+        val body = formatDistrictWeatherSentence(locationName, temperatureC, conditionText, witty, hour)
+            .ifEmpty {
+                if (witty) {
+                    pickUnique(
+                        "welcome_nowx",
+                        listOf(
+                            "Yolkeyfi modumuz açık, kemerler tamamsa başlıyoruz!",
+                            "Asfaltdostu asistan hazır, yeni kilometreler bizi bekler.",
+                            "Kontak tamam, sürüşneşesi yüksek olsun!",
+                            "Bugün direksiyon senin sahnen, rotamız ferah olsun."
+                        )
+                    )
+                } else {
+                    pickUnique(
+                        "welcome_nowx_calm",
+                        listOf(
+                            "YolDostu asistan hazır, güvenli yolculuklar.",
+                            "Sistem hazır, iyi sürüşler dilerim."
+                        )
+                    )
+                }
+            }
+        return listOf(salutation, body)
+    }
+
+    private fun formatDistrictWeatherSentence(
+        locationName: String?,
+        temperatureC: Int?,
+        conditionText: String?,
+        witty: Boolean,
+        hour: Int
+    ): String {
+        if (locationName.isNullOrBlank() || temperatureC == null || conditionText.isNullOrBlank()) {
+            return ""
+        }
+        val district = locationName.trim()
+        val weatherLead = pickUnique(
+            "wx_lead",
+            listOf(
+                "Şu an $district bölgesindeyiz, hava $temperatureC derece ve $conditionText.",
+                "$district tarafında $temperatureC derecelik $conditionText bir hava var.",
+                "Konumumuz $district; dışarısı $temperatureC derece, $conditionText.",
+                "$district semalarında $conditionText hava hakim, sıcaklık $temperatureC derece.",
+                "Bulunduğumuz ilçe $district, termometre $temperatureC derece ve hava $conditionText."
+            )
+        )
+        if (!witty) {
+            return "$weatherLead ${
+                pickUnique("wx_close_calm", listOf("Güvenli sürüşler.", "İyi yolculuklar dilerim.", "Yolunuz açık olsun."))
+            }"
+        }
+        val lower = conditionText.lowercase(Locale.forLanguageTag("tr-TR"))
+        val coinedWord = pickUnique(
+            "coined_word",
+            listOf("yolkeyfi", "asfaltferahlığı", "sürüşritmi", "manzara-neşesi", "rüzgardostu", "rotakeyfi", "tempo-dengesi")
+        )
+        val closing = when {
+            "yağmur" in lower || "sağanak" in lower -> pickUnique(
+                "wx_end_rain",
+                listOf(
+                    "Silecekler yağmurdansı yapıyor, takip mesafesini bol tutalım.",
+                    "Islak asfaltta sakin tempo ve bol $coinedWord bizimle olsun.",
+                    "Damlalar cama vururken yumuşak frenlerle süzülelim."
+                )
+            )
+            "kar" in lower -> pickUnique(
+                "wx_end_snow",
+                listOf(
+                    "Kışmasalı gibi ama zemin kaygan olabilir, ipek gibi gaz kullanalım.",
+                    "Karışığı eşliğinde dingin ve güvenli bir sürüş olsun."
+                )
+            )
+            "sis" in lower -> pickUnique(
+                "wx_end_fog",
+                listOf(
+                    "Sis perdesi var; kısa farlar açık, dikkatler zirvede olsun.",
+                    "Görüş düşük ama sakin bir $coinedWord ile rahatça ilerleriz."
+                )
+            )
+            temperatureC >= 30 -> pickUnique(
+                "wx_end_hot",
+                listOf(
+                    "Güneşmesaisi yoğun, klima ferahlığı eşliğinde keyifle gidelim.",
+                    "Sıcak dalgasına karşı su molasını ihmal etme, $coinedWord seninle."
+                )
+            )
+            temperatureC <= 4 -> pickUnique(
+                "wx_end_cold",
+                listOf(
+                    "Ayazserinliği var, motor yumuşakça ısınsın sonra yollardayız.",
+                    "Soğukhava temposunda nazik hareketlerle yola koyulalım."
+                )
+            )
+            hour in 23..4 -> pickUnique(
+                "wx_end_night",
+                listOf(
+                    "Gecesessizliği bizim, kahve-uyanıklığıyla dikkatli sürüşler.",
+                    "Yıldızrotasında farlar parlak, keyfin yerinde olsun."
+                )
+            )
+            else -> pickUnique(
+                "wx_end_clear",
+                listOf(
+                    "Tam bir $coinedWord havası, önümüz ferah olsun!",
+                    "Dışarısı güzel görünüyor, ritmimizi keyifle kuralım.",
+                    "Bugünün $coinedWord enerjisi yüksek, yola çıkabiliriz!"
+                )
+            )
+        }
+        return "$weatherLead $closing"
+    }
+
     fun shutdown() {
         isShutdown = true
-        pendingWelcomeText = null
-        pendingPriorityText = null
+        pendingWelcomeParts = null
+        pendingPriorityParts = null
         pendingSpeakRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSpeakRunnable = null
         cancelPendingUnduck()
         cancelWatchdog()
-        activeUtterances.set(0)
+        activeUtteranceIds.clear()
         _isSpeaking.value = false
         _duckingActive.value = false
         abandonAudioFocus()
@@ -660,18 +915,50 @@ class VoiceAlertManager(context: Context) {
     }
 
     companion object {
+        private const val PREFS_PHRASE_HISTORY = "yoldostu_voice_history"
         private const val INIT_RETRY_COOLDOWN_MS = 5_000L
         private const val PRE_SPEECH_DUCK_LEAD_MS = 180L
         private const val POST_SPEECH_HOLD_MS = 280L
+        const val WELCOME_PAUSE_MS = 450L
 
-        fun formatWelcomeGreeting(
+        val WELCOME_MESSAGE_PRESETS: List<String> = listOf(
+            "Hoş geldiniz, iyi sürüşler.",
+            "Aracınız hazır, güvenli yolculuklar.",
+            "Keyifli ve sakin sürüşler dilerim.",
+            "Yeni rota, yeni macera! Hazırsan yola çıkalım.",
+            "Emniyet kemerini unutma, yolumuz açık olsun!"
+        )
+
+        private fun ensureSentenceEnding(text: String): String {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return ""
+            return if (trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?")) {
+                trimmed
+            } else {
+                "$trimmed."
+            }
+        }
+
+        /**
+         * Returns separate [salutationPart (Hitap), messagePart (Karşılama mesajı)] so TTS speaks
+         * the driver's salutation and welcome message distinctly with a natural pause between them.
+         */
+        fun buildWelcomeParts(
             rawName: String,
+            rawCustomMessage: String = "",
             locationName: String? = null,
             temperatureC: Int? = null,
             conditionText: String? = null,
             witty: Boolean = true
-        ): String {
+        ): List<String> {
             val name = rawName.trim()
+            val custom = rawCustomMessage.trim()
+            if (custom.isNotEmpty()) {
+                val hitapPart = if (name.isNotEmpty()) ensureSentenceEnding(name) else ""
+                val msgPart = ensureSentenceEnding(custom)
+                return listOf(hitapPart, msgPart).filter { it.isNotEmpty() }
+            }
+
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             val greetingWord = when (hour) {
                 in 5..11 -> "Günaydın"
@@ -680,27 +967,44 @@ class VoiceAlertManager(context: Context) {
                 else -> "İyi geceler"
             }
             val salutation = if (name.isNotEmpty()) "$greetingWord $name." else "$greetingWord."
-            if (locationName.isNullOrBlank() || temperatureC == null || conditionText.isNullOrBlank()) {
-                return if (witty) {
-                    "$salutation YolDostu hazır, emniyet kemerini taktıysan maceraya başlayalım!"
+            val body = if (locationName.isNullOrBlank() || temperatureC == null || conditionText.isNullOrBlank()) {
+                if (witty) {
+                    "Yolkeyfi hazır, emniyet kemerini taktıysan yola çıkalım!"
                 } else {
-                    "$salutation YolDostu yol asistanı hazır, iyi sürüşler."
+                    "YolDostu yol asistanı hazır, iyi sürüşler."
                 }
+            } else if (!witty) {
+                "$locationName $temperatureC derece, $conditionText. İyi sürüşler."
+            } else {
+                val lower = conditionText.lowercase(Locale.forLanguageTag("tr-TR"))
+                val extra = when {
+                    "yağmur" in lower || "sağanak" in lower -> "Silecekler yağmurdansı yapıyor, mesafeyi koruyalım."
+                    "kar" in lower -> "Dışarısı kışmasalı gibi ama yollar kaygan olabilir, sakin gidelim."
+                    "sis" in lower -> "Sisli hava, farlar açık ve gözler dört açık olsun."
+                    temperatureC >= 32 -> "Baya sıcak, klima senden önce mesaiye başlamış gibi!"
+                    temperatureC <= 3 -> "Ayazserinliği var, motor ısınsın biraz, sonra keyifle yollardayız."
+                    hour in 23..4 -> "Gece nöbeti başladı, kahve etkisindeyken dikkatli sürüşler."
+                    else -> "Asfaltferahlığı yerinde, keyifli sürüşler!"
+                }
+                "$locationName $temperatureC derece, $conditionText. $extra"
             }
-            if (!witty) {
-                return "$salutation $locationName $temperatureC derece, $conditionText. İyi sürüşler."
-            }
-            val lower = conditionText.lowercase(Locale.forLanguageTag("tr-TR"))
-            val extra = when {
-                "yağmur" in lower || "sağanak" in lower -> "Sileceklerle dans başlıyor, mesafeyi koruyalım."
-                "kar" in lower -> "Dışarısı kartpostal gibi ama yollar kaygan olabilir, sakin gidelim."
-                "sis" in lower -> "Sisli hava, farlar açık ve gözler dört açık olsun."
-                temperatureC >= 32 -> "Baya sıcak, klima senden önce mesaiye başlamış gibi!"
-                temperatureC <= 3 -> "Hava buz gibi, motor ısınsın biraz, sonra keyifle yollardayız."
-                hour in 23..4 -> "Gece nöbeti başladı, kahve etkisindeyken dikkatli sürüşler."
-                else -> "Yol açık, keyifli sürüşler!"
-            }
-            return "$salutation $locationName $temperatureC derece, $conditionText. $extra"
+            return listOf(salutation, body)
         }
+
+        fun formatWelcomeGreeting(
+            rawName: String,
+            locationName: String? = null,
+            temperatureC: Int? = null,
+            conditionText: String? = null,
+            witty: Boolean = true,
+            rawCustomMessage: String = ""
+        ): String = buildWelcomeParts(
+            rawName = rawName,
+            rawCustomMessage = rawCustomMessage,
+            locationName = locationName,
+            temperatureC = temperatureC,
+            conditionText = conditionText,
+            witty = witty
+        ).joinToString(" ")
     }
 }

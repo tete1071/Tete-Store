@@ -155,14 +155,8 @@ class WeatherRepository(private val context: Context) {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private suspend fun resolveCityName(lat: Double, lon: Double): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val geocoder = Geocoder(context, Locale.forLanguageTag("tr-TR"))
-            val addresses = geocoder.getFromLocation(lat, lon, 1)
-            val addr = addresses?.firstOrNull()
-            addr?.subAdminArea ?: addr?.locality ?: addr?.adminArea
-        }.getOrNull()
+    private suspend fun resolveCityName(lat: Double, lon: Double): String? {
+        return com.example.location.GeocoderHelper.reverseGeocodeDistrict(context, lat, lon)
     }
 
     private fun buildHourlyForecast(hourly: HourlyWeatherDto?): List<HourlyForecastItem> {

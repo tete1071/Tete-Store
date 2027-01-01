@@ -75,6 +75,18 @@ object TrafficTileCache {
         failedKeys.clear()
     }
 
+    fun reportExternalStatus(httpCode: Int) {
+        when (httpCode) {
+            401, 403 -> _status.value = _status.value.copy(lastHttpCode = httpCode, authError = true)
+            in 200..299 -> _status.value = _status.value.copy(
+                lastHttpCode = httpCode,
+                authError = false,
+                loadedCount = _status.value.loadedCount + 1
+            )
+            else -> _status.value = _status.value.copy(lastHttpCode = httpCode)
+        }
+    }
+
     suspend fun loadTile(
         apiKey: String,
         z: Int,
